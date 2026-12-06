@@ -209,6 +209,8 @@ function analyzeTechnical(history, currentPrice) {
 
 function analyzeFundamental(items, now = new Date()) {
   for (const item of Array.isArray(items) ? items : []) {
+    if (typeof fundamentalAnalysis.isScoringFinancialStatement === 'function' &&
+        !fundamentalAnalysis.isScoringFinancialStatement(item)) continue;
     const metrics = item && item.financialMetrics;
     const reportDate = item && item.publishDate;
     const reportAgeDays = getReportAgeDays(reportDate, now);
@@ -275,7 +277,7 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
   if (!Number.isFinite(Number(extracted.score)) || extracted.scoreStatus !== 'calculated') return null;
 
   const document = (extracted.financialDocuments || []).find(item => {
-    if (!item?.available) return false;
+    if (!item?.available || item?.scoringEligible === false) return false;
     const age = getReportAgeDays(
       item.announcement?.publishDate || item.announcement?.date_publish || item.announcement?.date_send,
       now
@@ -284,9 +286,8 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
       (metricValue(item.metrics, 'eps') > 0 || metricValue(item.metrics, 'netProfit') > 0 ||
        metricValue(metrics, 'eps') > 0 || metricValue(metrics, 'netProfit') > 0);
   });
-  const announcement = document?.announcement || announcements.find(item =>
-    item.title && /صورت.*مالی|سود و زیان|ترازنامه|financial statement/i.test(item.title)
-  ) || announcements[0];
+  if (!document) return null;
+  const announcement = document.announcement;
   const reportDate = announcement?.publishDate || announcement?.date_publish || announcement?.date_send || null;
   const reportAgeDays = getReportAgeDays(reportDate, now);
   if (reportAgeDays === null || reportAgeDays > MAX_CODAL_REPORT_AGE_DAYS) return null;
