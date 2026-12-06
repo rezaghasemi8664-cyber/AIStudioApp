@@ -166,6 +166,7 @@ async function updateSwingScalpingOpportunities({
     ...opportunities.map(row => prisma.marketScalpingOpportunity.upsert(row))
   ];
   await prisma.$transaction(writes);
+  console.log('[SCALPING SWING ENGINE]', JSON.stringify({ count: opportunities.length, ...diagnostics }));
 
   return { count: opportunities.length, diagnostics };
 }
