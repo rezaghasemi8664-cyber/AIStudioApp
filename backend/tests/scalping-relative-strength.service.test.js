@@ -14,10 +14,20 @@ describe('scalping relative strength', () => {
       { marketDate: new Date('2026-12-06T00:00:00.000Z'), capturedAt: new Date('2026-12-06T08:00:00.000Z'), overallIndex: 1030 },
       { marketDate: new Date('2026-12-05T00:00:00.000Z'), capturedAt: new Date('2026-12-05T08:00:00.000Z'), overallIndex: 1000 }
     ];
-    const result = calculateIntradayRelativeStrength({ lastPrice: 110, yesterday: 100 }, snapshots, marketDate);
+    const now = Date.UTC(2026, 11, 6, 8, 1, 0);
+    const result = calculateIntradayRelativeStrength({ lastPrice: 110, yesterday: 100 }, snapshots, marketDate, now);
     expect(result.stockReturnPct).toBe(10);
     expect(result.marketReturnPct).toBe(3);
     expect(result.relativeStrengthPct).toBe(7);
+  });
+
+  test('rejects stale intraday benchmark snapshots', () => {
+    const marketDate = new Date('2026-12-06T00:00:00.000Z');
+    const snapshots = [
+      { marketDate, capturedAt: new Date('2026-12-06T07:00:00.000Z'), overallIndex: 1030 },
+      { marketDate: new Date('2026-12-05T00:00:00.000Z'), capturedAt: new Date('2026-12-05T08:00:00.000Z'), overallIndex: 1000 }
+    ];
+    expect(calculateIntradayRelativeStrength({ lastPrice: 110, yesterday: 100 }, snapshots, marketDate, Date.UTC(2026, 11, 6, 8, 0, 0))).toBeNull();
   });
 
   test('uses the last index snapshot of each completed session for Swing', () => {
