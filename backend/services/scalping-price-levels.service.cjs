@@ -183,7 +183,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const nearResistance = current <= resistance && resistance - current <= atr * 0.45;
     if (nearResistance && bearishCandle) {
       const entryPrice = current;
-      const stopLossPrice = Math.min(allowedMax, resistance + atr * 0.25);
+      const stopLossPrice = Math.min(allowedMax, resistance + atr * 0.1);
       const targetPrice = Math.max(support, entryPrice - atr * 1.5);
       const risk = stopLossPrice - entryPrice;
       const reward = entryPrice - targetPrice;
