@@ -4,6 +4,7 @@ const { calculateScalpingPriceLevels } = require('./scalping-price-levels.servic
 const { detectIntradaySetup } = require('./scalping-setup-detectors.service.cjs');
 const { evaluateIntraday, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
+const { calculateIntradayRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 
 const MAX_INTRADAY_SYMBOLS_PER_RUN = 100;
 const DAILY_HISTORY_LIMIT = 60;
@@ -47,6 +48,7 @@ async function updateIntradayScalpingOpportunities({
   symbols,
   marketDate,
   snapshotHistory,
+  marketIndexSnapshots = [],
   now = Date.now(),
   maxSymbols = MAX_INTRADAY_SYMBOLS_PER_RUN,
   calculateLevels = calculateScalpingPriceLevels,
@@ -100,7 +102,8 @@ async function updateIntradayScalpingOpportunities({
     if (!setup || setup.confirmed !== true) continue;
     diagnostics.setups += 1;
 
-    const result = evaluate(item, { setup, averageVolume20d });
+    const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate);
+    const result = evaluate(item, { setup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result || result.signal !== 'BUY' || result.score < MIN_SCORE ||
         !(result.rewardRiskRatio >= 1.5)) continue;
     diagnostics.accepted += 1;
@@ -115,7 +118,8 @@ async function updateIntradayScalpingOpportunities({
         pct: result.pct,
         realFlowRatio: result.realFlowRatio,
         relativeVolume: result.relativeVolume,
-        averageVolume20d
+        averageVolume20d,
+        relativeStrength
       },
       confirmation: setup.confirmation,
       snapshotEvidence: snapshots.slice(-3).map(row => ({
