@@ -30,7 +30,7 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels.stopLossPrice).toBe(996);
     expect(levels.entryPrice).toBeGreaterThanOrEqual(normalMarket.allowedMin);
     expect(levels.targetPrice).toBeLessThanOrEqual(normalMarket.allowedMax);
-    expect((levels.targetPrice - levels.entryPrice) / (levels.entryPrice - levels.stopLossPrice)).toBeGreaterThanOrEqual(1.2);
+    expect((levels.targetPrice - levels.entryPrice) / (levels.entryPrice - levels.stopLossPrice)).toBeGreaterThanOrEqual(1.5);
   });
 
   test('rejects SELL breakdown when a distant resistance makes reward/risk inadequate', () => {
@@ -53,10 +53,10 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels.targetPrice).toBeGreaterThanOrEqual(market.allowedMin);
     expect(levels.stopLossPrice).toBeGreaterThan(levels.entryPrice);
     expect(levels.stopLossPrice).toBeLessThanOrEqual(market.allowedMax);
-    expect((levels.entryPrice - levels.targetPrice) / (levels.stopLossPrice - levels.entryPrice)).toBeGreaterThanOrEqual(1.2);
+    expect((levels.entryPrice - levels.targetPrice) / (levels.stopLossPrice - levels.entryPrice)).toBeGreaterThanOrEqual(1.5);
   });
 
-  test('calculates SELL breakdown only when reward/risk is at least 1.2 and prices fit the daily band', () => {
+  test('calculates SELL breakdown only when reward/risk is at least 1.5 and prices fit the daily band', () => {
     const candles = Array.from({ length: 30 }, () => ({
       open: 1000, high: 1002, low: 998, close: 1001, volume: 1000
     }));
@@ -66,7 +66,7 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels.entryPrice).toBeGreaterThanOrEqual(normalMarket.allowedMin);
     expect(levels.targetPrice).toBeLessThan(levels.entryPrice);
     expect(levels.stopLossPrice).toBeGreaterThan(levels.entryPrice);
-    expect((levels.entryPrice - levels.targetPrice) / (levels.stopLossPrice - levels.entryPrice)).toBeGreaterThanOrEqual(1.2);
+    expect((levels.entryPrice - levels.targetPrice) / (levels.stopLossPrice - levels.entryPrice)).toBeGreaterThanOrEqual(1.5);
     expect(levels.method).toBe('swing-support-atr');
   });
 
@@ -85,7 +85,7 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels.resistance).toBe(1010);
     expect(levels.stopLossPrice).toBeGreaterThan(900);
     expect(levels.targetPrice).toBeLessThanOrEqual(1100);
-    expect((levels.targetPrice - levels.entryPrice) / (levels.entryPrice - levels.stopLossPrice)).toBeGreaterThanOrEqual(1.2);
+    expect((levels.targetPrice - levels.entryPrice) / (levels.entryPrice - levels.stopLossPrice)).toBeGreaterThanOrEqual(1.5);
   });
 
   test('creates a BUY support-rebound setup near support with a bullish candle and valid risk/reward', () => {
@@ -158,7 +158,7 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels.stopLossPrice).toBe(998);
     expect(levels.entryPrice).toBeGreaterThanOrEqual(market.allowedMin);
     expect(levels.targetPrice).toBeLessThanOrEqual(market.allowedMax);
-    expect((levels.targetPrice - levels.entryPrice) / (levels.entryPrice - levels.stopLossPrice)).toBeGreaterThanOrEqual(1.2);
+    expect((levels.targetPrice - levels.entryPrice) / (levels.entryPrice - levels.stopLossPrice)).toBeGreaterThanOrEqual(1.5);
   });
 
   test('suppresses SELL when the breakdown entry is below the daily floor (thpardis scenario)', () => {
