@@ -91,7 +91,7 @@ function scoreComponents(weights, factors) {
   return { score: Math.round(score), components };
 }
 
-function evaluateEntry(setup, minimumRatio = MIN_REWARD_RISK_RATIO, allowedPatterns = []) {
+function evaluateEntry(setup, minimumRatio = MIN_REWARD_RISK_RATIO, allowedPatterns = ['PULLBACK_REVERSAL', 'RESISTANCE_BREAKOUT', 'SUPPORT_REBOUND', 'TREND_FOLLOWING', 'TREND_PULLBACK']) {
   if (!setup || setup.confirmed !== true) return { valid: false, reason: 'ENTRY_NOT_CONFIRMED' };
   if (!allowedPatterns.includes(setup.pattern)) return { valid: false, reason: 'UNSUPPORTED_SETUP_PATTERN' };
   const ratio = rewardRisk(setup.entryPrice, setup.targetPrice, setup.stopLossPrice);
