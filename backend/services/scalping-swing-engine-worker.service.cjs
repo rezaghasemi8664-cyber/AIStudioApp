@@ -66,7 +66,7 @@ async function updateSwingScalpingOpportunities({
 
   for (const item of ranked) {
     const descending = await prisma.marketDaily.findMany({
-      where: { symbol: item.symbol },
+      where: { symbol: item.symbol, date: { lt: marketDate } },
       orderBy: { date: 'desc' },
       take: DAILY_HISTORY_LIMIT,
       select: { date: true, open: true, high: true, low: true, close: true, volume: true }
