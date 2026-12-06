@@ -95,7 +95,7 @@ function normalizeItem(item) {
   return {
     title,
     symbol: String(first(row, ['symbol', 'Symbol', 'l18', 'ticker']) || '').trim(),
-    companyName: String(first(row, ['companyName', 'CompanyName', 'company', 'name']) || '').trim(),
+    companyName: String(first(row, ['companyName', 'CompanyName', 'company', 'name', 'l30', 'L30']) || '').trim(),
     reportType,
     category: classifyReport(title, reportType),
     publishDate: normalizeDigits(first(row, ['date_publish', 'Date_Publish', 'datePublish', 'DatePublish', 'publishDate', 'PublishDate', 'publishDateTime', 'PublishDateTime', 'date_send', 'Date_Send', 'dateSend', 'DateSend', 'sendDate', 'SendDate', 'sentDate', 'SentDate', 'insertDate', 'InsertDate', 'date', 'Date', 'dateTime', 'DateTime', 'تاریخ انتشار', 'تاریخ ارسال']) || '').trim(),
