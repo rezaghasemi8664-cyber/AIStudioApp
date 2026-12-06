@@ -1,0 +1,101 @@
+'use strict';
+
+const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
+
+function dailyCandles(count = 55) {
+  const rows = [];
+  for (let i = 0; i < count; i += 1) {
+    const close = 100 + i * 0.45 + Math.sin(i * 1.25) * 1.8;
+    rows.push({
+      date: new Date(Date.UTC(2026, 0, i + 1)),
+      open: close - 0.7,
+      high: close + 1.1,
+      low: close - 1.2,
+      close,
+      volume: 1000
+    });
+  }
+  const last = rows[rows.length - 1];
+  last.open = last.close - 1;
+  last.high = last.close + 1;
+  last.low = last.close - 1.5;
+  last.close = rows[rows.length - 2].high + 1.5;
+  last.volume = 2200;
+  return rows;
+}
+
+function makePrisma(history) {
+  const calls = [];
+  const prisma = {
+    marketDaily: {
+      findMany: jest.fn(async () => history.slice().reverse())
+    },
+    marketScalpingOpportunity: {
+      updateMany: jest.fn(args => { calls.push({ type: 'expire', args }); return Promise.resolve({ count: 0 }); }),
+      upsert: jest.fn(args => { calls.push({ type: 'upsert', args }); return Promise.resolve({}); })
+    },
+    $transaction: jest.fn(async operations => Promise.all(operations))
+  };
+  return { prisma, calls };
+}
+
+describe('Swing engine worker integration', () => {
+  const marketDate = new Date(Date.UTC(2026, 11, 6));
+  const symbol = {
+    symbol: 'TEST',
+    lastPrice: 130,
+    closePrice: 130,
+    volume: 2200,
+    value: 1000000000,
+    tradeCount: 150,
+    realBuyVolume: 700,
+    realSellVolume: 300,
+    allowedMin: 100,
+    allowedMax: 150
+  };
+
+  test('refreshes only Swing namespace and persists namespaced opportunities', async () => {
+    const history = dailyCandles();
+    const { prisma, calls } = makePrisma(history);
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: [symbol], marketDate,
+      calculateLevels: () => ({ entryPrice: 128, targetPrice: 140, stopLossPrice: 120, method: 'test-atr' }),
+      detectSetups: () => ({ pattern: 'TREND_FOLLOWING', confirmed: true, confirmation: { test: true } }),
+      evaluate: () => ({
+        engine: 'SWING', signal: 'BUY', score: 82, rewardRiskRatio: 1.5,
+        components: { momentum: 20 }, ema20: 125, ema50: 118, rsi14: 60, atr14: 3, momentumPct: 4
+      })
+    });
+
+    expect(result.count).toBe(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(calls[0].args.where.strategyName).toEqual({ startsWith: 'scalping:swing:' });
+    expect(calls[1].args.create.strategyName).toBe('scalping:swing:trend_following:v1');
+    expect(calls[1].args.create.signal).toBe('BUY');
+  });
+
+  test('does not expire existing Swing opportunities if history scan fails', async () => {
+    const { prisma } = makePrisma([]);
+    prisma.marketDaily.findMany.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(updateSwingScalpingOpportunities({
+      prisma, symbols: [symbol], marketDate
+    })).rejects.toThrow('database unavailable');
+    expect(prisma.marketScalpingOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  test('does not persist unconfirmed or low-score setups', async () => {
+    const { prisma, calls } = makePrisma(dailyCandles());
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: [symbol], marketDate,
+      calculateLevels: () => ({ entryPrice: 128, targetPrice: 140, stopLossPrice: 120 }),
+      detectSetups: () => ({ pattern: 'TREND_FOLLOWING', confirmed: false }),
+      evaluate: () => ({ signal: 'NONE', score: 99 })
+    });
+    expect(result.count).toBe(0);
+    expect(calls).toHaveLength(0);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.marketScalpingOpportunity.updateMany.mock.calls[0][0].where.strategyName)
+      .toEqual({ startsWith: 'scalping:swing:' });
+  });
+});
