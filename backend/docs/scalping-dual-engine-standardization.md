@@ -31,7 +31,9 @@ The engine requires at least 50 valid daily candles, EMA20 above EMA50, the late
 - The legacy opportunity generator is no longer invoked by the live worker; legacy rows are excluded from the dual-engine API response.
 - Both engines read only completed daily candles (`date < marketDate`). The current session's unfinished daily candle is excluded from technical levels, indicators, and setup confirmation.
 - Intraday confirmation uses at least three fresh sequential market snapshots. It does not use or claim to use five-minute candles.
-- No database schema change is required for this integration.
+- Relative strength is now calculated as the symbol return minus the broad-market index return over aligned dates: current session versus the prior session for Intraday, and 20 completed sessions for Swing.
+- The index series is read from the existing `MarketIndexIntradaySnapshot` table (last snapshot per trading date). If enough aligned history is unavailable, relative strength remains null and contributes zero points; no estimate is substituted.
+- The worker loads one bounded batch of at most 3,000 index snapshots per run and shares it with both engines. No database schema change is required.
 
 Remaining production-readiness work:
 1. Supply comparable market/industry returns for meaningful relative-strength scoring.
