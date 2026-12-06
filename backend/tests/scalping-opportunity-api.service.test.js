@@ -10,7 +10,8 @@ describe('scalping opportunity API engine contract', () => {
   });
 
   test('rejects unknown engine filters', () => {
-    expect(() => parseEngineFilter('both')).toThrow('INVALID_SCALPING_ENGINE');
+    expect(() => parseEngineFilter('both')).toThrow('Unsupported scalping engine filter');
+    try { parseEngineFilter('both'); } catch (error) { expect(error.code).toBe('INVALID_SCALPING_ENGINE'); }
   });
 
   test('maps namespaced strategy identity without misclassifying legacy records', () => {
