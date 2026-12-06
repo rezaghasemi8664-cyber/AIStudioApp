@@ -95,3 +95,11 @@ This implementation is not a claim of profitability or completed live-market val
 - After activation, evaluate actual signal outcomes using lightweight operational monitoring of emitted opportunities and their target/stop outcomes. Do not present this monitoring as a historical backtest or a guarantee of future performance.
 - Any future decision to add persistent historical capture or a formal backtest must be scoped and approved separately, including retention, database/storage impact, and execution assumptions.
 
+
+
+## Engine-specific price levels and diagnostics
+- Setup detection now runs before price-level construction; the detector confirms the pattern independently and the corresponding engine then builds its own executable risk plan.
+- Intraday levels use the latest three validated market snapshots as the short-window price structure. Entry and target must remain inside the current legal daily band; locked upper-limit order books and insufficient snapshot range fail closed. The required target is at least 1.5 times the planned risk and is not accepted if the remaining legal band cannot accommodate it.
+- Swing levels use completed daily candles, 14-session ATR, and the preceding multi-session support structure. The entry must be inside today's legal band and must not be locked at the upper limit. The stop is structure/ATR based and the target is two ATR above entry; the future multi-session target is deliberately not capped by today's daily upper price limit.
+- Workers now report counts for history, volume baseline, confirmed setup, valid levels, relative strength, score, reward/risk, accepted opportunities, and per-reason rejections. These are operational diagnostics, not performance or profitability claims.
+- Minimum score 75, minimum reward/risk 1.5, conservative confirmation, and the no-short SELL policy remain unchanged. No Prisma schema or database changes are introduced.
