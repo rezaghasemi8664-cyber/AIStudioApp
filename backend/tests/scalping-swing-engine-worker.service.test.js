@@ -69,6 +69,7 @@ describe('Swing engine worker integration', () => {
     });
 
     expect(result.count).toBe(1);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { symbol: 'TEST', date: { lt: marketDate } } }));
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(calls[0].args.where.strategyName).toEqual({ startsWith: 'scalping:swing:' });
     expect(calls[1].args.create.strategyName).toBe('scalping:swing:trend_following:v1');
