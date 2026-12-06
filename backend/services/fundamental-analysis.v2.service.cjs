@@ -41,9 +41,11 @@ function isIssuerScopeValid(announcement) {
   const parentheticalEntities = [...title.matchAll(/\(([^)]{3,140})\)/g)]
     .map(match => normalizeText(match[1]))
     .filter(value => /شرکت|پتروشیمی|پالایشگاه|بانک|بیمه|معدنی|صنعتی|توسعه|سرمایه گذاری|گروه/.test(value));
-  return !parentheticalEntities.some(entity =>
-    !entity.includes(issuer) && !issuer.includes(entity)
-  );
+  const compactIssuer = issuer.replace(/[\\s\\u200c\\u200f\\u200e]/g, '');
+  return !parentheticalEntities.some(entity => {
+    const compactEntity = entity.replace(/[\\s\\u200c\\u200f\\u200e]/g, '');
+    return !compactEntity.includes(compactIssuer) && !compactIssuer.includes(compactEntity);
+  });
 }
 
 function isScoringFinancialStatement(announcement) {
