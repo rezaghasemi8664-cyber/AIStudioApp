@@ -1,0 +1,112 @@
+'use strict';
+
+const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
+
+function makeHistory(count = 20) {
+  const rows = [];
+  for (let i = 0; i < count; i += 1) {
+    const close = 100 + i * 0.4;
+    rows.push({
+      date: new Date(Date.UTC(2026, 0, i + 1)),
+      open: close - 0.5,
+      high: close + 1,
+      low: close - 1,
+      close,
+      volume: 1000
+    });
+  }
+  return rows;
+}
+
+function makePrisma(history) {
+  const calls = [];
+  const prisma = {
+    marketDaily: { findMany: jest.fn(async () => history.slice().reverse()) },
+    marketScalpingOpportunity: {
+      updateMany: jest.fn(args => { calls.push({ type: 'expire', args }); return Promise.resolve({ count: 0 }); }),
+      upsert: jest.fn(args => { calls.push({ type: 'upsert', args }); return Promise.resolve({}); })
+    },
+    $transaction: jest.fn(async operations => Promise.all(operations))
+  };
+  return { prisma, calls };
+}
+
+describe('Intraday engine worker integration', () => {
+  const marketDate = new Date(Date.UTC(2026, 11, 6));
+  const now = Date.UTC(2026, 11, 6, 7, 0, 0);
+  const item = {
+    symbol: 'TEST',
+    lastPrice: 110,
+    closePrice: 109,
+    yesterday: 105,
+    open: 106,
+    high: 112,
+    low: 104,
+    volume: 2200,
+    value: 1000000000,
+    tradeCount: 150,
+    realBuyVolume: 700,
+    realSellVolume: 300,
+    allowedMin: 100,
+    allowedMax: 120
+  };
+  const snapshots = [
+    { timestamp: now - 240000, lastPrice: 107, realNetRatio: 0.2 },
+    { timestamp: now - 120000, lastPrice: 108, realNetRatio: 0.25 },
+    { timestamp: now - 1000, lastPrice: 110, realNetRatio: 0.3 }
+  ];
+  const historyService = { getSymbolSnapshots: jest.fn(() => snapshots) };
+
+  test('persists confirmed BUY only in Intraday namespace', async () => {
+    const { prisma, calls } = makePrisma(makeHistory());
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: historyService, now,
+      calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104, entryType: 'MARKET_ENTRY' }),
+      detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true, confirmation: { snapshots: 3 } }),
+      evaluate: () => ({
+        signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: { momentum: 12 },
+        pct: 4.7, realFlowRatio: 0.4, relativeVolume: 2
+      })
+    });
+    expect(result.count).toBe(1);
+    expect(calls[0].args.where.strategyName).toEqual({ startsWith: 'scalping:intraday:' });
+    expect(calls[1].args.create.strategyName).toBe('scalping:intraday:pullback_reversal:v1');
+    expect(calls[1].args.create.signal).toBe('BUY');
+  });
+
+  test('does not query daily history before three fresh snapshots', async () => {
+    const { prisma } = makePrisma(makeHistory());
+    const noHistory = { getSymbolSnapshots: jest.fn(() => snapshots.slice(0, 2)) };
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: noHistory, now
+    });
+    expect(result.count).toBe(0);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(prisma.marketScalpingOpportunity.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { marketDate, status: 'ACTIVE', strategyName: { startsWith: 'scalping:intraday:' } }
+    }));
+  });
+
+  test('does not expire Intraday rows if the history scan fails', async () => {
+    const { prisma } = makePrisma(makeHistory());
+    prisma.marketDaily.findMany.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: historyService, now
+    })).rejects.toThrow('database unavailable');
+    expect(prisma.marketScalpingOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  test('does not persist unconfirmed setups', async () => {
+    const { prisma, calls } = makePrisma(makeHistory());
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: historyService, now,
+      calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104 }),
+      detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: false }),
+      evaluate: () => ({ signal: 'BUY', score: 99, rewardRiskRatio: 2 })
+    });
+    expect(result.count).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].type).toBe('expire');
+  });
+});
