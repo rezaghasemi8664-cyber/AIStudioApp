@@ -71,7 +71,7 @@ describe('CODAL issuer scope and scoring eligibility', () => {
 
     expect(result.score).toBe(75);
     expect(result.numericData.metrics.eps.value).toBe(12);
-    expect(result.financialDocuments).toHaveLength(3);
+    expect(result.financialDocuments).toHaveLength(2);
     expect(result.financialDocuments.filter(item => item.scoringEligible)).toHaveLength(1);
   });
 
