@@ -101,6 +101,15 @@ function detectSwingSetups({ candles, priceLevels, averageVolume20d } = {}) {
   const avgVolume = n(averageVolume20d);
   const latestVolume = n(latest.volume);
 
+  // Resistance breakout has priority over generic continuation because it is
+  // the more specific pattern and also requires a relative-volume expansion.
+  if (n(latest.close) > priorHigh && n(latest.close) > n(latest.open) &&
+      avgVolume > 0 && latestVolume !== null && latestVolume >= avgVolume * 1.5) {
+    return confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
+      pattern: 'daily-close-volume-breakout', priorHigh, relativeVolume: latestVolume / avgVolume
+    });
+  }
+
   // Trend-following: close confirms continuation beyond the preceding candle high.
   if (n(latest.close) > n(previous.high) && n(latest.close) > n(latest.open)) {
     return confirmedSetup('TREND_FOLLOWING', priceLevels, {
