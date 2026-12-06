@@ -69,6 +69,7 @@ describe('Intraday engine worker integration', () => {
       })
     });
     expect(result.count).toBe(1);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { symbol: 'TEST', date: { lt: marketDate } } }));
     expect(calls[0].args.where.strategyName).toEqual({ startsWith: 'scalping:intraday:' });
     expect(calls[1].args.create.strategyName).toBe('scalping:intraday:pullback_reversal:v1');
     expect(calls[1].args.create.signal).toBe('BUY');
