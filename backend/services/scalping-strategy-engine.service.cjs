@@ -91,8 +91,9 @@ function scoreComponents(weights, factors) {
   return { score: Math.round(score), components };
 }
 
-function evaluateEntry(setup, minimumRatio = MIN_REWARD_RISK_RATIO) {
+function evaluateEntry(setup, minimumRatio = MIN_REWARD_RISK_RATIO, allowedPatterns = []) {
   if (!setup || setup.confirmed !== true) return { valid: false, reason: 'ENTRY_NOT_CONFIRMED' };
+  if (!allowedPatterns.includes(setup.pattern)) return { valid: false, reason: 'UNSUPPORTED_SETUP_PATTERN' };
   const ratio = rewardRisk(setup.entryPrice, setup.targetPrice, setup.stopLossPrice);
   if (ratio === null || ratio < minimumRatio) {
     return { valid: false, reason: 'REWARD_RISK_BELOW_MINIMUM', rewardRiskRatio: ratio };
@@ -124,7 +125,7 @@ function evaluateIntraday(item, options = {}) {
   const avgVolume = number(options.averageVolume20d);
   const rvol = avgVolume > 0 ? volume / avgVolume : null;
   const relativeStrength = number(options.relativeStrengthPct);
-  const rr = evaluateEntry(setup);
+  const rr = evaluateEntry(setup, MIN_REWARD_RISK_RATIO, ['PULLBACK_REVERSAL', 'RESISTANCE_BREAKOUT', 'SUPPORT_REBOUND']);
   const factors = {
     momentum: pct > 0 ? clamp(pct / 3) : 0,
     volume: rvol === null ? 0 : clamp((rvol - 0.8) / 1.2),
@@ -150,8 +151,13 @@ function evaluateSwing(item, options = {}) {
   if (candles.length < MIN_DAILY_CANDLES_FOR_SWING) {
     return { engine: 'SWING', signal: 'NONE', score: 0, reason: 'INSUFFICIENT_DAILY_HISTORY', requiredCandles: MIN_DAILY_CANDLES_FOR_SWING };
   }
+  const validCandles = candles.every(candle => candle &&
+    [candle.open, candle.high, candle.low, candle.close].every(value => Number.isFinite(number(value))) &&
+    number(candle.low) > 0 && number(candle.high) >= number(candle.low) &&
+    number(candle.open) >= number(candle.low) && number(candle.open) <= number(candle.high) &&
+    number(candle.close) >= number(candle.low) && number(candle.close) <= number(candle.high));
   const closes = candles.map(candle => number(candle && candle.close));
-  if (closes.some(value => !Number.isFinite(value) || value <= 0)) {
+  if (!validCandles || closes.some(value => !Number.isFinite(value) || value <= 0)) {
     return { engine: 'SWING', signal: 'NONE', score: 0, reason: 'INVALID_DAILY_HISTORY' };
   }
   const ema20 = ema(closes, 20);
@@ -167,7 +173,7 @@ function evaluateSwing(item, options = {}) {
   const momentumPct = closes.length >= 6 ? ((closes[closes.length - 1] / closes[closes.length - 6]) - 1) * 100 : 0;
   const rsi14 = rsi(closes);
   const currentAtr = atr(candles);
-  const rr = evaluateEntry(setup);
+  const rr = evaluateEntry(setup, MIN_REWARD_RISK_RATIO, ['TREND_FOLLOWING', 'TREND_PULLBACK', 'RESISTANCE_BREAKOUT']);
   const uptrend = ema20 !== null && ema50 !== null && ema20 > ema50 && current > ema20;
   const factors = {
     momentum: uptrend && momentumPct > 0 ? clamp(momentumPct / 8) : 0,
@@ -179,7 +185,7 @@ function evaluateSwing(item, options = {}) {
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.swing, factors);
-  const signal = rr.valid && result.score >= MIN_SCORE && uptrend && realFlow !== null && realFlow > -0.05 ? 'BUY' : 'NONE';
+  const signal = rr.valid && result.score >= MIN_SCORE && uptrend && realFlow !== null && realFlow > 0 ? 'BUY' : 'NONE';
   return {
     engine: 'SWING', signal, score: result.score, components: result.components,
     reason: signal === 'BUY' ? 'CONFIRMED_SWING_SETUP' : (rr.reason || (uptrend ? 'CONSERVATIVE_FILTERS_NOT_MET' : 'UPTREND_NOT_CONFIRMED')),
