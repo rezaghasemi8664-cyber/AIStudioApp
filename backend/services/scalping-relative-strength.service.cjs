@@ -2,6 +2,7 @@
 
 const SWING_LOOKBACK_SESSIONS = 20;
 const INDEX_HISTORY_QUERY_LIMIT = 3000;
+const MAX_INTRADAY_INDEX_AGE_MS = 5 * 60 * 1000;
 
 function finite(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -40,14 +41,22 @@ function relativeStrength(stockReturnPct, marketReturnPct, sessions) {
   };
 }
 
-function calculateIntradayRelativeStrength(item, snapshots, marketDate) {
+function calculateIntradayRelativeStrength(item, snapshots, marketDate, now = Date.now()) {
   const today = dateKey(marketDate);
   const lastPrice = finite(item && item.lastPrice);
   const yesterday = finite(item && item.yesterday);
   if (!today || !(lastPrice > 0) || !(yesterday > 0)) return null;
 
   const indexes = indexCloseByDate(snapshots);
-  const currentIndex = indexes.get(today);
+  const currentRows = (Array.isArray(snapshots) ? snapshots : [])
+    .filter(row => dateKey(row && row.marketDate) === today)
+    .slice()
+    .sort((a, b) => new Date(b.capturedAt || 0).getTime() - new Date(a.capturedAt || 0).getTime());
+  const latestCurrent = currentRows[0];
+  const capturedAt = latestCurrent ? new Date(latestCurrent.capturedAt).getTime() : NaN;
+  const ageMs = Number(now) - capturedAt;
+  if (!Number.isFinite(capturedAt) || ageMs < -30000 || ageMs > MAX_INTRADAY_INDEX_AGE_MS) return null;
+  const currentIndex = finite(latestCurrent && latestCurrent.overallIndex);
   const previousDays = Array.from(indexes.keys()).filter(day => day < today).sort().reverse();
   const previousIndex = previousDays.length ? indexes.get(previousDays[0]) : null;
   if (!(currentIndex > 0) || !(previousIndex > 0)) return null;
@@ -101,6 +110,7 @@ async function loadMarketIndexSnapshots(prisma, marketDate) {
 module.exports = {
   SWING_LOOKBACK_SESSIONS,
   INDEX_HISTORY_QUERY_LIMIT,
+  MAX_INTRADAY_INDEX_AGE_MS,
   calculateIntradayRelativeStrength,
   calculateSwingRelativeStrength,
   loadMarketIndexSnapshots
