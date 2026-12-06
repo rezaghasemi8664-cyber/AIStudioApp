@@ -237,4 +237,4 @@ async function analyzeAnnouncements(input) {
   };
 }
 
-module.exports = { classifyAnnouncement, analyzeAnnouncements };
+module.exports = { classifyAnnouncement, analyzeAnnouncements, isScoringFinancialStatement, isIssuerScopeValid };
