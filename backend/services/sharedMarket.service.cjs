@@ -299,13 +299,14 @@ async function getIndustries(limit = 100) {
   if (!snapshot?.industries) return [];
   return snapshot.industries.slice(0, Math.max(1, Math.min(Number(limit) || 100, 500)));
 }
-async function getScalpingOpportunities({ status = 'ACTIVE', marketDate = null, limit = 50 } = {}) {
+async function getScalpingOpportunities({ status = 'ACTIVE', marketDate = null, strategyPrefix = null, limit = 50 } = {}) {
   const take = Math.max(1, Math.min(Number(limit) || 50, 200));
-  const key = 'market:scalping:' + (status || '*') + ':' + (marketDate || '*') + ':' + take;
+  const key = 'market:scalping:' + (status || '*') + ':' + (marketDate || '*') + ':' + (strategyPrefix || '*') + ':' + take;
   return centralCache.getOrLoad(key, 5000, async () => {
     const where = {};
     if (status) where.status = status;
     if (marketDate) where.marketDate = marketDate;
+    if (strategyPrefix) where.strategyName = { startsWith: strategyPrefix };
     const rows = await prisma.marketScalpingOpportunity.findMany({
       where,
       orderBy: [{ score: 'desc' }, { updatedAt: 'desc' }],

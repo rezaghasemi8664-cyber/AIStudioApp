@@ -175,6 +175,8 @@ const OpportunityCard: React.FC<{
 const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
   const [activeSubTab, setActiveSubTab] = useState<'scalping' | 'valuable' | 'scalpingWatchlist' | 'valuableWatchlist'>('scalping');
   const [opportunities, setOpportunities] = useState<ScalpingOpportunity[]>(() => cachedScalpingOpportunities?.items ?? []);
+  const [engineFilter, setEngineFilter] = useState<'INTRADAY' | 'SWING'>('INTRADAY');
+  const visibleOpportunities = opportunities.filter(op => op.engine === engineFilter);
   const [lastRefreshed, setLastRefreshed] = useState<number>(() => cachedScalpingOpportunities?.refreshedAt ?? Date.now());
   const [lastEvaluatedAt, setLastEvaluatedAt] = useState<string | null>(() => cachedScalpingOpportunities?.evaluatedAt ?? null);
   const [marketStatus, setMarketStatus] = useState<{ isOpen: boolean; available: boolean }>(() => cachedScalpingOpportunities?.marketStatus ?? { isOpen: false, available: false });
@@ -291,7 +293,7 @@ const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
       );
     }
 
-    if (opportunities.length === 0) {
+    if (visibleOpportunities.length === 0) {
       return (
         <div className="flex flex-col items-center justify-center py-16 bg-[var(--color-surface)] border border-dashed border-[var(--color-border)] rounded-2xl">
           <ClockIcon className="w-12 h-12 text-gray-300 mb-4" />
@@ -305,7 +307,7 @@ const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
 
     return (
       <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'flex flex-col gap-2'}>
-        {opportunities.map(op => (
+        {visibleOpportunities.map(op => (
           <OpportunityCard key={op.id || op.symbol} opportunity={op} onSave={saveToScalpingWatchlist} saving={savingSymbol === op.symbol} />
         ))}
       </div>
@@ -364,6 +366,10 @@ const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
       </div>
 
       {(saveNotice || saveError) && <div role="status" className={`rounded-lg border p-3 text-sm ${saveError ? 'border-red-500/30 bg-red-500/5 text-red-600' : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700'}`}>{saveError || saveNotice}</div>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setEngineFilter('INTRADAY')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${engineFilter === 'INTRADAY' ? 'bg-cyan-500 text-white' : 'border border-[var(--color-border)] text-[var(--color-text-secondary)]'}`}>نوسان‌گیری روزانه</button>
+        <button type="button" onClick={() => setEngineFilter('SWING')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${engineFilter === 'SWING' ? 'bg-cyan-500 text-white' : 'border border-[var(--color-border)] text-[var(--color-text-secondary)]'}`}>نوسان‌گیری چندروزه</button>
+      </div>
       <div className="relative min-h-[300px]">
         {renderContent()}
       </div>

@@ -84,7 +84,7 @@ async function getSignals(req, res) {
   try {
     const userId = getUserId(req);
     if (!userId) return sendUnauthorized(res);
-    const signals = await scalpingService.getOpportunities(userId, {});
+    const signals = await scalpingService.getOpportunities(userId, { engine: req.query.engine });
     const updateTimes = signals
       .map((signal) => signal.updatedAt || signal.createdAt)
       .filter(Boolean)
@@ -109,7 +109,7 @@ async function getBestSignal(req, res) {
   try {
     const userId = getUserId(req);
     if (!userId) return sendUnauthorized(res);
-    const bestSignal = await scalpingService.getBest(userId);
+    const bestSignal = await scalpingService.getBest(userId, { engine: req.query.engine });
     return sendSuccess(res, bestSignal);
   } catch (error) {
     return sendError(res, error, 500);

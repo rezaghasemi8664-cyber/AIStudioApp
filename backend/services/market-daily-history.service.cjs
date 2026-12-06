@@ -1,7 +1,7 @@
 'use strict';
 
-const MIN_VALID_CANDLES = 15;
-const HISTORY_LIMIT = 40;
+const MIN_VALID_CANDLES = 50;
+const HISTORY_LIMIT = 60;
 
 function parseMarketHistoryDate(value) {
   const match = String(value || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);

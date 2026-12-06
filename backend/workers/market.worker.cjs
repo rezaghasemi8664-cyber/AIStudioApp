@@ -10,6 +10,10 @@ const { ensureMarketDailyHistory } = require('../services/market-daily-history.s
 const { getHistoricalScalpingProbabilities } = require('../services/scalping-historical-probability.service.cjs');
 const scalpingWorkerStatus = require('../services/scalping-worker-status.service.cjs');
 const centralCache = require('../services/centralMarketCache.service.cjs');
+const scalpingSnapshotHistory = require('../services/scalping-snapshot-history.service.cjs');
+const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
+const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
+const { loadMarketIndexSnapshots } = require('../services/scalping-relative-strength.service.cjs');
 
 const MARKET_TZ = 'Asia/Tehran';
 // Balanced filters: preserve liquidity/data-quality safeguards while allowing more genuine intraday setups.
@@ -223,6 +227,10 @@ async function updateSymbolsAndMovers(io = null, allowClosedBootstrap = false, a
   // derived, and atomically activated.
   const published = await marketSnapshotService.publishMarketSnapshot(symbols);
   console.log('[MARKET SNAPSHOT] activated', JSON.stringify({ snapshotId: published.snapshotId, symbolCount: published.symbolCount }));
+  if (isMarketSessionOpenNow()) {
+    const historyResult = scalpingSnapshotHistory.recordMarketSnapshot(symbols, Date.now());
+    console.log('[SCALPING SNAPSHOT HISTORY] recorded', JSON.stringify(historyResult));
+  }
   if (io) io.emit('market-snapshot:updated', { snapshotId: published.snapshotId, symbolCount: published.symbolCount, updatedAt: new Date().toISOString() });
   return symbols;
 
@@ -497,7 +505,7 @@ async function updateScalpingOpportunities(symbols, marketIsOpen = true) {
   }));
 
   await prisma.marketScalpingOpportunity.updateMany({
-    where: { marketDate, status: 'ACTIVE' },
+    where: { marketDate, status: 'ACTIVE', strategyName: { not: { startsWith: 'scalping:' } } },
     data: { status: 'EXPIRED' }
   });
 
@@ -611,7 +619,7 @@ async function updateScalpingOpportunities(symbols, marketIsOpen = true) {
 async function runJob(name, fn) {
   try { await fn(); console.log('[MARKET WORKER] ' + name + ' completed'); return true; }
   catch (error) {
-    if (name === 'scalping-opportunities') scalpingWorkerStatus.markFailed(error);
+    if (name.startsWith('scalping')) scalpingWorkerStatus.markFailed(error);
     console.error('[MARKET WORKER] ' + name + ' failed:', error.message);
     return false;
   }
@@ -661,10 +669,21 @@ async function runMarketWorker(io = null) {
   }
   await runJob('market-daily', () => updateMarketDaily(symbols));
   // Industries are already computed once from the same verified snapshot.
-  const scalpingUpdated = await runJob('scalping-opportunities', () => updateScalpingOpportunities(symbols, effectiveOpen));
-  if (scalpingUpdated) centralCache.invalidatePrefix('market:scalping:');
-  if (io && scalpingUpdated) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
-  return { status: 'success', symbols: symbols.length };
+  if (effectiveOpen) scalpingWorkerStatus.markStarted();
+  else scalpingWorkerStatus.markSkipped('market-closed');
+  const marketIndexSnapshots = effectiveOpen
+    ? await loadMarketIndexSnapshots(prisma, todayMarketDate)
+    : [];
+  const intradayUpdated = effectiveOpen
+    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots }))
+    : false;
+  const swingUpdated = effectiveOpen
+    ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate, marketIndexSnapshots }))
+    : false;
+  if (effectiveOpen && intradayUpdated && swingUpdated) scalpingWorkerStatus.markCompleted(0);
+  if (intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
+  if (io && (intradayUpdated || swingUpdated)) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
+  return { status: 'success', symbols: symbols.length, intradayUpdated, swingUpdated };
 }
 
 function startMarketWorker(io = null) {
