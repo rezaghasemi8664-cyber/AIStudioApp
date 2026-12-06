@@ -93,7 +93,9 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
 
 function detectSwingSetups({ candles, priceLevels, averageVolume20d, deferPriceLevels = false } = {}) {
   if (!Array.isArray(candles) || candles.length < 50 || !candles.every(validCandle)) return null;
-  if (!levelsAreValid(priceLevels)) return null;
+  // The worker calculates engine-specific price levels after setup detection.
+  // Preserve fail-closed validation for direct callers, but allow that deferred path.
+  if (!deferPriceLevels && !levelsAreValid(priceLevels)) return null;
   const rows = candles.slice(-51);
   const latest = rows[rows.length - 1];
   const previous = rows[rows.length - 2];
