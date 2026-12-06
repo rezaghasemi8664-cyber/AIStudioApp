@@ -16,6 +16,7 @@ const WEIGHTS = Object.freeze({
 });
 
 function number(value, fallback = null) {
+  if (value === null || value === undefined || value === '') return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
