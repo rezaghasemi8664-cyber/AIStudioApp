@@ -131,17 +131,18 @@ function evaluateIntraday(item, options = {}) {
     momentum: pct > 0 ? clamp(pct / 3) : 0,
     volume: rvol === null ? 0 : clamp((rvol - 0.8) / 1.2),
     realFlow: realFlow === null ? 0 : clamp(realFlow / 0.35),
-    relativeStrength: relativeStrength === null ? 0 : clamp((relativeStrength + 1) / 3),
+    relativeStrength: relativeStrength === null ? 0 : clamp(relativeStrength / 2),
     technical: setup.confirmed === true && position >= 0.55 && position <= 0.95 ? 1 : 0,
     liquidity: clamp((Math.log10(Math.max(value, 1)) - 7) / 3) * clamp(trades / 100),
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.intraday, factors);
   const flowSupportsBuy = realFlow !== null && realFlow > 0;
-  const signal = rr.valid && result.score >= MIN_SCORE && pct > 0 && flowSupportsBuy ? 'BUY' : 'NONE';
+  const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength > 0;
+  const signal = rr.valid && result.score >= MIN_SCORE && pct > 0 && flowSupportsBuy && relativeStrengthConfirmed ? 'BUY' : 'NONE';
   return {
     engine: 'INTRADAY', signal, score: result.score, components: result.components,
-    reason: signal === 'BUY' ? 'CONFIRMED_INTRADAY_SETUP' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET'),
+    reason: signal === 'BUY' ? 'CONFIRMED_INTRADAY_SETUP' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET')),
     rewardRiskRatio: rr.rewardRiskRatio || null, pct, realFlowRatio: realFlow, relativeVolume: rvol
   };
 }
@@ -180,16 +181,17 @@ function evaluateSwing(item, options = {}) {
     momentum: uptrend && momentumPct > 0 ? clamp(momentumPct / 8) : 0,
     volume: avgVolume > 0 ? clamp((currentVolume / avgVolume - 0.8) / 1.2) : 0,
     realFlow: realFlow === null ? 0 : clamp((realFlow + 0.1) / 0.45),
-    relativeStrength: relativeStrength === null ? 0 : clamp((relativeStrength + 1) / 3),
+    relativeStrength: relativeStrength === null ? 0 : clamp(relativeStrength / 2),
     technical: uptrend && rsi14 !== null && rsi14 >= 45 && rsi14 <= 75 ? 1 : 0,
     liquidity: clamp((Math.log10(Math.max(number(item && item.value, 0), 1)) - 7) / 3),
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.swing, factors);
-  const signal = rr.valid && result.score >= MIN_SCORE && uptrend && realFlow !== null && realFlow > 0 ? 'BUY' : 'NONE';
+  const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength > 0;
+  const signal = rr.valid && result.score >= MIN_SCORE && uptrend && realFlow !== null && realFlow > 0 && relativeStrengthConfirmed ? 'BUY' : 'NONE';
   return {
     engine: 'SWING', signal, score: result.score, components: result.components,
-    reason: signal === 'BUY' ? 'CONFIRMED_SWING_SETUP' : (rr.reason || (uptrend ? 'CONSERVATIVE_FILTERS_NOT_MET' : 'UPTREND_NOT_CONFIRMED')),
+    reason: signal === 'BUY' ? 'CONFIRMED_SWING_SETUP' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || (uptrend ? 'CONSERVATIVE_FILTERS_NOT_MET' : 'UPTREND_NOT_CONFIRMED'))),
     rewardRiskRatio: rr.rewardRiskRatio || null, ema20, ema50, rsi14, atr14: currentAtr, momentumPct
   };
 }
