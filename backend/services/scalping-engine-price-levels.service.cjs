@@ -158,7 +158,7 @@ function calculateSwingScalpingPriceLevels(candles, signal, currentPrice, market
   const support = Math.min(...supportWindow.map(row => finite(row.low)));
   const resistance = Math.max(...prior.map(row => finite(row.high)));
   const structuralStop = support - volatility * 0.25;
-  // Cap planned risk at one ATR while never placing the stop above structural support.
+  // Cap planned risk at one ATR when the nearest structural support is farther away.
   const stop = Math.max(structuralStop, entry - volatility * SWING_STOP_ATR_CAP);
   const target = entry + volatility * SWING_TARGET_ATR_MULTIPLE;
   if (!(stop > 0 && stop < entry && target > entry)) {
