@@ -20,6 +20,7 @@ function dailyCandles(count = 55) {
   last.high = last.close + 1;
   last.low = last.close - 1.5;
   last.close = rows[rows.length - 2].high + 1.5;
+  last.high = last.close + 0.5;
   last.volume = 2200;
   return rows;
 }
@@ -93,7 +94,8 @@ describe('Swing engine worker integration', () => {
       evaluate: () => ({ signal: 'NONE', score: 99 })
     });
     expect(result.count).toBe(0);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].type).toBe('expire');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.marketScalpingOpportunity.updateMany.mock.calls[0][0].where.strategyName)
       .toEqual({ startsWith: 'scalping:swing:' });
