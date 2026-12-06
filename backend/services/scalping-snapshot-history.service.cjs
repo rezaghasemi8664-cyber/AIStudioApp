@@ -63,12 +63,9 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
     recorded += 1;
   }
 
-  if (histories.size > MAX_SYMBOLS) {
-    const excess = histories.size - MAX_SYMBOLS;
-    for (const symbol of histories.keys()) {
-      histories.delete(symbol);
-      if (histories.size <= MAX_SYMBOLS - excess) break;
-    }
+  while (histories.size > MAX_SYMBOLS) {
+    const oldestSymbol = histories.keys().next().value;
+    histories.delete(oldestSymbol);
   }
 
   return { recorded, rejected, symbolCount: histories.size };
