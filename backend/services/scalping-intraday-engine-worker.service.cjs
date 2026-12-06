@@ -1,6 +1,6 @@
 'use strict';
 
-const { calculateScalpingPriceLevels } = require('./scalping-price-levels.service.cjs');
+const { calculateIntradayScalpingPriceLevels } = require('./scalping-engine-price-levels.service.cjs');
 const { detectIntradaySetup } = require('./scalping-setup-detectors.service.cjs');
 const { evaluateIntraday, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
@@ -51,7 +51,7 @@ async function updateIntradayScalpingOpportunities({
   marketIndexSnapshots = [],
   now = Date.now(),
   maxSymbols = MAX_INTRADAY_SYMBOLS_PER_RUN,
-  calculateLevels = calculateScalpingPriceLevels,
+  calculateLevels = calculateIntradayScalpingPriceLevels,
   detectSetup = detectIntradaySetup,
   evaluate = evaluateIntraday
 } = {}) {
@@ -73,7 +73,8 @@ async function updateIntradayScalpingOpportunities({
     .slice(0, Math.max(1, Math.min(Number(maxSymbols) || MAX_INTRADAY_SYMBOLS_PER_RUN, MAX_INTRADAY_SYMBOLS_PER_RUN)));
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, enoughHistory: 0, setups: 0, accepted: 0 };
+  const diagnostics = { considered: ranked.length, enoughHistory: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (const item of ranked) {
     const snapshots = snapshotHistory.getSymbolSnapshots(item.symbol, { now });
@@ -84,28 +85,50 @@ async function updateIntradayScalpingOpportunities({
       select: { date: true, open: true, high: true, low: true, close: true, volume: true }
     });
     const candles = (Array.isArray(descending) ? descending : []).slice().reverse();
-    if (candles.length < MIN_DAILY_CANDLES || !candles.every(validCandle)) continue;
+    if (candles.length < MIN_DAILY_CANDLES) { reject('INSUFFICIENT_DAILY_HISTORY'); continue; }
+    if (!candles.every(validCandle)) { reject('INVALID_DAILY_CANDLE'); continue; }
     diagnostics.enoughHistory += 1;
 
     const averageVolume20d = average(candles.slice(-21, -1).map(row => row.volume));
-    if (!(averageVolume20d > 0)) continue;
+    if (!(averageVolume20d > 0)) { reject('INVALID_VOLUME_BASELINE'); continue; }
+    diagnostics.volumeBaseline += 1;
 
     const currentPrice = finite(item.lastPrice);
+    const setup = detectSetup({ snapshots, candles, now, deferPriceLevels: true });
+    if (!setup || setup.confirmed !== true) { reject('NO_CONFIRMED_SETUP'); continue; }
+    diagnostics.setups += 1;
+
+    let levelRejectReason = null;
     const levels = calculateLevels(candles, 'BUY', currentPrice, {
       allowedMin: item.allowedMin,
       allowedMax: item.allowedMax,
-      orderBook: item.orderBook
-    });
-    if (!levels) continue;
-
-    const setup = detectSetup({ snapshots, candles, priceLevels: levels, now });
-    if (!setup || setup.confirmed !== true) continue;
-    diagnostics.setups += 1;
+      orderBook: item.orderBook,
+      snapshots
+    }, setup, reason => { levelRejectReason = reason; });
+    if (!levels) { reject(levelRejectReason || 'INVALID_INTRADAY_PRICE_LEVELS'); continue; }
+    diagnostics.levelsValid += 1;
+    const confirmedSetup = { ...setup, ...levels };
 
     const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate, now);
-    const result = evaluate(item, { setup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
-    if (!result || result.signal !== 'BUY' || result.score < MIN_SCORE ||
-        !(result.rewardRiskRatio >= 1.5)) continue;
+    if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
+    const result = evaluate(item, { setup: confirmedSetup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
+    if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
+    if (result.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') {
+      diagnostics.relativeStrengthRejected += 1;
+      reject(result.reason);
+      continue;
+    }
+    if (result.score < MIN_SCORE) {
+      diagnostics.scoreRejected += 1;
+      reject('SCORE_BELOW_MINIMUM');
+      continue;
+    }
+    if (!(result.rewardRiskRatio >= 1.5)) {
+      diagnostics.rewardRiskRejected += 1;
+      reject('REWARD_RISK_BELOW_MINIMUM');
+      continue;
+    }
+    if (result.signal !== 'BUY') { reject(result.reason || 'BUY_FILTERS_NOT_MET'); continue; }
     diagnostics.accepted += 1;
 
     const strategyName = buildEngineStrategyName('INTRADAY', setup.pattern);
