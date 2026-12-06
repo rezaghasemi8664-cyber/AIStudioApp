@@ -43,7 +43,7 @@ describe('scalping strategy engine policy', () => {
     };
     const result = evaluateIntraday(item, {
       averageVolume20d: 1000000, relativeStrengthPct: 2,
-      setup: { confirmed: false, entryPrice: 104, targetPrice: 110, stopLossPrice: 100 }
+      setup: { confirmed: false, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 110, stopLossPrice: 100 }
     });
     expect(result.engine).toBe('INTRADAY');
     expect(result.signal).toBe('NONE');
@@ -67,7 +67,7 @@ describe('scalping strategy engine policy', () => {
     };
     const result = evaluateIntraday(item, {
       averageVolume20d: 1000000, relativeStrengthPct: 2,
-      setup: { confirmed: true, entryPrice: 104, targetPrice: 112, stopLossPrice: 99 }
+      setup: { confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 112, stopLossPrice: 99 }
     });
     expect(result.signal).toBe('NONE');
     expect(result.components.realFlow).toBeLessThan(20);
