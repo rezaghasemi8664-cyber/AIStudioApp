@@ -28,8 +28,8 @@ describe('scalping relative strength', () => {
       const day = new Date(Date.UTC(2026, 10, i));
       candles.push({ date: day, close: 100 + i });
       snapshots.push(
-        { marketDate: day, capturedAt: new Date(day.getTime() + 1000), overallIndex: 1000 + i * 2 },
-        { marketDate: day, capturedAt: new Date(day.getTime() + 2000), overallIndex: 1000 + i * 3 }
+        { marketDate: day, capturedAt: new Date(day.getTime() + 1000), overallIndex: 1000 + i * 20 - 1 },
+        { marketDate: day, capturedAt: new Date(day.getTime() + 2000), overallIndex: 1000 + i * 20 }
       );
     }
     const result = calculateSwingRelativeStrength(candles, snapshots, marketDate, 20);
