@@ -668,16 +668,18 @@ async function runMarketWorker(io = null) {
   }
   await runJob('market-daily', () => updateMarketDaily(symbols));
   // Industries are already computed once from the same verified snapshot.
-  const scalpingUpdated = await runJob('scalping-opportunities', () => updateScalpingOpportunities(symbols, effectiveOpen));
+  if (effectiveOpen) scalpingWorkerStatus.markStarted();
+  else scalpingWorkerStatus.markSkipped('market-closed');
   const intradayUpdated = effectiveOpen
     ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory }))
     : false;
   const swingUpdated = effectiveOpen
     ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate }))
     : false;
-  if (scalpingUpdated || intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
-  if (io && (scalpingUpdated || intradayUpdated || swingUpdated)) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
-  return { status: 'success', symbols: symbols.length };
+  if (effectiveOpen && intradayUpdated && swingUpdated) scalpingWorkerStatus.markCompleted(0);
+  if (intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
+  if (io && (intradayUpdated || swingUpdated)) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
+  return { status: 'success', symbols: symbols.length, intradayUpdated, swingUpdated };
 }
 
 function startMarketWorker(io = null) {
