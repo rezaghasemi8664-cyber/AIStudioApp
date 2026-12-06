@@ -127,13 +127,6 @@ function detectSwingSetups({ candles, priceLevels, averageVolume20d } = {}) {
     });
   }
 
-  // Resistance breakout requires a confirmed close and relative volume expansion.
-  if (n(latest.close) > priorHigh && n(latest.close) > n(latest.open) &&
-      avgVolume > 0 && latestVolume !== null && latestVolume >= avgVolume * 1.5) {
-    return confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
-      pattern: 'daily-close-volume-breakout', priorHigh, relativeVolume: latestVolume / avgVolume
-    });
-  }
   return null;
 }
 
