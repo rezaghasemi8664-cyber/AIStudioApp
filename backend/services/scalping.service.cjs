@@ -35,55 +35,63 @@ async function getLatest(userId) { const normalizedUserId = normalizeUserId(user
 async function getOpportunities(userId, options) {
   const limit = Math.min(Math.max(parseInt(options && options.limit, 10) || 50, 1), 200);
   const sharedMarketService = require('./sharedMarket.service.cjs');
-
-  // User-facing signals are now read only from the shared market snapshot.
-  // The central worker is responsible for refreshing MarketScalpingOpportunity.
-  // Only expose active opportunities belonging to the latest marketDate.
-  // marketDate is the market session date, not the row creation/update time.
+  const { parseEngineFilter, describeOpportunityEngine } = require('./scalping-opportunity-api.service.cjs');
+  const engine = parseEngineFilter(options && options.engine);
   const market = await sharedMarketService.getMarketCurrent();
   if (!market || !market.marketDate) return [];
 
+  const strategyPrefix = engine === 'INTRADAY'
+    ? 'scalping:intraday:'
+    : engine === 'SWING'
+      ? 'scalping:swing:'
+      : null;
   const rows = await sharedMarketService.getScalpingOpportunities({
     status: 'ACTIVE',
     marketDate: market.marketDate,
+    strategyPrefix,
     limit
   });
 
-  return rows.map((row) => ({
-    id: row.id,
-    userId: normalizeUserId(userId),
-    symbol: row.symbol,
-    price: row.currentPrice ?? row.entryPrice ?? 0,
-    currentPrice: row.currentPrice ?? row.entryPrice ?? 0,
-    reason: row.recommendationText || '',
-    score: safeNumber(row.score, 0),
-    signalType: row.signal || 'none',
-    entryPrice: safeNumber(row.entryPrice, 0),
-    exitPrice: safeNumber(row.takeProfit, 0),
-    targetPrice: safeNumber(row.takeProfit, 0),
-    stopLossPrice: safeNumber(row.stopLoss, 0),
-    recommendationText: row.recommendationText || '',
-    marketStatus: null,
-    strategyName: row.strategyName || null,
-    confidence: safeNumber(row.confidence, 0),
-    aiScore: safeNumber(row.score, 0),
-    baseScore: safeNumber(row.score, 0),
-    isGeneratedByAi: false,
-    createdAt: row.createdAt || null,
-    updatedAt: row.updatedAt || null,
-    source: row.source || 'shared-db',
-    marketDate: row.marketDate || null,
-    status: row.status || 'ACTIVE',
-    historicalProbabilities: (() => {
-      const meta = safeJsonParse(row.meta, {});
-      return meta && meta.historicalProbabilities ? meta.historicalProbabilities : {
-        status: 'INSUFFICIENT_DATA',
-        entryHitProbability: null,
-        reversalAfterEntryProbability: null,
-        targetBeforeStopProbability: null
-      };
-    })()
-  }));
+  return rows.map((row) => {
+    const engineInfo = describeOpportunityEngine(row.strategyName);
+    return {
+      id: row.id,
+      userId: normalizeUserId(userId),
+      symbol: row.symbol,
+      engine: engineInfo.engine,
+      pattern: engineInfo.pattern,
+      price: row.currentPrice ?? row.entryPrice ?? 0,
+      currentPrice: row.currentPrice ?? row.entryPrice ?? 0,
+      reason: row.recommendationText || '',
+      score: safeNumber(row.score, 0),
+      signalType: row.signal || 'none',
+      entryPrice: safeNumber(row.entryPrice, 0),
+      exitPrice: safeNumber(row.takeProfit, 0),
+      targetPrice: safeNumber(row.takeProfit, 0),
+      stopLossPrice: safeNumber(row.stopLoss, 0),
+      recommendationText: row.recommendationText || '',
+      marketStatus: null,
+      strategyName: row.strategyName || null,
+      confidence: safeNumber(row.confidence, 0),
+      aiScore: safeNumber(row.score, 0),
+      baseScore: safeNumber(row.score, 0),
+      isGeneratedByAi: false,
+      createdAt: row.createdAt || null,
+      updatedAt: row.updatedAt || null,
+      source: row.source || 'shared-db',
+      marketDate: row.marketDate || null,
+      status: row.status || 'ACTIVE',
+      historicalProbabilities: (() => {
+        const meta = safeJsonParse(row.meta, {});
+        return meta && meta.historicalProbabilities ? meta.historicalProbabilities : {
+          status: 'INSUFFICIENT_DATA',
+          entryHitProbability: null,
+          reversalAfterEntryProbability: null,
+          targetBeforeStopProbability: null
+        };
+      })()
+    };
+  });
 }
 async function getBest(userId, options = {}) { return (await getOpportunities(userId, Object.assign({}, options, { limit: 1 })))[0] || null; }
 
