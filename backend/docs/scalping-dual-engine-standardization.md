@@ -86,3 +86,29 @@ This implementation is not a claim of profitability or completed live-market val
 - جریان حقیقی مثبت در هر سه Snapshot، تأیید الگو، امتیاز حداقل ۷۵ و نسبت سود به زیان حداقل ۱٫۵ برای BUY الزامی است.
 - نام‌گذاری ذخیره‌سازی `scalping:intraday:<pattern>:v1` است. انقضا فقط روی namespace موتور Intraday و پس از تکمیل موفق اسکن انجام می‌شود.
 - تاریخچه Snapshot در حافظه همان فرایند است؛ پس از راه‌اندازی مجدد PM2 سه Snapshot تازه باید دوباره جمع‌آوری شوند. این موتور در این نسخه به تاریخچه کندل ۵ دقیقه‌ای دسترسی ندارد و چنین دقتی ادعا نمی‌شود.
+
+
+## Backtest readiness audit (December 2026)
+A faithful historical backtest is currently blocked by missing point-in-time market data. Do not report proxy results as strategy backtest results.
+
+### Existing data coverage
+- `MarketDaily` contains daily OHLC, volume, value and optional trade count. It does not contain historical real-person buy/sell volume, point-in-time order-book depth, or historical legal price bands.
+- `MarketIndexIntradaySnapshot` contains timestamped broad-market index snapshots and can support historical benchmark returns where date coverage is sufficient.
+- `MarketSymbolCurrent` is a current-state table, not a point-in-time history table; its real buy/sell volumes cannot be used to reconstruct historical sessions.
+- Intraday per-symbol confirmation snapshots are held in process memory only. They are lost on process restart and are not available as a historical series for backtesting.
+- No historical order-book/queue series was found in the inspected Prisma schema. Therefore queue position, executable fills, and price-limit lock behavior cannot be reconstructed faithfully.
+
+### Consequences
+- Swing cannot yet be backtested faithfully because its historical real-money-flow filter and historical point-in-time inputs are absent, even though daily OHLCV history exists.
+- Intraday cannot yet be backtested because its sequential per-symbol snapshots, historical order-book state, and point-in-time price-band context are not persisted.
+- A daily-OHLC-only simulation would be a separate price-pattern research experiment, not a backtest of the current production signal rules. It must not be used to claim live-engine profitability.
+- Historical index snapshots alone do not fill the missing per-symbol data.
+
+### Minimum data required before a valid backtest
+1. For both engines: immutable, timestamped per-symbol snapshots containing last/close price, volume/value/trade count, real buy/sell volume, market date, capture timestamp, and data-quality/source markers.
+2. For Intraday: preserve at least the same cadence used by live confirmation (approximately two minutes), plus timestamped best bid/ask and available depth, legal price bands, and explicit market-session state.
+3. For Swing: retain end-of-session per-symbol flow and liquidity fields, aligned with completed daily OHLCV candles and the broad-market benchmark.
+4. Define retention, deduplication, late/out-of-order handling, Tehran market-date boundaries, and missing-data rules before collection begins.
+5. Backtest execution must apply actual historical price bands, fees, slippage assumptions, unfilled/partial orders, and conservative same-bar stop/target ambiguity handling. Use chronological walk-forward splits; never tune on the final evaluation period.
+
+No database schema or production data collection changes are included in this PR. Persisting the required history needs explicit approval because it introduces storage, retention, and operational load.
