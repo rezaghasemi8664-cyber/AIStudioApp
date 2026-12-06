@@ -23,6 +23,36 @@ function normalizeText(value) {
     .trim();
 }
 
+function getIssuerName(announcement) {
+  const raw = announcement?.raw && typeof announcement.raw === 'object' ? announcement.raw : {};
+  return normalizeText(
+    announcement?.l30 || announcement?.companyName || announcement?.company ||
+    raw.l30 || raw.L30 || raw.companyName || raw.CompanyName || raw.company || raw.name || ''
+  );
+}
+
+function isIssuerScopeValid(announcement) {
+  const issuer = getIssuerName(announcement);
+  if (!issuer) return true;
+  const title = normalizeText(announcement?.title || announcement?.Title || '');
+  // CODAL sometimes publishes a subsidiary's statement under the parent issuer.
+  // A distinct legal-entity name explicitly shown in the title's parentheses
+  // is not treated as the parent's standalone financial statement.
+  const parentheticalEntities = [...title.matchAll(/\(([^)]{3,140})\)/g)]
+    .map(match => normalizeText(match[1]))
+    .filter(value => /شرکت|پتروشیمی|پالایشگاه|بانک|بیمه|معدنی|صنعتی|توسعه|سرمایه گذاری|گروه/.test(value));
+  return !parentheticalEntities.some(entity =>
+    !entity.includes(issuer) && !issuer.includes(entity)
+  );
+}
+
+function isScoringFinancialStatement(announcement) {
+  const title = normalizeText(announcement?.title || announcement?.Title || '');
+  return isIssuerScopeValid(announcement) &&
+    /صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title) &&
+    !/گزارش فعالیت ماهانه|فعالیت ماهانه/i.test(title);
+}
+
 function chronologyKey(announcement) {
   const value = normalizeText(
     announcement?.datePublish ||
@@ -103,10 +133,7 @@ function numericDataQuality(metrics) {
 
 async function extractFinancialDocuments(financialAnnouncements) {
   const maxDocuments = Math.max(1, Math.min(4, Number(process.env.CODAL_MAX_FINANCIAL_DOCUMENTS) || 2));
-  const isScoringFinancialStatement = (announcement) => {
-    const title = normalizeText(announcement?.title || '');
-    return /صورت مالی|صورت های مالی|صورت‌های مالی|اطلاعات و صورت مالی|اطلاعات و صورت‌های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|گزارش تفسیری مدیریت/i.test(title);
-  };
+  const isScoringStatement = isScoringFinancialStatement;
 
   const selected = financialAnnouncements
     .filter((item) => {
@@ -131,7 +158,7 @@ async function extractFinancialDocuments(financialAnnouncements) {
       // Prefer actual financial-statement filings over generic category=1
       // disclosures such as dividend schedules. This is critical when the
       // general CODAL page is merged with the financial category.
-      const statementDiff = Number(isScoringFinancialStatement(b.announcement)) - Number(isScoringFinancialStatement(a.announcement));
+      const statementDiff = Number(isScoringStatement(b.announcement)) - Number(isScoringStatement(a.announcement));
       if (statementDiff !== 0) return statementDiff;
       const dateDiff = chronologyKey(b.announcement) - chronologyKey(a.announcement);
       if (dateDiff !== 0) return dateDiff;
@@ -149,6 +176,7 @@ async function extractFinancialDocuments(financialAnnouncements) {
       documents.push({
         announcement: item.announcement,
         classification: item.classification,
+        scoringEligible: isScoringStatement(item.announcement),
         available: result.available,
         sourceType: result.sourceType,
         url: result.url || item.announcement.link_excel || item.announcement.linkExcel,
@@ -161,6 +189,7 @@ async function extractFinancialDocuments(financialAnnouncements) {
       documents.push({
         announcement: item.announcement,
         classification: item.classification,
+        scoringEligible: isScoringStatement(item.announcement),
         available: false,
         sourceType: null,
         url: item.announcement.link_excel || item.announcement.linkExcel || null,
@@ -181,7 +210,7 @@ async function analyzeAnnouncements(input) {
   const important = classified.filter((item) => item.classification.importance > 0);
   const financial = classified.filter((item) => item.classification.financial);
   const documents = await extractFinancialDocuments(financial);
-  const numericMetrics = aggregateNumericMetrics(documents.filter((item) => item.available));
+  const numericMetrics = aggregateNumericMetrics(documents.filter((item) => item.available && item.scoringEligible));
   const quality = numericDataQuality(numericMetrics);
   const calculatedScore = fundamentalScoreService.calculateFundamentalScore(numericMetrics);
   const scoreReady = calculatedScore.score !== null;
