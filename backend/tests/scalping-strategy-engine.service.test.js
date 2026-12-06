@@ -72,4 +72,38 @@ describe('scalping strategy engine policy', () => {
     expect(result.signal).toBe('NONE');
     expect(result.components.realFlow).toBeLessThan(20);
   });
+
+  test('requires positive, available broad-market relative strength for Intraday BUY', () => {
+    const item = {
+      lastPrice: 105, closePrice: 104, yesterday: 100, open: 102,
+      high: 106, low: 100, volume: 3000000, value: 500000000,
+      tradeCount: 500, realBuyVolume: 800000, realSellVolume: 200000
+    };
+    const setup = { confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 112, stopLossPrice: 99 };
+    for (const relativeStrengthPct of [null, 0, -0.5]) {
+      const result = evaluateIntraday(item, { averageVolume20d: 1000000, relativeStrengthPct, setup });
+      expect(result.score).toBeGreaterThanOrEqual(MIN_SCORE);
+      expect(result.signal).toBe('NONE');
+      expect(result.reason).toBe('RELATIVE_STRENGTH_NOT_CONFIRMED');
+    }
+    const outperforming = evaluateIntraday(item, { averageVolume20d: 1000000, relativeStrengthPct: 2, setup });
+    expect(outperforming.signal).toBe('BUY');
+  });
+
+  test('requires positive, available broad-market relative strength for Swing BUY', () => {
+    const dailyCandles = Array.from({ length: 60 }, (_, index) => {
+      const close = 100 + index * 0.8 + Math.sin(index * 1.7) * 2;
+      return { open: close - 0.3, high: close + 1, low: close - 1, close, volume: 1000000 };
+    });
+    const item = {
+      lastPrice: dailyCandles[59].close + 1, closePrice: dailyCandles[59].close + 1,
+      value: 500000000, volume: 3000000, realBuyVolume: 800000, realSellVolume: 200000
+    };
+    const setup = { confirmed: true, pattern: 'TREND_FOLLOWING', entryPrice: item.lastPrice, targetPrice: item.lastPrice + 12, stopLossPrice: item.lastPrice - 7 };
+    for (const relativeStrengthPct of [null, 0, -0.5]) {
+      const result = evaluateSwing(item, { dailyCandles, averageVolume20d: 1000000, relativeStrengthPct, setup });
+      expect(result.signal).toBe('NONE');
+      expect(result.reason).toBe('RELATIVE_STRENGTH_NOT_CONFIRMED');
+    }
+  });
 });
