@@ -52,7 +52,10 @@ async function getOpportunities(userId, options) {
     limit
   });
 
-  return rows.map((row) => {
+  return rows.filter((row) => {
+    const engineInfo = describeOpportunityEngine(row.strategyName);
+    return engineInfo.engine === 'INTRADAY' || engineInfo.engine === 'SWING';
+  }).map((row) => {
     const engineInfo = describeOpportunityEngine(row.strategyName);
     return {
       id: row.id,
