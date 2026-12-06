@@ -24,10 +24,10 @@ function levelsAreValid(levels) {
     n(levels.stopLossPrice) > 0;
 }
 
-function confirmedSetup(pattern, levels, evidence) {
-  if (!levelsAreValid(levels)) return null;
+function confirmedSetup(pattern, levels, evidence, deferPriceLevels = false) {
+  if (!deferPriceLevels && !levelsAreValid(levels)) return null;
   return {
-    ...levels,
+    ...(levels || {}),
     pattern,
     confirmed: true,
     confirmation: evidence
@@ -54,7 +54,7 @@ function prepareSnapshots(snapshots, now = Date.now()) {
   return recent;
 }
 
-function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now() } = {}) {
+function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now(), deferPriceLevels = false } = {}) {
   if (!Array.isArray(candles) || candles.length < 15 || !candles.every(validCandle)) return null;
   const rows = prepareSnapshots(snapshots, now);
   if (!rows) return null;
@@ -69,7 +69,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   if (middle.price < first.price && last.price > middle.price && last.price > first.price) {
     const setup = confirmedSetup('PULLBACK_REVERSAL', priceLevels, {
       snapshots: rows.length, pattern: 'pullback-reclaim', support
-    });
+    }, deferPriceLevels);
     if (setup) return setup;
   }
 
@@ -77,7 +77,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   if (first.price <= resistance && middle.price > resistance && last.price > resistance && last.price >= middle.price) {
     const setup = confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
       snapshots: rows.length, pattern: 'two-snapshot-resistance-break'
-    });
+    }, deferPriceLevels);
     if (setup) return setup;
   }
 
@@ -85,13 +85,13 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   if (first.price <= support * 1.005 && middle.price > first.price && last.price > middle.price && last.price > support) {
     const setup = confirmedSetup('SUPPORT_REBOUND', priceLevels, {
       snapshots: rows.length, pattern: 'support-touch-recovery', support
-    });
+    }, deferPriceLevels);
     if (setup) return setup;
   }
   return null;
 }
 
-function detectSwingSetups({ candles, priceLevels, averageVolume20d } = {}) {
+function detectSwingSetups({ candles, priceLevels, averageVolume20d, deferPriceLevels = false } = {}) {
   if (!Array.isArray(candles) || candles.length < 50 || !candles.every(validCandle)) return null;
   if (!levelsAreValid(priceLevels)) return null;
   const rows = candles.slice(-51);
@@ -108,14 +108,14 @@ function detectSwingSetups({ candles, priceLevels, averageVolume20d } = {}) {
       avgVolume > 0 && latestVolume !== null && latestVolume >= avgVolume * 1.5) {
     return confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
       pattern: 'daily-close-volume-breakout', priorHigh, relativeVolume: latestVolume / avgVolume
-    });
+    }, deferPriceLevels);
   }
 
   // Trend-following: close confirms continuation beyond the preceding candle high.
   if (n(latest.close) > n(previous.high) && n(latest.close) > n(latest.open)) {
     return confirmedSetup('TREND_FOLLOWING', priceLevels, {
       pattern: 'daily-close-continuation', close: n(latest.close)
-    });
+    }, deferPriceLevels);
   }
 
   // Trend pullback: a pullback into nearby support closes bullish above the prior close.
@@ -124,7 +124,7 @@ function detectSwingSetups({ candles, priceLevels, averageVolume20d } = {}) {
       n(latest.close) > n(previous.close)) {
     return confirmedSetup('TREND_PULLBACK', priceLevels, {
       pattern: 'support-pullback-reclaim', support
-    });
+    }, deferPriceLevels);
   }
 
   return null;
