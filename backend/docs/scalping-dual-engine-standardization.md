@@ -41,3 +41,11 @@ Before enabling it in production, a follow-up change must:
 The daily-history loader now requests up to 60 sessions and backfills until at least 50 valid candles are available, matching the swing engine's minimum history requirement. Missing numeric inputs remain missing (rather than being coerced from null to zero). The price-level generator applies the same 1.5 minimum to every actionable path.
 
 This change remains a foundation, not a claim that either live engine is production ready or profitable. Live worker/UI integration, independent persistence, setup confirmation, and walk-forward backtests remain gated follow-up work.
+
+
+## مرحله تشخیص الگوهای مستقل (PR #316)
+- ماژول `scalping-setup-detectors.service.cjs` الگوهای Intraday و Swing را جداگانه تشخیص می‌دهد و در نبود داده کافی fail-closed عمل می‌کند.
+- Intraday به حداقل سه snapshot زمان‌دار، تازه (حداکثر ۱۵۰ ثانیه از آخرین snapshot) و دارای جریان حقیقی مثبت نیاز دارد؛ یک ردیف AllSymbols به‌تنهایی تأیید محسوب نمی‌شود.
+- Swing به حداقل ۵۰ کندل روزانه معتبر و سطوح قیمت معتبر نیاز دارد؛ شکست مقاومت علاوه بر بسته‌شدن بالای مقاومت به حجم حداقل ۱٫۵ برابر میانگین نیاز دارد.
+- این ماژول هنوز به worker زنده متصل نیست. تا زمانی که منبع مرکزی و کم‌هزینه‌ای برای تاریخچه snapshotهای intraday فراهم و تست یکپارچه نشود، فعال‌سازی Intraday در production ممنوع است.
+- تشخیص الگو فقط setup تأییدشده می‌سازد؛ ارزیابی نهایی امتیاز و نسبت سود به زیان همچنان بر عهده موتورهای مستقل است.
