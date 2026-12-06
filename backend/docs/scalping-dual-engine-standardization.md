@@ -32,10 +32,12 @@ The new strategy-engine service is a pure, deterministic calculation module. It 
 Before enabling it in production, a follow-up change must:
 1. Supply reliable daily history and comparable market/industry returns.
 2. Generate and confirm the three approved setup patterns independently for each engine.
-3. Enforce the 1.5 reward/risk rule in executable price-level generation.
+3. Enforce the shared 1.5 reward/risk minimum in every BUY entry and SELL exit-reference path; the legacy price-level generator now rejects lower ratios.
 4. Persist engine identity and pattern identity without overwriting the other engine's active opportunities.
 5. Keep SELL as an exit/reduce-risk reference, never a short-sale instruction.
 6. Add walk-forward backtests with fees, slippage, legal price bands, and conservative same-candle stop/target ambiguity handling.
 7. Update the UI to distinguish engine, pattern, entry state, and exit levels.
 
-This change is a foundation, not a claim that either live engine is production ready or profitable.
+The daily-history loader now requests up to 60 sessions and backfills until at least 50 valid candles are available, matching the swing engine's minimum history requirement. Missing numeric inputs remain missing (rather than being coerced from null to zero). The price-level generator applies the same 1.5 minimum to every actionable path.
+
+This change remains a foundation, not a claim that either live engine is production ready or profitable. Live worker/UI integration, independent persistence, setup confirmation, and walk-forward backtests remain gated follow-up work.
