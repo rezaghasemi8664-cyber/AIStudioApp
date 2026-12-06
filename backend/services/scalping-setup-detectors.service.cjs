@@ -48,7 +48,8 @@ function prepareSnapshots(snapshots, now = Date.now()) {
   if (now - recent[recent.length - 1].timestampMs > MAX_SNAPSHOT_AGE_MS) return null;
   if (recent[0].timestampMs < now - MAX_INTRADAY_WINDOW_MS) return null;
   for (let i = 1; i < recent.length; i += 1) {
-    if (recent[i].timestampMs <= recent[i - 1].timestampMs) return null;
+    const gap = recent[i].timestampMs - recent[i - 1].timestampMs;
+    if (gap <= 0 || gap > MAX_SNAPSHOT_AGE_MS) return null;
   }
   return recent;
 }
