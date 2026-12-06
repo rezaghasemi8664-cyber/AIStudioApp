@@ -305,7 +305,8 @@ async function getScalpingOpportunities({ status = 'ACTIVE', marketDate = null, 
   return centralCache.getOrLoad(key, 5000, async () => {
     const where = {};
     if (status) where.status = status;
-    if (marketDate) where.marketDate = marketDate;\n    if (strategyPrefix) where.strategyName = { startsWith: strategyPrefix };
+    if (marketDate) where.marketDate = marketDate;
+    if (strategyPrefix) where.strategyName = { startsWith: strategyPrefix };
     const rows = await prisma.marketScalpingOpportunity.findMany({
       where,
       orderBy: [{ score: 'desc' }, { updatedAt: 'desc' }],
