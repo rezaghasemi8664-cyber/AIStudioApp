@@ -102,7 +102,7 @@ async function updateIntradayScalpingOpportunities({
     if (!setup || setup.confirmed !== true) continue;
     diagnostics.setups += 1;
 
-    const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate);
+    const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate, now);
     const result = evaluate(item, { setup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result || result.signal !== 'BUY' || result.score < MIN_SCORE ||
         !(result.rewardRiskRatio >= 1.5)) continue;
