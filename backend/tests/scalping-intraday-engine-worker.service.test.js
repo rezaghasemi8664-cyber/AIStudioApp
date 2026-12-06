@@ -61,12 +61,19 @@ describe('Intraday engine worker integration', () => {
     const { prisma, calls } = makePrisma(makeHistory());
     const result = await updateIntradayScalpingOpportunities({
       prisma, symbols: [item], marketDate, snapshotHistory: historyService, now,
+      marketIndexSnapshots: [
+        { marketDate, capturedAt: new Date(now), overallIndex: 1030 },
+        { marketDate: new Date(Date.UTC(2026, 11, 5)), capturedAt: new Date(now - 86400000), overallIndex: 1000 }
+      ],
       calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104, entryType: 'MARKET_ENTRY' }),
       detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true, confirmation: { snapshots: 3 } }),
-      evaluate: () => ({
+      evaluate: (_item, options) => {
+        expect(options.relativeStrengthPct).toBeCloseTo((110 / 105 - 1) * 100 - 3, 3);
+        return {
         signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: { momentum: 12 },
         pct: 4.7, realFlowRatio: 0.4, relativeVolume: 2
-      })
+        };
+      }
     });
     expect(result.count).toBe(1);
     expect(prisma.marketDaily.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { symbol: 'TEST', date: { lt: marketDate } } }));
