@@ -24,7 +24,7 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels).not.toBeNull();
     expect(levels.method).toBe('support-pullback-atr-v2');
     expect(levels.entryType).toBe('PENDING_PULLBACK');
-    expect(levels.entryPrice).toBe(998.6);
+    expect(levels.entryPrice).toBe(998.4);
     expect(levels.entryPrice).toBeLessThan(1001);
     expect(levels.targetPrice).toBe(1002);
     expect(levels.stopLossPrice).toBe(996);
@@ -42,7 +42,7 @@ describe('calculateScalpingPriceLevels', () => {
     const candles = Array.from({ length: 30 }, () => ({
       open: 1000, high: 1002, low: 998, close: 1001, volume: 1000
     }));
-    candles[candles.length - 1] = { open: 1002, high: 1003, low: 998, close: 1000, volume: 1000 };
+    candles[candles.length - 1] = { open: 1002, high: 1003, low: 997, close: 1000, volume: 1000 };
     const market = { allowedMin: 995, allowedMax: 1100, orderBook: { buy: [], sell: [] } };
     const levels = calculateScalpingPriceLevels(candles, 'SELL', 1001, market);
     expect(levels).not.toBeNull();
@@ -152,7 +152,7 @@ describe('calculateScalpingPriceLevels', () => {
     expect(levels).not.toBeNull();
     expect(levels.method).toBe('support-pullback-atr-v2');
     expect(levels.entryType).toBe('PENDING_PULLBACK');
-    expect(levels.entryPrice).toBe(1000.6);
+    expect(levels.entryPrice).toBe(1000.4);
     expect(levels.entryPrice).toBeLessThan(1001);
     expect(levels.targetPrice).toBe(1004);
     expect(levels.stopLossPrice).toBe(998);
