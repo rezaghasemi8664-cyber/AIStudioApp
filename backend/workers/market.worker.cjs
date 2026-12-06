@@ -12,6 +12,7 @@ const scalpingWorkerStatus = require('../services/scalping-worker-status.service
 const centralCache = require('../services/centralMarketCache.service.cjs');
 const scalpingSnapshotHistory = require('../services/scalping-snapshot-history.service.cjs');
 const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
+const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
 
 const MARKET_TZ = 'Asia/Tehran';
 // Balanced filters: preserve liquidity/data-quality safeguards while allowing more genuine intraday setups.
@@ -668,11 +669,14 @@ async function runMarketWorker(io = null) {
   await runJob('market-daily', () => updateMarketDaily(symbols));
   // Industries are already computed once from the same verified snapshot.
   const scalpingUpdated = await runJob('scalping-opportunities', () => updateScalpingOpportunities(symbols, effectiveOpen));
+  const intradayUpdated = effectiveOpen
+    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory }))
+    : false;
   const swingUpdated = effectiveOpen
     ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate }))
     : false;
-  if (scalpingUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
-  if (io && (scalpingUpdated || swingUpdated)) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
+  if (scalpingUpdated || intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
+  if (io && (scalpingUpdated || intradayUpdated || swingUpdated)) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
   return { status: 'success', symbols: symbols.length };
 }
 
