@@ -8,9 +8,11 @@ type CommoditySnapshotHandler = (payload: any) => void;
 const GLOBAL_SETTINGS_EVENTS = ['global-settings:updated', 'global-settings:bulk-updated'] as const;
 const commoditySnapshotHandlers = new Set<CommoditySnapshotHandler>();
 const allSymbolsSnapshotHandlers = new Set<CommoditySnapshotHandler>();
+const nerkhPriceHandlers = new Set<CommoditySnapshotHandler>();
 
 function attachCommoditySnapshotHandlers(target: Socket): void {
   commoditySnapshotHandlers.forEach(handler => target.on('commodity:snapshot:updated', handler));
+  nerkhPriceHandlers.forEach(handler => target.on('nerkh:prices:updated', handler));
   allSymbolsSnapshotHandlers.forEach(handler => {
     target.on('all-symbols-snapshot:updated', handler);
     target.on('market-snapshot:updated', handler);
@@ -39,6 +41,7 @@ export const disconnectSocket = () => {
   if (!socket) return;
   GLOBAL_SETTINGS_EVENTS.forEach(eventName => socket?.removeAllListeners(eventName));
   commoditySnapshotHandlers.forEach(handler => socket?.off('commodity:snapshot:updated', handler));
+  nerkhPriceHandlers.forEach(handler => socket?.off('nerkh:prices:updated', handler));
   allSymbolsSnapshotHandlers.forEach(handler => {
     socket?.off('all-symbols-snapshot:updated', handler);
     socket?.off('market-snapshot:updated', handler);
@@ -66,6 +69,15 @@ export const onCommoditySnapshotUpdated = (handler: CommoditySnapshotHandler): (
   return () => {
     commoditySnapshotHandlers.delete(handler);
     socket?.off('commodity:snapshot:updated', handler);
+  };
+};
+
+export const onNerkhPricesUpdated = (handler: CommoditySnapshotHandler): (() => void) => {
+  nerkhPriceHandlers.add(handler);
+  if (socket) socket.on('nerkh:prices:updated', handler);
+  return () => {
+    nerkhPriceHandlers.delete(handler);
+    socket?.off('nerkh:prices:updated', handler);
   };
 };
 

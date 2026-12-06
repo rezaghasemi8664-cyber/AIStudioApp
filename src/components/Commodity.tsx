@@ -65,8 +65,13 @@ const Commodity: React.FC = () => {
       invalidateCachedGet(ENDPOINT);
       loadSnapshot();
     });
+    // Do not reuse tab-entry data after missing socket events while unmounted.
+    invalidateCachedGet(ENDPOINT);
     loadSnapshot();
+    // Recover from missed socket events without querying the upstream provider; this reads the central cache.
+    const timer = window.setInterval(() => { invalidateCachedGet(ENDPOINT); void loadSnapshot(); }, 60000);
     return () => {
+      window.clearInterval(timer);
       refreshSequence.current += 1;
       unsubscribe();
     };
