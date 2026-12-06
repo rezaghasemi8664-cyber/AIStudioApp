@@ -76,6 +76,35 @@ function normalizeAnnouncement(source) {
   return { ...normalized, _archiveKey: crypto.createHash('sha256').update(identity).digest('hex') };
 }
 
+function normalizeCodalText(value) {
+  return String(value || '')
+    .replace(/[\u200c\u200f\u200e]/g, ' ')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// A snapshot is complete for fundamental analysis only when it contains an
+// issuer-scoped financial statement. Monthly activity reports and subsidiary
+// statements must not suppress the live issuer-specific CODAL fallback.
+function isIssuerFinancialStatement(item) {
+  const title = normalizeCodalText(first(item, ['title', 'Title']));
+  if (!title || /گزارش فعالیت ماهانه|فعالیت ماهانه/i.test(title)) return false;
+  if (!/صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title)) return false;
+
+  const issuer = normalizeCodalText(first(item, ['l30', 'companyName', 'company', 'name']));
+  if (!issuer) return true;
+  const compactIssuer = issuer.replace(/[\s\u200c\u200f\u200e]/g, '');
+  const namedEntities = [...title.matchAll(/\(([^)]{3,140})\)/g)]
+    .map(match => normalizeCodalText(match[1]))
+    .filter(value => /شرکت|پتروشیمی|پالایشگاه|بانک|بیمه|معدنی|صنعتی|توسعه|سرمایه گذاری|گروه/.test(value));
+  return !namedEntities.some(entity => {
+    const compactEntity = entity.replace(/[\s\u200c\u200f\u200e]/g, '');
+    return !compactEntity.includes(compactIssuer) && !compactIssuer.includes(compactEntity);
+  });
+}
+
 function getApiConfig() {
   return {
     url: String(process.env.BRS_CODAL_URL || process.env.CODAL_API_URL || '').trim(),
@@ -374,11 +403,7 @@ async function getCompanyReports(options = {}) {
       const snapshotItems = rows.map(row => {
         try { return JSON.parse(row.PayloadJson); } catch (_) { return null; }
       }).filter(Boolean);
-      const hasFinancialFilings = snapshotItems.some(item => {
-        const title = String(first(item, ['title', 'Title']) || '');
-        const categoryName = String(first(item, ['categoryName', 'category_name']) || '');
-        return /صورت|ترازنامه|سود و زیان|فعالیت ماهانه|گزارش مالی|پیش.?بینی سود|financial statement/i.test(title + ' ' + categoryName);
-      });
+      const hasFinancialFilings = snapshotItems.some(isIssuerFinancialStatement);
       if (hasFinancialFilings) {
         const filtered = category
           ? snapshotItems.filter(item => String(first(item, ['category', 'Category', 'category_id', 'categoryId']) || '') === category)
@@ -402,24 +427,41 @@ async function getCompanyReports(options = {}) {
     // Snapshot coverage is incomplete for some issuers. In that case only,
     // retrieve the issuer's filings directly from CODAL; the downstream
     // document service will persist any successfully extracted metrics.
-    const payload = await fetchPage(page, { l18: symbol });
-    const items = asArray(payload).map(item => normalizeAnnouncement(item));
+    const maxFallbackPages = page === 1
+      ? envInt('CODAL_SYMBOL_FALLBACK_MAX_PAGES', 5, 1, 10)
+      : 1;
+    const liveItems = [];
+    let reportedCount = 0;
+    let reportedPages = 0;
+    let fetchedPage = page;
+    for (let offset = 0; offset < maxFallbackPages; offset += 1) {
+      fetchedPage = page + offset;
+      const payload = await fetchPage(fetchedPage, { l18: symbol });
+      const pageItems = asArray(payload).map(item => normalizeAnnouncement(item));
+      liveItems.push(...pageItems);
+      reportedCount = Number(first(payload, ['count_announcement', 'countAnnouncement'])) || reportedCount;
+      reportedPages = Number(first(payload, ['count_page', 'countPage'])) || reportedPages;
+      if (liveItems.some(isIssuerFinancialStatement) || !pageItems.length ||
+          (reportedPages && fetchedPage >= reportedPages)) break;
+    }
+    const uniqueItems = Array.from(new Map(liveItems.map(item => [item._archiveKey, item])).values());
     const filtered = category
-      ? items.filter(item => String(item.category || '') === category)
-      : items;
-    const reportedCount = Number(first(payload, ['count_announcement', 'countAnnouncement'])) || filtered.length;
-    const reportedPages = Number(first(payload, ['count_page', 'countPage'])) || Math.ceil(reportedCount / Math.max(1, items.length));
+      ? uniqueItems.filter(item => String(item.category || '') === category)
+      : uniqueItems;
+    reportedCount = reportedCount || filtered.length;
+    reportedPages = reportedPages || Math.ceil(reportedCount / Math.max(1, uniqueItems.length));
     return {
       success: true,
       provider: 'BRS_CODAL_V2_SYMBOL_FALLBACK',
       symbol,
       announcements: filtered,
       countAnnouncement: category ? filtered.length : reportedCount,
-      countPage: category ? Math.ceil(filtered.length / Math.max(1, items.length)) : reportedPages,
+      countPage: category ? Math.ceil(filtered.length / Math.max(1, uniqueItems.length)) : reportedPages,
       page,
       fetchedAt: new Date().toISOString(),
       stale: false,
-      fallbackReason: 'NO_FINANCIAL_FILINGS_IN_ACTIVE_SNAPSHOT'
+      fallbackReason: 'NO_ISSUER_FINANCIAL_STATEMENT_IN_ACTIVE_SNAPSHOT',
+      fallbackPagesFetched: fetchedPage - page + 1
     };
   }
 
@@ -543,4 +585,4 @@ async function getSnapshotStatus() {
   return { state: rows[0] || null, usage: await readUsage() };
 }
 
-module.exports = { getCompanyReports, getArchivedReports, getReports, refreshSnapshot, refreshCodalSnapshotCache, getCodalSnapshotFromCache, startCodalSnapshotCron, stopCodalSnapshotCron, getSnapshotStatus, normalizeAnnouncement };
+module.exports = { isIssuerFinancialStatement, getCompanyReports, getArchivedReports, getReports, refreshSnapshot, refreshCodalSnapshotCache, getCodalSnapshotFromCache, startCodalSnapshotCron, stopCodalSnapshotCron, getSnapshotStatus, normalizeAnnouncement };
