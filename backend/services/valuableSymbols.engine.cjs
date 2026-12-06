@@ -209,7 +209,8 @@ function analyzeTechnical(history, currentPrice) {
 
 function analyzeFundamental(items, now = new Date()) {
   for (const item of Array.isArray(items) ? items : []) {
-    if (!fundamentalAnalysis.isScoringFinancialStatement(item)) continue;
+    if (typeof fundamentalAnalysis.isScoringFinancialStatement === 'function' &&
+        !fundamentalAnalysis.isScoringFinancialStatement(item)) continue;
     const metrics = item && item.financialMetrics;
     const reportDate = item && item.publishDate;
     const reportAgeDays = getReportAgeDays(reportDate, now);
@@ -276,7 +277,7 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
   if (!Number.isFinite(Number(extracted.score)) || extracted.scoreStatus !== 'calculated') return null;
 
   const document = (extracted.financialDocuments || []).find(item => {
-    if (!item?.available || !item?.scoringEligible) return false;
+    if (!item?.available || item?.scoringEligible === false) return false;
     const age = getReportAgeDays(
       item.announcement?.publishDate || item.announcement?.date_publish || item.announcement?.date_send,
       now
