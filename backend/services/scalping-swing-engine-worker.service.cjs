@@ -4,6 +4,7 @@ const { calculateScalpingPriceLevels } = require('./scalping-price-levels.servic
 const { detectSwingSetups } = require('./scalping-setup-detectors.service.cjs');
 const { evaluateSwing, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
+const { calculateSwingRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 
 const MAX_SWING_SYMBOLS_PER_RUN = 100;
 const DAILY_HISTORY_LIMIT = 60;
@@ -41,6 +42,7 @@ async function updateSwingScalpingOpportunities({
   prisma,
   symbols,
   marketDate,
+  marketIndexSnapshots = [],
   maxSymbols = MAX_SWING_SYMBOLS_PER_RUN,
   calculateLevels = calculateScalpingPriceLevels,
   detectSetups = detectSwingSetups,
@@ -91,7 +93,8 @@ async function updateSwingScalpingOpportunities({
     if (!setup) continue;
     diagnostics.setups += 1;
 
-    const result = evaluate(item, { setup, dailyCandles: candles, averageVolume20d });
+    const relativeStrength = calculateSwingRelativeStrength(candles, marketIndexSnapshots, marketDate);
+    const result = evaluate(item, { setup, dailyCandles: candles, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result || result.signal !== 'BUY' || result.score < MIN_SCORE ||
         !(result.rewardRiskRatio >= 1.5)) continue;
     diagnostics.accepted += 1;
@@ -108,7 +111,8 @@ async function updateSwingScalpingOpportunities({
         rsi14: result.rsi14,
         atr14: result.atr14,
         momentumPct: result.momentumPct,
-        averageVolume20d
+        averageVolume20d,
+        relativeStrength
       },
       confirmation: setup.confirmation,
       technicalLevels: levels,
