@@ -76,13 +76,17 @@ const GoldSilverFundsCard: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onAllSymbolsSnapshotUpdated(() => {
-      // A new verified AllSymbols snapshot has been committed; reload from its central cache.
+    const refreshFromCentralCache = () => {
       invalidateCachedGet(ENDPOINT);
       void load();
-    });
-    void load();
+    };
+    const unsubscribe = onAllSymbolsSnapshotUpdated(refreshFromCentralCache);
+    // A card remounted after an event must not reuse its old in-memory GET response.
+    refreshFromCentralCache();
+    // Socket events are the immediate path; this low-frequency cache-only poll is a recovery path.
+    const timer = window.setInterval(refreshFromCentralCache, 60000);
     return () => {
+      window.clearInterval(timer);
       sequence.current += 1;
       unsubscribe();
     };

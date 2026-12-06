@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getCached, invalidateCachedGet } from '../services/apiClient';
+import { onNerkhPricesUpdated } from '../services/socketService';
 
 type Item = { symbol: string; current: number; change24hPercent: number | null; min24h: number | null; max24h: number | null; update: string | null };
 type Snapshot = { fetchedAt: string; groups: { gold: Item[]; currency: Item[]; crypto: Item[] } };
@@ -46,9 +47,23 @@ const NerkhCommodityPanel: React.FC = () => {
 
   useEffect(() => {
     if (!open) return;
+    // Refresh from the current central cache after collapsed/unmounted intervals.
+    invalidateCachedGet('/nerkh/prices');
     void load();
-    const timer = window.setInterval(() => { invalidateCachedGet('/nerkh/prices'); void load(); }, 300000);
-    return () => window.clearInterval(timer);
+    const unsubscribe = onNerkhPricesUpdated((payload: any) => {
+      const updated = payload?.snapshot;
+      if (updated?.groups) {
+        invalidateCachedGet('/nerkh/prices');
+        setSnapshot(updated);
+        setError('');
+        setLoading(false);
+        return;
+      }
+      invalidateCachedGet('/nerkh/prices');
+      void load();
+    });
+    const timer = window.setInterval(() => { invalidateCachedGet('/nerkh/prices'); void load(); }, 60000);
+    return () => { window.clearInterval(timer); unsubscribe(); };
   }, [open, load]);
 
   const usd = snapshot?.groups.currency.find(x => x.symbol === 'USD')?.current || 0;
