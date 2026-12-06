@@ -10,6 +10,7 @@ const { ensureMarketDailyHistory } = require('../services/market-daily-history.s
 const { getHistoricalScalpingProbabilities } = require('../services/scalping-historical-probability.service.cjs');
 const scalpingWorkerStatus = require('../services/scalping-worker-status.service.cjs');
 const centralCache = require('../services/centralMarketCache.service.cjs');
+const scalpingSnapshotHistory = require('../services/scalping-snapshot-history.service.cjs');
 
 const MARKET_TZ = 'Asia/Tehran';
 // Balanced filters: preserve liquidity/data-quality safeguards while allowing more genuine intraday setups.
@@ -223,6 +224,10 @@ async function updateSymbolsAndMovers(io = null, allowClosedBootstrap = false, a
   // derived, and atomically activated.
   const published = await marketSnapshotService.publishMarketSnapshot(symbols);
   console.log('[MARKET SNAPSHOT] activated', JSON.stringify({ snapshotId: published.snapshotId, symbolCount: published.symbolCount }));
+  if (isMarketSessionOpenNow()) {
+    const historyResult = scalpingSnapshotHistory.recordMarketSnapshot(symbols, Date.now());
+    console.log('[SCALPING SNAPSHOT HISTORY] recorded', JSON.stringify(historyResult));
+  }
   if (io) io.emit('market-snapshot:updated', { snapshotId: published.snapshotId, symbolCount: published.symbolCount, updatedAt: new Date().toISOString() });
   return symbols;
 
