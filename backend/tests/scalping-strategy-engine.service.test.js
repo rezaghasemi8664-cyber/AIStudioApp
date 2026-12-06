@@ -24,7 +24,7 @@ describe('scalping strategy engine policy', () => {
     expect(evaluateEntry({ confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 100, targetPrice: 108, stopLossPrice: 95 })).toEqual({
       valid: true, rewardRiskRatio: 1.6
     });
-    expect(rewardRisk(100, 105, 95)).toBe(0.5);
+    expect(rewardRisk(100, 105, 95)).toBe(1);
   });
 
   test('calculates EMA, RSI and ATR from daily candles', () => {
