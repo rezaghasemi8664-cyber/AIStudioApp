@@ -1,6 +1,6 @@
 'use strict';
 
-const { calculateScalpingPriceLevels } = require('./scalping-price-levels.service.cjs');
+const { calculateSwingScalpingPriceLevels } = require('./scalping-engine-price-levels.service.cjs');
 const { detectSwingSetups } = require('./scalping-setup-detectors.service.cjs');
 const { evaluateSwing, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
@@ -44,7 +44,7 @@ async function updateSwingScalpingOpportunities({
   marketDate,
   marketIndexSnapshots = [],
   maxSymbols = MAX_SWING_SYMBOLS_PER_RUN,
-  calculateLevels = calculateScalpingPriceLevels,
+  calculateLevels = calculateSwingScalpingPriceLevels,
   detectSetups = detectSwingSetups,
   evaluate = evaluateSwing
 } = {}) {
@@ -64,7 +64,8 @@ async function updateSwingScalpingOpportunities({
     .slice(0, Math.max(1, Math.min(Number(maxSymbols) || MAX_SWING_SYMBOLS_PER_RUN, MAX_SWING_SYMBOLS_PER_RUN)));
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, enoughHistory: 0, setups: 0, accepted: 0 };
+  const diagnostics = { considered: ranked.length, enoughHistory: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (const item of ranked) {
     const descending = await prisma.marketDaily.findMany({
@@ -79,24 +80,35 @@ async function updateSwingScalpingOpportunities({
 
     // Compare today's live volume with the previous 20 completed daily candles.
     const averageVolume20d = average(candles.slice(-21, -1).map(row => row.volume));
-    if (!(averageVolume20d > 0)) continue;
+    if (!(averageVolume20d > 0)) { reject('INVALID_VOLUME_BASELINE'); continue; }
+    diagnostics.volumeBaseline += 1;
 
     const currentPrice = finite(item.lastPrice);
+    const setup = detectSetups({ candles, averageVolume20d, deferPriceLevels: true });
+    if (!setup || setup.confirmed !== true) { reject('NO_CONFIRMED_SETUP'); continue; }
+    diagnostics.setups += 1;
+
+    let levelRejectReason = null;
     const levels = calculateLevels(candles, 'BUY', currentPrice, {
       allowedMin: item.allowedMin,
       allowedMax: item.allowedMax,
       orderBook: item.orderBook
-    });
-    if (!levels) continue;
-
-    const setup = detectSetups({ candles, priceLevels: levels, averageVolume20d });
-    if (!setup) continue;
-    diagnostics.setups += 1;
+    }, setup, reason => { levelRejectReason = reason; });
+    if (!levels) { reject(levelRejectReason || 'INVALID_SWING_PRICE_LEVELS'); continue; }
+    diagnostics.levelsValid += 1;
+    const confirmedSetup = { ...setup, ...levels };
 
     const relativeStrength = calculateSwingRelativeStrength(candles, marketIndexSnapshots, marketDate);
-    const result = evaluate(item, { setup, dailyCandles: candles, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
-    if (!result || result.signal !== 'BUY' || result.score < MIN_SCORE ||
-        !(result.rewardRiskRatio >= 1.5)) continue;
+    if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
+    const result = evaluate(item, { setup: confirmedSetup, dailyCandles: candles, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
+    if (!result || result.signal !== 'BUY') {
+      if (result?.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') diagnostics.relativeStrengthRejected += 1;
+      else diagnostics.scoreRejected += 1;
+      reject(result?.reason || 'BUY_FILTERS_NOT_MET');
+      continue;
+    }
+    if (result.score < MIN_SCORE) { diagnostics.scoreRejected += 1; reject('SCORE_BELOW_MINIMUM'); continue; }
+    if (!(result.rewardRiskRatio >= 1.5)) { diagnostics.rewardRiskRejected += 1; reject('REWARD_RISK_BELOW_MINIMUM'); continue; }
     diagnostics.accepted += 1;
 
     const strategyName = buildEngineStrategyName('SWING', setup.pattern);
