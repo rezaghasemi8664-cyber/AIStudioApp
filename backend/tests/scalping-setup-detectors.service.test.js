@@ -55,6 +55,23 @@ describe('scalping setup detectors', () => {
     expect(detectSwingSetups({ candles: candles(), priceLevels: null })).toBeNull();
   });
 
+  test('swing detector defers price-level validation when worker calculates levels afterward', () => {
+    const rows = candles();
+    rows[rows.length - 1] = { open: 154, high: 162, low: 153, close: 160, volume: 1000 };
+
+    // Direct calls remain fail-closed when levels are absent.
+    expect(detectSwingSetups({ candles: rows, averageVolume20d: 1000 })).toBeNull();
+
+    const result = detectSwingSetups({
+      candles: rows,
+      averageVolume20d: 1000,
+      deferPriceLevels: true
+    });
+    expect(result.pattern).toBe('TREND_FOLLOWING');
+    expect(result.confirmed).toBe(true);
+    expect(result.entryPrice).toBeUndefined();
+  });
+
   test('swing detector emits a confirmed trend-following setup', () => {
     const rows = candles();
     rows[rows.length - 1] = { open: 154, high: 162, low: 153, close: 160, volume: 1000 };
