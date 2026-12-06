@@ -32,7 +32,7 @@ The engine requires at least 50 valid daily candles, EMA20 above EMA50, the late
 - Both engines read only completed daily candles (`date < marketDate`). The current session's unfinished daily candle is excluded from technical levels, indicators, and setup confirmation.
 - Intraday confirmation uses at least three fresh sequential market snapshots. It does not use or claim to use five-minute candles.
 - Relative strength is now calculated as the symbol return minus the broad-market index return over aligned dates: current session versus the prior session for Intraday, and 20 completed sessions for Swing.
-- The index series is read from the existing `MarketIndexIntradaySnapshot` table (last snapshot per trading date). Intraday also rejects a benchmark snapshot older than five minutes. If enough aligned history is unavailable, relative strength remains null and contributes zero points; no estimate is substituted. This is broad-market-relative strength, not sector-relative strength.
+- The index series is read from the existing `MarketIndexIntradaySnapshot` table (last snapshot per trading date). Intraday also rejects a benchmark snapshot older than five minutes. A BUY signal requires valid, positive broad-market relative strength. Missing, zero, or negative relative strength blocks entry; it is not merely a zero-point score. No estimate is substituted. This is broad-market-relative strength, not sector-relative strength.
 - The worker loads one bounded batch of at most 3,000 index snapshots per run and shares it with both engines. No database schema change is required.
 
 Remaining production-readiness work:
