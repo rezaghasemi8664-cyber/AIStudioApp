@@ -85,6 +85,6 @@ async function getOpportunities(userId, options) {
     })()
   }));
 }
-async function getBest(userId) { return (await getOpportunities(userId, { limit: 1 }))[0] || null; }
+async function getBest(userId, options = {}) { return (await getOpportunities(userId, Object.assign({}, options, { limit: 1 })))[0] || null; }
 
 module.exports = { getSettings, saveConfig, updateSettings, getHistory, getLatest, getOpportunities, getBest };
