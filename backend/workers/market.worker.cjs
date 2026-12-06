@@ -617,7 +617,7 @@ async function updateScalpingOpportunities(symbols, marketIsOpen = true) {
 async function runJob(name, fn) {
   try { await fn(); console.log('[MARKET WORKER] ' + name + ' completed'); return true; }
   catch (error) {
-    if (name === 'scalping-opportunities') scalpingWorkerStatus.markFailed(error);
+    if (name.startsWith('scalping')) scalpingWorkerStatus.markFailed(error);
     console.error('[MARKET WORKER] ' + name + ' failed:', error.message);
     return false;
   }
