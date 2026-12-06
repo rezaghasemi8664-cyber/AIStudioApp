@@ -1,5 +1,7 @@
 'use strict';
 
+const MIN_REWARD_RISK_RATIO = 1.5;
+
 function isFinitePositive(value) {
   return Number.isFinite(Number(value)) && Number(value) > 0;
 }
@@ -80,7 +82,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
       const targetPrice = Math.min(resistance, entryPrice + atr * 1.5);
       const risk = entryPrice - stopLossPrice;
       const reward = targetPrice - entryPrice;
-      if (stopLossPrice < entryPrice && targetPrice > entryPrice && targetPrice <= allowedMax && risk > 0 && reward / risk >= 1.2) {
+      if (stopLossPrice < entryPrice && targetPrice > entryPrice && targetPrice <= allowedMax && risk > 0 && reward / risk >= MIN_REWARD_RISK_RATIO) {
         return { entryPrice: round(entryPrice), targetPrice: round(targetPrice), stopLossPrice: round(stopLossPrice), support: round(support), resistance: round(resistance), atr: round(atr), method: 'support-rebound-atr-v1' };
       }
       // If the rebound setup fails its risk/reward check, continue to evaluate
@@ -92,7 +94,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     // when price is close enough to verified support for a technically plausible
     // retracement. The target is always above the proposed entry and the stop
     // remains below it; this is a pending level, not an instruction to buy now.
-    const pullbackEntry = Math.max(allowedMin, Math.min(current - atr * 0.1, support + atr * 0.15));
+    const pullbackEntry = Math.max(allowedMin, Math.min(current - atr * 0.1, support + atr * 0.1));
     const pullbackStop = Math.max(allowedMin, support - atr * 0.5);
     const pullbackTarget = Math.min(resistance, allowedMax, pullbackEntry + atr * 1.5);
     const pullbackRisk = pullbackEntry - pullbackStop;
@@ -100,7 +102,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const pullbackDistance = current - support;
     if (pullbackEntry < current && pullbackDistance >= 0 && pullbackDistance <= atr * 1.5 &&
         pullbackStop < pullbackEntry && pullbackTarget > pullbackEntry &&
-        pullbackRisk > 0 && pullbackReward / pullbackRisk >= 1.2) {
+        pullbackRisk > 0 && pullbackReward / pullbackRisk >= MIN_REWARD_RISK_RATIO) {
       return {
         entryPrice: round(pullbackEntry),
         targetPrice: round(pullbackTarget),
@@ -121,7 +123,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const risk = entryPrice - stopLossPrice;
     const reward = targetPrice - entryPrice;
     if (entryPrice > current && entryPrice <= allowedMax && stopLossPrice < entryPrice &&
-        targetPrice > entryPrice && risk > 0 && reward / risk >= 1.2) {
+        targetPrice > entryPrice && risk > 0 && reward / risk >= MIN_REWARD_RISK_RATIO) {
       return {
         entryPrice: round(entryPrice),
         targetPrice: round(targetPrice),
@@ -142,7 +144,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const marketRisk = marketEntry - marketStop;
     const marketReward = marketTarget - marketEntry;
     if (bullishCandle && marketEntry < resistance && marketStop < marketEntry &&
-        marketTarget > marketEntry && marketRisk > 0 && marketReward / marketRisk >= 1.2) {
+        marketTarget > marketEntry && marketRisk > 0 && marketReward / marketRisk >= MIN_REWARD_RISK_RATIO) {
       return {
         entryPrice: round(marketEntry),
         targetPrice: round(marketTarget),
@@ -181,11 +183,11 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const nearResistance = current <= resistance && resistance - current <= atr * 0.45;
     if (nearResistance && bearishCandle) {
       const entryPrice = current;
-      const stopLossPrice = Math.min(allowedMax, resistance + atr * 0.5);
+      const stopLossPrice = Math.min(allowedMax, resistance + atr * 0.25);
       const targetPrice = Math.max(support, entryPrice - atr * 1.5);
       const risk = stopLossPrice - entryPrice;
       const reward = entryPrice - targetPrice;
-      if (stopLossPrice > entryPrice && targetPrice > 0 && targetPrice < entryPrice && risk > 0 && reward / risk >= 1.2) {
+      if (stopLossPrice > entryPrice && targetPrice > 0 && targetPrice < entryPrice && risk > 0 && reward / risk >= MIN_REWARD_RISK_RATIO) {
         return { entryPrice: round(entryPrice), targetPrice: round(targetPrice), stopLossPrice: round(stopLossPrice), support: round(support), resistance: round(resistance), atr: round(atr), method: 'resistance-rejection-exit-atr-v1' };
       }
       return reject('sell_rejection_risk_reward_invalid', { currentPrice: current, support, resistance, atr, stopLossPrice, targetPrice });
@@ -197,14 +199,14 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const risk = stopLossPrice - entryPrice;
     const reward = entryPrice - targetPrice;
     if (entryPrice < current && entryPrice >= allowedMin && targetPrice > 0 &&
-        targetPrice < entryPrice && stopLossPrice > entryPrice && risk > 0 && reward / risk >= 1.2) {
+        targetPrice < entryPrice && stopLossPrice > entryPrice && risk > 0 && reward / risk >= MIN_REWARD_RISK_RATIO) {
       return { entryPrice: round(entryPrice), targetPrice: round(targetPrice), stopLossPrice: round(stopLossPrice), support: round(support), resistance: round(resistance), atr: round(atr), method: 'swing-support-atr' };
     }
 
     // SELL is an exit/reduce-risk reference for existing holders, not a short
     // sale. If a breakdown trigger would fall outside today's legal price band,
     // evaluate an executable sell-at-current-price plan instead. Keep the same
-    // legal-band, directional-level, and minimum 1.2 reward/risk safeguards.
+    // legal-band, directional-level, and minimum 1.5 reward/risk safeguards.
     const exitEntry = current;
     const exitTarget = Math.max(allowedMin, Math.min(support, exitEntry - atr * 0.5));
     const exitStop = Math.min(allowedMax, Math.max(resistance, exitEntry + atr * 0.5));
@@ -212,7 +214,7 @@ function calculateScalpingPriceLevels(candles, signal, currentPrice, market = {}
     const exitReward = exitEntry - exitTarget;
     if (bearishCandle && exitEntry > allowedMin && exitTarget >= allowedMin && exitTarget < exitEntry &&
         exitStop > exitEntry && exitStop <= allowedMax && exitRisk > 0 &&
-        exitReward / exitRisk >= 1.2) {
+        exitReward / exitRisk >= MIN_REWARD_RISK_RATIO) {
       return {
         entryPrice: round(exitEntry),
         targetPrice: round(exitTarget),
@@ -251,4 +253,4 @@ async function selectCandidatesWithValidLevels(rankedCandidates, limit, resolveL
   return { candidates, evaluatedCount };
 }
 
-module.exports = { calculateScalpingPriceLevels, isLockedAtUpperLimit, isLockedAtLowerLimit, selectCandidatesWithValidLevels };
+module.exports = { MIN_REWARD_RISK_RATIO, calculateScalpingPriceLevels, isLockedAtUpperLimit, isLockedAtLowerLimit, selectCandidatesWithValidLevels };
