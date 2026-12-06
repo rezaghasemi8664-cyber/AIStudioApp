@@ -75,7 +75,8 @@ async function updateSwingScalpingOpportunities({
       select: { date: true, open: true, high: true, low: true, close: true, volume: true }
     });
     const candles = (Array.isArray(descending) ? descending : []).slice().reverse();
-    if (candles.length < MIN_DAILY_CANDLES || !candles.every(validCandle)) continue;
+    if (candles.length < MIN_DAILY_CANDLES) { reject('INSUFFICIENT_DAILY_HISTORY'); continue; }
+    if (!candles.every(validCandle)) { reject('INVALID_DAILY_CANDLE'); continue; }
     diagnostics.enoughHistory += 1;
 
     // Compare today's live volume with the previous 20 completed daily candles.
@@ -101,14 +102,23 @@ async function updateSwingScalpingOpportunities({
     const relativeStrength = calculateSwingRelativeStrength(candles, marketIndexSnapshots, marketDate);
     if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
     const result = evaluate(item, { setup: confirmedSetup, dailyCandles: candles, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
-    if (!result || result.signal !== 'BUY') {
-      if (result?.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') diagnostics.relativeStrengthRejected += 1;
-      else diagnostics.scoreRejected += 1;
-      reject(result?.reason || 'BUY_FILTERS_NOT_MET');
+    if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
+    if (result.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') {
+      diagnostics.relativeStrengthRejected += 1;
+      reject(result.reason);
       continue;
     }
-    if (result.score < MIN_SCORE) { diagnostics.scoreRejected += 1; reject('SCORE_BELOW_MINIMUM'); continue; }
-    if (!(result.rewardRiskRatio >= 1.5)) { diagnostics.rewardRiskRejected += 1; reject('REWARD_RISK_BELOW_MINIMUM'); continue; }
+    if (result.score < MIN_SCORE) {
+      diagnostics.scoreRejected += 1;
+      reject('SCORE_BELOW_MINIMUM');
+      continue;
+    }
+    if (!(result.rewardRiskRatio >= 1.5)) {
+      diagnostics.rewardRiskRejected += 1;
+      reject('REWARD_RISK_BELOW_MINIMUM');
+      continue;
+    }
+    if (result.signal !== 'BUY') { reject(result.reason || 'BUY_FILTERS_NOT_MET'); continue; }
     diagnostics.accepted += 1;
 
     const strategyName = buildEngineStrategyName('SWING', setup.pattern);
