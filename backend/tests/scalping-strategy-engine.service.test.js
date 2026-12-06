@@ -19,9 +19,9 @@ describe('scalping strategy engine policy', () => {
   });
 
   test('requires explicit entry confirmation and minimum reward/risk', () => {
-    expect(evaluateEntry({ confirmed: false, entryPrice: 100, targetPrice: 110, stopLossPrice: 95 }).valid).toBe(false);
-    expect(evaluateEntry({ confirmed: true, entryPrice: 100, targetPrice: 107, stopLossPrice: 95 }).valid).toBe(false);
-    expect(evaluateEntry({ confirmed: true, entryPrice: 100, targetPrice: 108, stopLossPrice: 95 })).toEqual({
+    expect(evaluateEntry({ confirmed: false, pattern: 'PULLBACK_REVERSAL', entryPrice: 100, targetPrice: 110, stopLossPrice: 95 }).valid).toBe(false);
+    expect(evaluateEntry({ confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 100, targetPrice: 107, stopLossPrice: 95 }).valid).toBe(false);
+    expect(evaluateEntry({ confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 100, targetPrice: 108, stopLossPrice: 95 })).toEqual({
       valid: true, rewardRiskRatio: 1.6
     });
     expect(rewardRisk(100, 105, 95)).toBe(0.5);
