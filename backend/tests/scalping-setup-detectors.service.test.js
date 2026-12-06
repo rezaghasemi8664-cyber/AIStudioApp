@@ -57,6 +57,7 @@ describe('scalping setup detectors', () => {
 
   test('swing detector emits a confirmed trend-following setup', () => {
     const rows = candles();
+    rows[rows.length - 1] = { open: 154, high: 162, low: 153, close: 160, volume: 1000 };
     const result = detectSwingSetups({ candles: rows, priceLevels: levels, averageVolume20d: 1000 });
     expect(result.pattern).toBe('TREND_FOLLOWING');
     expect(result.confirmed).toBe(true);
