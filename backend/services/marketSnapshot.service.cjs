@@ -349,10 +349,22 @@ async function validateSnapshotHealth(symbols) {
       JSON.stringify(Object.fromEntries(missingCore)));
   }
 
-  // If a field was reliably populated in the previous ACTIVE snapshot, a
-  // sudden broad loss of that field must not replace the healthy snapshot.
-  // Sparse/optional metrics (for example PE on some instrument types) are not
-  // promoted to mandatory fields when their historical coverage is low.
+  // Compare optional/tracked field coverage only across instruments that existed
+  // in the previous ACTIVE snapshot. When BRS legitimately expands its universe,
+  // newly listed instruments may not yet have historical metrics (for example
+  // volumeAvg1m); including them in the denominator would falsely reject a
+  // healthy snapshot even though coverage for every previously-known symbol
+  // remains unchanged.
+  const previousSet = new Set(previousSymbols.map(s => String(s?.symbol || '').trim()).filter(Boolean));
+  const newSet = unique;
+  const overlappingSymbols = symbols.filter(s => previousSet.has(String(s?.symbol || '').trim()));
+  const intersectionCount = overlappingSymbols.length;
+  const previousCount = previousSet.size;
+  const newCount = newSet.size;
+  const countRatio = previousCount ? newCount / previousCount : null;
+  const overlapRatio = previousCount ? intersectionCount / previousCount : null;
+  const overlapNewRatio = newCount ? intersectionCount / newCount : null;
+
   const trackedFields = [
     'closingChange', 'closingChangePercent', 'eps', 'pe',
     'realBuyVolume', 'realSellVolume', 'realBuyValue', 'realSellValue',
@@ -363,25 +375,22 @@ async function validateSnapshotHealth(symbols) {
   const fieldCoverageChecks = {};
   for (const field of trackedFields) {
     const previousCoverage = fieldCoverage(previousSymbols, field);
-    const currentCoverage = fieldCoverage(symbols, field);
+    const currentCoverage = fieldCoverage(overlappingSymbols, field);
     if (previousCoverage >= 0.70) {
       const minimumCoverage = Math.max(0.50, previousCoverage * 0.75);
-      fieldCoverageChecks[field] = { previousCoverage, currentCoverage, minimumCoverage };
+      fieldCoverageChecks[field] = {
+        previousCoverage,
+        currentCoverage,
+        minimumCoverage,
+        comparisonPopulation: 'previously-known-symbols',
+        overlappingSymbolCount: overlappingSymbols.length
+      };
       if (currentCoverage < minimumCoverage) {
         throw new Error('BRS snapshot health check failed: field coverage regressed for ' + field +
           ': ' + JSON.stringify(fieldCoverageChecks[field]));
       }
     }
   }
-
-  const previousSet = new Set(previousSymbols.map(s => String(s?.symbol || '').trim()).filter(Boolean));
-  const newSet = unique;
-  const intersectionCount = [...newSet].filter(symbol => previousSet.has(symbol)).length;
-  const previousCount = previousSet.size;
-  const newCount = newSet.size;
-  const countRatio = previousCount ? newCount / previousCount : null;
-  const overlapRatio = previousCount ? intersectionCount / previousCount : null;
-  const overlapNewRatio = newCount ? intersectionCount / newCount : null;
 
   const minCountRatio = getHealthThreshold('MARKET_SNAPSHOT_MIN_COUNT_RATIO', 0.90);
   const minOverlapRatio = getHealthThreshold('MARKET_SNAPSHOT_MIN_OVERLAP_RATIO', 0.90);
