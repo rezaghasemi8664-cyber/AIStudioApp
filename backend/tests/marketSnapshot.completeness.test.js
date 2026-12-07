@@ -1,9 +1,9 @@
 'use strict';
 
 jest.mock('../config/prisma.cjs', () => ({ $queryRaw: jest.fn() }));
-let sharedDerivedCache = null;
+let mockSharedDerivedCache = null;
 jest.mock('../services/centralMarketCache.service.cjs', () => ({
-  get: jest.fn(() => sharedDerivedCache), set: jest.fn((_key, value) => { sharedDerivedCache = value; }), invalidatePrefix: jest.fn()
+  get: jest.fn(() => mockSharedDerivedCache), set: jest.fn((_key, value) => { mockSharedDerivedCache = value; }), invalidatePrefix: jest.fn()
 }));
 
 const prisma = require('../config/prisma.cjs');
@@ -25,7 +25,7 @@ function makeRows(count, overrides = {}) {
 }
 
 describe('market snapshot completeness guard', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); mockSharedDerivedCache = null; });
 
   test('normalizes all mapped BRS fields without dropping valuation and investor counts', () => {
     const normalized = snapshot.normalizeSymbol({
@@ -67,7 +67,7 @@ describe('market snapshot completeness guard', () => {
 
   test('does not serve an incomplete shared-cache payload for investor-flow cards', async () => {
     const symbols = makeRows(1);
-    sharedDerivedCache = { snapshotId: 23, breadth: { available: true, realFlow: { available: false } } };
+    mockSharedDerivedCache = { snapshotId: 23, breadth: { available: true, realFlow: { available: false } } };
     prisma.$queryRaw
       .mockResolvedValueOnce([{
         id: 23, status: 'ACTIVE', symbolCount: symbols.length,
