@@ -51,9 +51,10 @@ describe('Intraday engine worker integration', () => {
     allowedMax: 120
   };
   const snapshots = [
-    { timestamp: now - 240000, lastPrice: 107, realNetRatio: 0.2 },
-    { timestamp: now - 120000, lastPrice: 108, realNetRatio: 0.25 },
-    { timestamp: now - 1000, lastPrice: 110, realNetRatio: 0.3 }
+    { timestamp: now - 180000, lastPrice: 107, realBuyVolume: 1000, realSellVolume: 900 },
+    { timestamp: now - 120000, lastPrice: 108, realBuyVolume: 1020, realSellVolume: 910 },
+    { timestamp: now - 60000, lastPrice: 109, realBuyVolume: 1040, realSellVolume: 920 },
+    { timestamp: now - 1000, lastPrice: 110, realBuyVolume: 1060, realSellVolume: 930 }
   ];
   const historyService = { getSymbolSnapshots: jest.fn(() => snapshots) };
 
@@ -66,7 +67,7 @@ describe('Intraday engine worker integration', () => {
         { marketDate: new Date(Date.UTC(2026, 11, 5)), capturedAt: new Date(now - 86400000), overallIndex: 1000 }
       ],
       calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104, entryType: 'MARKET_ENTRY' }),
-      detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true, confirmation: { snapshots: 3 } }),
+      detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true, confirmation: { snapshots: 4, positiveFlowIntervals: 3 } }),
       evaluate: (_item, options) => {
         expect(options.relativeStrengthPct).toBeCloseTo((110 / 105 - 1) * 100 - 3, 3);
         return {
@@ -119,9 +120,9 @@ describe('Intraday engine worker integration', () => {
     expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
   });
 
-  test('does not query daily history before three fresh snapshots', async () => {
+  test('does not query daily history before four fresh snapshots', async () => {
     const { prisma } = makePrisma(makeHistory());
-    const noHistory = { getSymbolSnapshots: jest.fn(() => snapshots.slice(0, 2)) };
+    const noHistory = { getSymbolSnapshots: jest.fn(() => snapshots.slice(0, 3)) };
     const result = await updateIntradayScalpingOpportunities({
       prisma, symbols: [item], marketDate, snapshotHistory: noHistory, now
     });
