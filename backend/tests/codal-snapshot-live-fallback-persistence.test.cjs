@@ -21,13 +21,15 @@ describe('CODAL issuer fallback snapshot persistence', () => {
     BRS_CODAL_URL: process.env.BRS_CODAL_URL,
     BRS_API_KEY: process.env.BRS_API_KEY
   };
-  let activeRows;\n  let archiveRows;
+  let activeRows;
+  let archiveRows;\n  let archiveRows;
 
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.BRS_CODAL_URL = 'https://api.example.test/codal';
     process.env.BRS_API_KEY = 'test-key';
-    activeRows = [];\n    archiveRows = [];
+    activeRows = [];
+    archiveRows = [];\n    archiveRows = [];
 
     const tx = {
       $queryRaw: jest.fn(async strings => {
@@ -41,6 +43,9 @@ describe('CODAL issuer fallback snapshot persistence', () => {
         const sql = strings.join('?');
         if (sql.includes('INSERT INTO dbo.CodalSnapshotAnnouncement')) {
           activeRows.push({ AnnouncementKey: values[1], PayloadJson: values[6] });
+        }
+        if (sql.includes('INSERT INTO dbo.CodalAnnouncement')) {
+          archiveRows.push({ AnnouncementKey: values[0], PayloadJson: values[5] });
         }
         return 1;
       })
@@ -88,7 +93,14 @@ describe('CODAL issuer fallback snapshot persistence', () => {
     expect(result.persistedAnnouncementCount).toBe(1);
     expect(result.announcements).toHaveLength(1);
     expect(activeRows).toHaveLength(1);
+    expect(archiveRows).toHaveLength(1);
     expect(JSON.parse(activeRows[0].PayloadJson).l18).toBe('TEST');
+
+    // A subsequent read is served by the active snapshot, not another live API call.
+    const cachedResult = await codalSnapshot.getCompanyReports({ symbol: 'TEST', page: 1 });
+    expect(cachedResult.provider).toBe('CODAL_DB_SNAPSHOT');
+    expect(cachedResult.announcements).toHaveLength(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(centralCache.set).toHaveBeenCalledWith(
       'codal:snapshot:active',
       expect.objectContaining({
