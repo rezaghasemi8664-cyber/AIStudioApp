@@ -64,7 +64,7 @@ async function updateIntradayScalpingOpportunities({
   const snapshotCandidates = symbols
     .filter(item => item && isUsableMarketSymbol(item.symbol) && finite(item.lastPrice) > 0 &&
       finite(item.value) > 0 && finite(item.volume) > 0)
-    .filter(item => snapshotHistory.getSymbolSnapshots(item.symbol, { now }).length >= 3);
+    .filter(item => snapshotHistory.getSymbolSnapshots(item.symbol, { now }).length >= 4);
   const ranked = snapshotCandidates
     .slice()
     .sort((a, b) => finite(b.value) - finite(a.value))
@@ -106,7 +106,7 @@ async function updateIntradayScalpingOpportunities({
         diagnostics.setupRejects[key] = (diagnostics.setupRejects[key] || 0) + 1;
         if (diagnostics.rejectedSymbolSamples.length < 100) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'setup', reason: key });
         if (key === 'NON_POSITIVE_REAL_FLOW' && diagnostics.snapshotFlowSamples.length < 500) {
-          diagnostics.snapshotFlowSamples.push({ symbol: item.symbol, snapshots: snapshots.slice(-3).map(row => ({ timestamp: row.timestamp, lastPrice: finite(row.lastPrice), realNetRatio: finite(row.realNetRatio) })) });
+          diagnostics.snapshotFlowSamples.push({ symbol: item.symbol, snapshots: snapshots.slice(-4).map(row => ({ timestamp: row.timestamp, lastPrice: finite(row.lastPrice), realBuyVolume: finite(row.realBuyVolume), realSellVolume: finite(row.realSellVolume) })) });
         }
       }
     });
@@ -184,10 +184,17 @@ async function updateIntradayScalpingOpportunities({
         relativeStrength
       },
       confirmation: setup.confirmation,
-      snapshotEvidence: snapshots.slice(-3).map(row => ({
+      snapshotEvidence: snapshots.slice(-4).map((row, index, rows) => ({
         timestamp: row.timestamp,
         lastPrice: row.lastPrice,
-        realNetRatio: row.realNetRatio
+        realBuyVolume: row.realBuyVolume,
+        realSellVolume: row.realSellVolume,
+        intervalRealNetRatio: index === 0 ? null : (() => {
+          const buyDelta = row.realBuyVolume - rows[index - 1].realBuyVolume;
+          const sellDelta = row.realSellVolume - rows[index - 1].realSellVolume;
+          const totalDelta = buyDelta + sellDelta;
+          return totalDelta > 0 ? (buyDelta - sellDelta) / totalDelta : null;
+        })()
       })),
       technicalLevels: levels,
       source: 'scalping-intraday-engine-v1'
