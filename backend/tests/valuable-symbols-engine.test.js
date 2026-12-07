@@ -10,7 +10,8 @@ jest.mock('../services/marketSnapshot.service.cjs', () => ({
   getActiveSnapshot: jest.fn().mockResolvedValue({
     id: 1,
     activatedAt: '2026-10-12T08:00:00.000Z'
-  })
+  }),
+  getActiveSymbols: jest.fn().mockResolvedValue([])
 }));
 jest.mock('../services/sharedMarket.service.cjs', () => ({
   getSymbols: jest.fn(),
@@ -24,6 +25,7 @@ jest.mock('../services/fundamental-analysis.v2.service.cjs', () => ({
 }));
 
 const market = require('../services/sharedMarket.service.cjs');
+const marketSnapshot = require('../services/marketSnapshot.service.cjs');
 const codal = require('../services/codalIntelligence.service.cjs');
 const fundamentalAnalysis = require('../services/fundamental-analysis.v2.service.cjs');
 const engine = require('../services/valuableSymbols.engine.cjs');
@@ -81,12 +83,14 @@ describe('valuable symbols freshness guards', () => {
 
   test('does not request technical history for a market row with expired prices', async () => {
     const now = new Date('2026-10-12T08:00:00.000Z');
-    market.getSymbols.mockResolvedValue([{
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
       symbol: 'STALE', name: 'Stale row', lastPrice: 100, closePrice: 100,
       value: 100000, updatedAt: '2026-10-08T07:00:00.000Z', isStale: false
     }]);
 
     await expect(engine.evaluateValuableSymbols({ now })).resolves.toEqual([]);
+    expect(marketSnapshot.getActiveSymbols).toHaveBeenCalledTimes(1);
+    expect(market.getSymbols).not.toHaveBeenCalled();
     expect(market.getSymbolHistory).not.toHaveBeenCalled();
     expect(codal.getReports).not.toHaveBeenCalled();
   });
