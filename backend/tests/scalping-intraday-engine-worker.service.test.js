@@ -96,6 +96,29 @@ describe('Intraday engine worker integration', () => {
     expect(result.diagnostics.invalidCandlesSkipped).toBe(1);
   });
 
+  test('continues a scan when one symbol history backfill fails', async () => {
+    const { prisma } = makePrisma(makeHistory());
+    const brsService = { getSymbolHistory: jest.fn(async () => { throw new Error('BRS HTTP 400'); }) };
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: historyService, now, brsService,
+      detectSetup: () => null
+    });
+    expect(result.diagnostics.historyFetchFailures).toBe(1);
+    expect(result.diagnostics.rejects.DAILY_HISTORY_BACKFILL_FAILED).toBe(1);
+    expect(prisma.marketScalpingOpportunity.updateMany).toHaveBeenCalled();
+  });
+
+  test('skips corrupted symbols before history and snapshot processing', async () => {
+    const { prisma } = makePrisma(makeHistory());
+    const badItem = { ...item, symbol: 'کگ��' };
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [badItem], marketDate, snapshotHistory: historyService, now
+    });
+    expect(result.diagnostics.invalidSymbolsSkipped).toBe(1);
+    expect(result.diagnostics.considered).toBe(0);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+  });
+
   test('does not query daily history before three fresh snapshots', async () => {
     const { prisma } = makePrisma(makeHistory());
     const noHistory = { getSymbolSnapshots: jest.fn(() => snapshots.slice(0, 2)) };
