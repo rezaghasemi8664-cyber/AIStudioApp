@@ -74,7 +74,7 @@ describe('market daily history backfill', () => {
       prisma,
       brsService,
       symbol: 'فولاد',
-      marketDate: new Date('2026-10-20T00:00:00.000Z')
+      marketDate: new Date('2026-10-21T00:00:00.000Z')
     });
 
     expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
