@@ -3,8 +3,10 @@ import api from '../api/apiClient';
 import { getSocket } from '../services/socketService';
 
 type ListType = 'scalping' | 'valuable';
+type ScalpingEngine = 'INTRADAY' | 'SWING' | 'UNKNOWN';
+const engineLabels: Record<ScalpingEngine, string> = { INTRADAY: 'نوسان‌گیری روزانه', SWING: 'نوسان‌گیری چندروزه', UNKNOWN: 'نوع ثبت‌نشده' };
 type WatchItem = {
-  id: string; listType: ListType; symbol: string; name: string; entryDate: string; quantity: number; tradeIntent?: 'BUY' | 'WATCH';
+  id: string; listType: ListType; symbol: string; name: string; entryDate: string; quantity: number; tradeIntent?: 'BUY' | 'WATCH'; engine?: ScalpingEngine;
   entryPrice: number; targetPrice: number | null; stopLoss: number | null; currentPrice: number | null;
   pnl: number | null; pnlPercent: number | null; targetAlertEnabled: boolean; stopLossAlertEnabled: boolean;
   targetAlertTriggered: boolean; stopLossAlertTriggered: boolean; quoteAvailable: boolean; entryPriceTriggered?: boolean;
@@ -30,9 +32,10 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
   const [targetAlertEnabled, setTargetAlertEnabled] = useState(true);
   const [stopLossAlertEnabled, setStopLossAlertEnabled] = useState(true);
   const [tradeIntent, setTradeIntent] = useState<'BUY' | 'WATCH'>('WATCH');
+  const [engine, setEngine] = useState<ScalpingEngine>('INTRADAY');
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [editDraft, setEditDraft] = useState({ quantity: '', entryPrice: '', targetPrice: '', stopLoss: '' });
+  const [editDraft, setEditDraft] = useState<{ quantity: string; entryPrice: string; targetPrice: string; stopLoss: string; engine: ScalpingEngine }>({ quantity: '', entryPrice: '', targetPrice: '', stopLoss: '', engine: 'UNKNOWN' });
 
   const load = useCallback(async () => {
     if (!isOnline) { setLoading(false); setError('برای دریافت سبد به اتصال سرور نیاز است.'); return; }
@@ -94,9 +97,10 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
       await api.post(`/trade-watchlists/${listType}`, {
         symbol: symbol.trim().toUpperCase(), name: name.trim() || symbol.trim().toUpperCase(), entryDate,
         quantity, entryPrice, targetPrice, stopLoss, targetAlertEnabled, stopLossAlertEnabled, tradeIntent,
+        ...(listType === 'scalping' ? { engine } : {}),
       });
       setSymbol(''); setName(''); setQuantity(''); setEntryPrice(''); setTargetPrice(''); setStopLoss('');
-      setEntryDate(jalaliToday()); setTargetAlertEnabled(true); setStopLossAlertEnabled(true); setTradeIntent('WATCH');
+      setEntryDate(jalaliToday()); setTargetAlertEnabled(true); setStopLossAlertEnabled(true); setTradeIntent('WATCH'); setEngine('INTRADAY');
       setNotice('نماد با موفقیت در سبد ذخیره شد.');
       await load();
     } catch (e) { setError(errorMessage(e)); }
@@ -105,7 +109,7 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
 
   const beginEdit = (item: WatchItem) => {
     setEditingItemId(item.id);
-    setEditDraft({ quantity: String(item.quantity), entryPrice: String(item.entryPrice), targetPrice: item.targetPrice == null ? '' : String(item.targetPrice), stopLoss: item.stopLoss == null ? '' : String(item.stopLoss) });
+    setEditDraft({ quantity: String(item.quantity), entryPrice: String(item.entryPrice), targetPrice: item.targetPrice == null ? '' : String(item.targetPrice), stopLoss: item.stopLoss == null ? '' : String(item.stopLoss), engine: item.engine === 'INTRADAY' || item.engine === 'SWING' ? item.engine : 'UNKNOWN' });
     setError(''); setNotice('');
   };
 
@@ -120,7 +124,7 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
     }
     setSaving(true); setError(''); setNotice('');
     try {
-      await api.put(`/trade-watchlists/${listType}/${encodeURIComponent(item.id)}`, { quantity: quantityValue, entryPrice: entryValue, targetPrice: targetValue == null ? '' : targetValue, stopLoss: stopValue == null ? '' : stopValue });
+      await api.put(`/trade-watchlists/${listType}/${encodeURIComponent(item.id)}`, { quantity: quantityValue, entryPrice: entryValue, targetPrice: targetValue == null ? '' : targetValue, stopLoss: stopValue == null ? '' : stopValue, ...(listType === 'scalping' ? { engine: editDraft.engine } : {}) });
       setEditingItemId(null);
       setNotice(`اطلاعات نماد ${item.symbol} با موفقیت به‌روزرسانی شد.`);
       await load();
@@ -201,6 +205,7 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
             <label className="flex items-center gap-2"><input type="checkbox" checked={targetAlertEnabled} onChange={e => setTargetAlertEnabled(e.target.checked)} /> هشدار هدف قیمتی</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={stopLossAlertEnabled} onChange={e => setStopLossAlertEnabled(e.target.checked)} /> هشدار حد ضرر</label>
             <label className="text-sm">وضعیت نماد در سبد<select value={tradeIntent} onChange={e => setTradeIntent(e.target.value as 'BUY' | 'WATCH')} className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2"><option value="BUY">خرید</option><option value="WATCH">پایش</option></select></label>
+            {listType === 'scalping' && <label className="text-sm">نوع نوسان‌گیری<select required value={engine} onChange={e => setEngine(e.target.value as ScalpingEngine)} className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2"><option value="INTRADAY">نوسان‌گیری روزانه</option><option value="SWING">نوسان‌گیری چندروزه</option></select></label>}
           </div>
           <div className="flex items-end"><button disabled={saving} type="submit" className="w-full rounded-lg bg-cyan-600 px-4 py-2 font-bold text-white disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره در سبد'}</button></div>
         </form>
@@ -217,20 +222,21 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
       {loading ? <p className="py-8 text-center text-sm text-[var(--color-text-secondary)]">در حال دریافت سبد…</p> : items.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-secondary)]">هنوز نمادی در این سبد ثبت نشده است.</div> : (
         <div className="overflow-x-auto rounded-xl border border-[var(--color-border)]">
           <table className="min-w-[1100px] w-full text-sm">
-            <thead className="bg-[var(--color-surface)]"><tr>{['انتخاب','نماد','وضعیت','تاریخ ورود','تعداد','قیمت ورود','هدف قیمتی','حد ضرر','قیمت فعلی','سود/زیان مبلغی','سود/زیان درصدی','هشدارها','عملیات'].map(title => <th key={title} className="whitespace-nowrap p-3 text-right">{title}</th>)}</tr></thead>
+            <thead className="bg-[var(--color-surface)]"><tr>{['انتخاب','نماد',...(listType === 'scalping' ? ['نوع نوسان‌گیری'] : []),'وضعیت','تاریخ ورود','تعداد','قیمت ورود','هدف قیمتی','حد ضرر','قیمت فعلی','سود/زیان مبلغی','سود/زیان درصدی','هشدارها','عملیات'].map(title => <th key={title} className="whitespace-nowrap p-3 text-right">{title}</th>)}</tr></thead>
             <tbody>{sortedItems.map(item => <><tr key={item.id} className={`border-t border-[var(--color-border)] ${item.tradeIntent === 'BUY' ? 'bg-emerald-500/10' : 'bg-amber-500/5'}`}>
               <td className="p-3"><input type="checkbox" aria-label={`انتخاب ${item.symbol} برای حذف`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelected(item.id)} disabled={saving} className="h-4 w-4 accent-red-600" /></td><td className="p-3 font-bold">{item.symbol}<div className="text-xs font-normal text-[var(--color-text-secondary)]">{item.name}</div></td>
-              <td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${item.tradeIntent === 'BUY' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>{item.tradeIntent === 'BUY' ? 'خرید' : 'پایش'}</span></td>
+              {listType === 'scalping' && <td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${item.engine === 'INTRADAY' ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300' : item.engine === 'SWING' ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'bg-gray-500/15 text-gray-600'}`}>{engineLabels[item.engine === 'INTRADAY' || item.engine === 'SWING' ? item.engine : 'UNKNOWN']}</span></td>}<td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${item.tradeIntent === 'BUY' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>{item.tradeIntent === 'BUY' ? 'خرید' : 'پایش'}</span></td>
               <td className="whitespace-nowrap p-3">{item.entryDate}</td><td className="p-3">{money(item.quantity)}</td><td className="p-3"><div>{money(item.entryPrice)}</div>{item.entryPriceTriggered && <div className="mt-1 text-xs font-bold text-emerald-600">تاچ شد</div>}</td>
               <td className="p-3">{money(item.targetPrice)}</td><td className="p-3">{money(item.stopLoss)}</td><td className="p-3">{money(item.currentPrice)}</td>
               <td className={`p-3 font-bold ${(item.pnl ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{money(item.pnl)}</td>
               <td className={`p-3 font-bold ${(item.pnlPercent ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{item.pnlPercent == null ? '—' : `${money(item.pnlPercent)}٪`}</td>
               <td className="p-3"><div className="flex flex-col gap-1 text-xs"><span className={item.targetAlertEnabled ? 'text-emerald-600' : 'text-gray-400'}>{item.targetAlertEnabled ? 'هدف فعال' : 'هدف غیرفعال'}{item.targetAlertTriggered ? ' · صادر شد' : ''}</span><span className={item.stopLossAlertEnabled ? 'text-red-600' : 'text-gray-400'}>{item.stopLossAlertEnabled ? 'حد ضرر فعال' : 'حد ضرر غیرفعال'}{item.stopLossAlertTriggered ? ' · صادر شد' : ''}</span></div></td>
               <td className="p-3"><div className="flex flex-col gap-2"><button type="button" onClick={() => beginEdit(item)} className="whitespace-nowrap rounded-md border border-emerald-500/30 px-3 py-1 text-emerald-600 hover:bg-emerald-500/10">ویرایش</button><button type="button" onClick={() => void editAlerts(item)} className="whitespace-nowrap rounded-md border border-cyan-500/30 px-3 py-1 text-cyan-600 hover:bg-cyan-500/10">تنظیم هشدار</button><button type="button" onClick={() => void remove(item)} className="whitespace-nowrap rounded-md border border-red-500/30 px-3 py-1 text-red-600 hover:bg-red-500/10">حذف</button></div></td>
-            </tr>{editingItemId === item.id && <tr className="border-t border-[var(--color-border)] bg-[var(--color-surface)]"><td colSpan={13} className="p-4"><form onSubmit={event => void saveEdit(event, item)} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5" dir="rtl">
+            </tr>{editingItemId === item.id && <tr className="border-t border-[var(--color-border)] bg-[var(--color-surface)]"><td colSpan={listType === 'scalping' ? 14 : 13} className="p-4"><form onSubmit={event => void saveEdit(event, item)} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5" dir="rtl">
                 <div className="min-w-0"><label htmlFor={`edit-quantity-${item.id}`} className="mb-1 block text-xs font-medium">تعداد سهم</label><input id={`edit-quantity-${item.id}`} required type="number" min="0.000001" step="any" value={editDraft.quantity} onChange={e => setEditDraft(current => ({ ...current, quantity: e.target.value }))} className="block w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2 text-sm" /></div>
                 <div className="min-w-0"><label htmlFor={`edit-entry-price-${item.id}`} className="mb-1 block text-xs font-medium">قیمت ورود</label><input id={`edit-entry-price-${item.id}`} required type="number" min="0.01" step="any" value={editDraft.entryPrice} onChange={e => setEditDraft(current => ({ ...current, entryPrice: e.target.value }))} className="block w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2 text-sm" /></div>
                 <div className="min-w-0"><label htmlFor={`edit-target-price-${item.id}`} className="mb-1 block text-xs font-medium">هدف قیمتی</label><input id={`edit-target-price-${item.id}`} type="number" min="0.01" step="any" value={editDraft.targetPrice} onChange={e => setEditDraft(current => ({ ...current, targetPrice: e.target.value }))} placeholder="اختیاری" className="block w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2 text-sm" /></div>
+                {listType === 'scalping' && <div className="min-w-0"><label htmlFor={`edit-engine-${item.id}`} className="mb-1 block text-xs font-medium">نوع نوسان‌گیری</label><select id={`edit-engine-${item.id}`} value={editDraft.engine} onChange={e => setEditDraft(current => ({ ...current, engine: e.target.value as ScalpingEngine }))} className="block w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2 text-sm"><option value="UNKNOWN">نوع ثبت‌نشده</option><option value="INTRADAY">نوسان‌گیری روزانه</option><option value="SWING">نوسان‌گیری چندروزه</option></select></div>}
                 <div className="min-w-0"><label htmlFor={`edit-stop-loss-${item.id}`} className="mb-1 block text-xs font-medium">حد ضرر</label><input id={`edit-stop-loss-${item.id}`} type="number" min="0.01" step="any" value={editDraft.stopLoss} onChange={e => setEditDraft(current => ({ ...current, stopLoss: e.target.value }))} placeholder="اختیاری" className="block w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2 text-sm" /></div>
                 <div className="flex items-end gap-2"><button type="submit" disabled={saving} className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره تغییرات'}</button><button type="button" onClick={() => setEditingItemId(null)} className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm">انصراف</button></div>
               </form></td></tr>}</>)}</tbody>
