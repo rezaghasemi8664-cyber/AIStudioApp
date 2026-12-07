@@ -57,6 +57,7 @@ describe('CODAL financial document cache fallback', () => {
     expect(result.metrics.revenue.value).toBe(1250000);
     expect(result.metrics.netProfit.value).toBe(275000);
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
 
   test('replaces an AVAILABLE PDF cache with the original Excel document even inside the retry window', async () => {
     const workbook = XLSX.utils.book_new();
@@ -116,6 +117,5 @@ describe('CODAL financial document cache fallback', () => {
     expect(result.metrics.revenue.value).toBe(460124497);
     expect(result.metrics.netProfit.value).toBe(47740026);
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-  });
   });
 });
