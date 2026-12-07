@@ -377,10 +377,10 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       if (!technical) { diagnostics.invalidTechnical += 1; continue; }
       codalLookups += 1;
       diagnostics.codalLookups = codalLookups;
-      // Use the already-refreshed central CODAL snapshot for every candidate.
-      // Per-symbol live fallback is intentionally disabled here: this engine runs
-      // repeatedly during the session and must not consume the shared daily API quota.
-      const reports = await codal.getReports({ symbol: row.symbol, limit: 30, allowLiveFallback: false });
+      // Read the central CODAL snapshot first. If this issuer has no financial
+      // statement there, fetch it from CODAL and persist the response into that
+      // same durable snapshot so later candidates/runs reuse it without refetching.
+      const reports = await codal.getReports({ symbol: row.symbol, limit: 30 });
       assertEvaluationRun(runId);
       const fundamental = await analyzeFundamentalWithDocuments(reports.items, now);
       assertEvaluationRun(runId);
