@@ -447,7 +447,12 @@ async function extractFinancialDataFromAnnouncement(announcement) {
   const row = rows[0] || null;
   let metrics = {};
   try { metrics = row && row.MetricsJson ? JSON.parse(row.MetricsJson) : {}; } catch (_) {}
-  const cachedAvailable = row && String(row.Status) === 'AVAILABLE' && Object.keys(metrics).length > 0;
+  // PDF text extraction can scramble CODAL table columns and produce plausible-looking but incorrect values.
+  // When the announcement exposes its original Excel workbook, a PDF-derived cache entry is stale
+  // and must be replaced from that structured source instead of being treated as complete.
+  const hasExcelDocument = Boolean(announcement && String(announcement.link_excel || announcement.linkExcel || '').trim());
+  const cachedPdfNeedsExcelRefresh = Boolean(row && String(row.SourceType || '').toLowerCase() === 'pdf-text' && hasExcelDocument);
+  const cachedAvailable = row && String(row.Status) === 'AVAILABLE' && Object.keys(metrics).length > 0 && !cachedPdfNeedsExcelRefresh;
   if (cachedAvailable) {
     return {
       available: true, cached: true, pending: false,
@@ -465,7 +470,7 @@ async function extractFinancialDataFromAnnouncement(announcement) {
   // CODAL when the same document is temporarily unavailable.
   const extractedAt = row && row.ExtractedAt ? new Date(row.ExtractedAt).getTime() : 0;
   const retryAfterMs = Math.max(5, Number(process.env.CODAL_DOCUMENT_FALLBACK_RETRY_MINUTES) || 30) * 60 * 1000;
-  if (row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
+  if (!cachedPdfNeedsExcelRefresh && row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
     return {
       available: false, cached: true, pending: false,
       sourceType: row.SourceType || null,
@@ -525,7 +530,7 @@ async function refreshFinancialDocumentCache({ limit = 25, reason = 'manual' } =
   try {
   const max = Math.max(1, Math.min(50, Number(limit) || 25));
   const rows = await prisma.$queryRawUnsafe(
-    "SELECT TOP (" + max + ") a.AnnouncementKey, a.PayloadJson FROM dbo.CodalSnapshotAnnouncement a INNER JOIN dbo.CodalSnapshotState s ON s.StateId = 1 AND s.ActiveSnapshotId = a.SnapshotId LEFT JOIN dbo.CodalFinancialDocumentCache c ON c.AnnouncementKey = a.AnnouncementKey WHERE (a.Category = '1' OR JSON_VALUE(a.PayloadJson, '$.category') = '1' OR a.Title LIKE N'%صورت%' OR a.Title LIKE N'%ترازنامه%' OR a.Title LIKE N'%سود و زیان%' OR a.Title LIKE N'%فعالیت ماهانه%' OR a.Title LIKE N'%گزارش مالی%' OR a.Title LIKE N'%پیش‌بینی سود%' OR a.Title LIKE N'%پیش بینی سود%') AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkAttachment'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkPdf'), '') IS NOT NULL) AND (c.AnnouncementKey IS NULL OR (c.Status = 'UNAVAILABLE' AND c.ExtractedAt < DATEADD(day, -7, SYSUTCDATETIME()))) ORDER BY CASE WHEN NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL THEN 0 ELSE 1 END, a.PublishedAt DESC"
+    "SELECT TOP (" + max + ") a.AnnouncementKey, a.PayloadJson FROM dbo.CodalSnapshotAnnouncement a INNER JOIN dbo.CodalSnapshotState s ON s.StateId = 1 AND s.ActiveSnapshotId = a.SnapshotId LEFT JOIN dbo.CodalFinancialDocumentCache c ON c.AnnouncementKey = a.AnnouncementKey WHERE (a.Category = '1' OR JSON_VALUE(a.PayloadJson, '$.category') = '1' OR a.Title LIKE N'%صورت%' OR a.Title LIKE N'%ترازنامه%' OR a.Title LIKE N'%سود و زیان%' OR a.Title LIKE N'%فعالیت ماهانه%' OR a.Title LIKE N'%گزارش مالی%' OR a.Title LIKE N'%پیش‌بینی سود%' OR a.Title LIKE N'%پیش بینی سود%') AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkAttachment'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkPdf'), '') IS NOT NULL) AND (c.AnnouncementKey IS NULL OR (c.Status = 'UNAVAILABLE' AND c.ExtractedAt < DATEADD(day, -7, SYSUTCDATETIME())) OR (c.SourceType = 'pdf-text' AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link_excel'), '') IS NOT NULL))) ORDER BY CASE WHEN NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL THEN 0 ELSE 1 END, a.PublishedAt DESC"
   );
   let processed = 0, available = 0, unavailable = 0;
   for (const row of rows) {
