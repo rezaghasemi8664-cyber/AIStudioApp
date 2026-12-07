@@ -71,7 +71,7 @@ async function updateIntradayScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : snapshotCandidates.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], snapshotFlowSamples: [], levelRejects: {}, levelRejectSamples: [], relativeStrengthEvaluations: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
@@ -104,7 +104,10 @@ async function updateIntradayScalpingOpportunities({
       onReject: reason => {
         const key = reason || 'UNKNOWN_SETUP_REJECTION';
         diagnostics.setupRejects[key] = (diagnostics.setupRejects[key] || 0) + 1;
-        if (diagnostics.rejectedSymbolSamples.length < 30) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'setup', reason: key });
+        if (diagnostics.rejectedSymbolSamples.length < 100) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'setup', reason: key });
+        if (key === 'NON_POSITIVE_REAL_FLOW' && diagnostics.snapshotFlowSamples.length < 500) {
+          diagnostics.snapshotFlowSamples.push({ symbol: item.symbol, snapshots: snapshots.slice(-3).map(row => ({ timestamp: row.timestamp, lastPrice: finite(row.lastPrice), realNetRatio: finite(row.realNetRatio) })) });
+        }
       }
     });
     if (!setup || setup.confirmed !== true) { reject('NO_CONFIRMED_SETUP'); continue; }
@@ -117,16 +120,36 @@ async function updateIntradayScalpingOpportunities({
       orderBook: item.orderBook,
       snapshots
     }, setup, reason => { levelRejectReason = reason; });
-    if (!levels) { reject(levelRejectReason || 'INVALID_INTRADAY_PRICE_LEVELS'); continue; }
+    if (!levels) {
+      const key = levelRejectReason || 'INVALID_INTRADAY_PRICE_LEVELS';
+      diagnostics.levelRejects[key] = (diagnostics.levelRejects[key] || 0) + 1;
+      if (diagnostics.levelRejectSamples.length < 100) diagnostics.levelRejectSamples.push({ symbol: item.symbol, reason: key, pattern: setup.pattern, currentPrice });
+      reject(key);
+      continue;
+    }
     diagnostics.levelsValid += 1;
     const confirmedSetup = { ...setup, ...levels };
 
+    let relativeStrengthRejectReason = null;
     const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate, now, reason => {
       const key = reason || 'RELATIVE_STRENGTH_UNAVAILABLE';
+      relativeStrengthRejectReason = key;
       diagnostics.relativeStrengthDiagnostics[key] = (diagnostics.relativeStrengthDiagnostics[key] || 0) + 1;
-      if (diagnostics.rejectedSymbolSamples.length < 30) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'relativeStrength', reason: key });
+      if (diagnostics.rejectedSymbolSamples.length < 100) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'relativeStrength', reason: key });
     });
     if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
+    if (diagnostics.relativeStrengthEvaluations.length < 500) {
+      diagnostics.relativeStrengthEvaluations.push({
+        symbol: item.symbol,
+        lastPrice: finite(item.lastPrice),
+        yesterday: finite(item.yesterday),
+        stockReturnPct: relativeStrength?.stockReturnPct ?? null,
+        marketReturnPct: relativeStrength?.marketReturnPct ?? null,
+        relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null,
+        rejectionReason: relativeStrengthRejectReason,
+        positive: relativeStrength?.relativeStrengthPct > 0
+      });
+    }
     const result = evaluate(item, { setup: confirmedSetup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
     if (result.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') {
