@@ -644,15 +644,42 @@ async function getReports({ symbol = '', from = '', to = '', limit = 50 } = {}) 
   };
 }
 
+function tehranClockKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TEHRAN_TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date);
+  const values = {};
+  for (const part of parts) if (part.type !== 'literal') values[part.type] = part.value;
+  return values.hour + ':' + values.minute;
+}
+
+async function runDailySnapshotIfDue(reason) {
+  if (tehranClockKey() < '08:00') return { success: true, skipped: true, reason: 'BEFORE_SCHEDULE' };
+  const status = await getSnapshotStatus();
+  const lastSuccess = status.state && status.state.LastSuccessAt;
+  if (lastSuccess && tehranDateKey(new Date(lastSuccess)) === tehranDateKey()) {
+    return { success: true, skipped: true, reason: 'ALREADY_SUCCEEDED_TODAY' };
+  }
+  return refreshSnapshot({ reason });
+}
+
 function startCodalSnapshotCron() {
   if (cronTasks.length) return;
   void refreshCodalSnapshotCache({ reason: 'startup-hydration' }).catch(error => {
     console.error('[CODAL SNAPSHOT] startup cache hydration failed:', error.message || error);
   });
+  const recover = () => runDailySnapshotIfDue('missed-run-recovery').then(result => {
+    if (result && result.success && !result.skipped) {
+      console.log('[CODAL SNAPSHOT] recovery run completed after scheduled time');
+    }
+  }).catch(error => console.error('[CODAL SNAPSHOT] recovery check failed:', error.message || error));
   cronTasks = [
-    cron.schedule('0 8 * * *', () => refreshSnapshot({ reason: 'scheduled-08:00' }), { timezone: TEHRAN_TIMEZONE })
+    cron.schedule('0 8 * * *', () => recover(), { timezone: TEHRAN_TIMEZONE }),
+    // Polling provides catch-up after event-loop stalls, process restarts, or a missed cron tick.
+    cron.schedule('*/5 * * * *', () => recover(), { timezone: TEHRAN_TIMEZONE })
   ];
-  console.log('[CODAL SNAPSHOT] scheduled daily at 08:00 Asia/Tehran; global daily API cap=' + getApiConfig().dailyLimit);
+  void recover();
+  console.log('[CODAL SNAPSHOT] scheduled daily at 08:00 Asia/Tehran with 5-minute missed-run recovery; global daily API cap=' + getApiConfig().dailyLimit);
 }
 
 function stopCodalSnapshotCron() {

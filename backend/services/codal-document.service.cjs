@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const XLSX = require('@e965/xlsx');
 const pdfParse = require('pdf-parse');
 const prisma = require('../config/prisma.cjs');
+const codalSnapshot = require('./codalSnapshot.service.cjs');
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
 function envNumber(name,fallback,min,max){const v=Number(process.env[name]);return Number.isFinite(v)?Math.min(max,Math.max(min,v)):fallback;}
@@ -558,13 +559,40 @@ async function refreshFinancialDocumentCache({ limit = 25, reason = 'manual' } =
 }
 
 let documentCacheTasks = [];
+let financialCacheCompletedDate = '';
+function tehranDateAndClock(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date);
+  const values = {};
+  for (const part of parts) if (part.type !== 'literal') values[part.type] = part.value;
+  return { date: values.year + '-' + values.month + '-' + values.day, clock: values.hour + ':' + values.minute };
+}
+async function runFinancialCacheIfDue(reason) {
+  const now = tehranDateAndClock();
+  if (now.clock < '08:20' || financialCacheCompletedDate === now.date) return { success: true, skipped: true };
+  const snapshotStatus = await codalSnapshot.getSnapshotStatus();
+  const snapshotTime = snapshotStatus.state && snapshotStatus.state.LastSuccessAt;
+  if (!snapshotTime || tehranDateAndClock(new Date(snapshotTime)).date !== now.date) {
+    return { success: true, skipped: true, reason: 'TODAYS_CODAL_SNAPSHOT_NOT_READY' };
+  }
+  const result = await refreshFinancialDocumentCache({ limit: 25, reason });
+  if (result && result.success && !result.skipped) financialCacheCompletedDate = now.date;
+  return result;
+}
 function startFinancialDocumentCacheCron() {
   if (documentCacheTasks.length) return;
   const cron = require('node-cron');
+  const recover = () => runFinancialCacheIfDue('missed-run-recovery').catch(error =>
+    console.error('[CODAL DOC CACHE] recovery check failed:', error.message || error));
   documentCacheTasks = [
-    cron.schedule('20 8 * * *', () => refreshFinancialDocumentCache({ limit: 25, reason: 'scheduled-08:20' }).catch(error => console.error('[CODAL DOC CACHE] morning refresh failed:', error.message || error)), { timezone: 'Asia/Tehran' })
+    cron.schedule('20 8 * * *', () => recover(), { timezone: 'Asia/Tehran' }),
+    // Re-check after a missed tick or restart, but only after today's snapshot is active.
+    cron.schedule('*/5 * * * *', () => recover(), { timezone: 'Asia/Tehran' })
   ];
-  console.log('[CODAL DOC CACHE] scheduled daily at 08:20 Asia/Tehran; sequential batches continue automatically');
+  void recover();
+  console.log('[CODAL DOC CACHE] scheduled daily at 08:20 Asia/Tehran with 5-minute missed-run recovery; sequential batches continue automatically');
 }
 function stopFinancialDocumentCacheCron() {
   for (const task of documentCacheTasks) task.stop();
