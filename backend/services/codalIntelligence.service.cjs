@@ -154,7 +154,7 @@ function buildSummary(items) {
   const metricReports = items.filter(item => Object.keys(item.financialMetrics).length > 0).length;
   return { reports, audited, attachments, byType, byCategory, metricReports, periodicTrend: buildPeriodicTrend(items), sensitiveEvents: buildSensitiveEvents(items) };
 }
-async function getReports({ symbol = '', from = '', to = '', limit = 50 } = {}) {
+async function getReports({ symbol = '', from = '', to = '', limit = 50, allowLiveFallback = true } = {}) {
   const snapshot = require('./codalSnapshot.service.cjs');
   const boundedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const cached = await snapshot.getCodalSnapshotFromCache();
@@ -181,7 +181,7 @@ async function getReports({ symbol = '', from = '', to = '', limit = 50 } = {}) 
   // Valuable Symbols shares the same CODAL document processor as Symbol
   // Analysis. If the central announcement snapshot has no financial filings
   // for this issuer, ask the symbol-aware provider for a live CODAL fallback.
-  if (symbolKey && !hasFinancialReport) {
+  if (symbolKey && !hasFinancialReport && allowLiveFallback) {
     const provider = require('./codal.provider.cjs');
     const live = await provider.getCompanyReports({ symbol: String(symbol).trim(), page: 1 });
     if (live && Array.isArray(live.announcements) && live.announcements.length) {
