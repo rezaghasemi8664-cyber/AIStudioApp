@@ -41,11 +41,11 @@ function relativeStrength(stockReturnPct, marketReturnPct, sessions) {
   };
 }
 
-function calculateIntradayRelativeStrength(item, snapshots, marketDate, now = Date.now()) {
+function calculateIntradayRelativeStrength(item, snapshots, marketDate, now = Date.now(), onReject = () => {}) {
   const today = dateKey(marketDate);
   const lastPrice = finite(item && item.lastPrice);
   const yesterday = finite(item && item.yesterday);
-  if (!today || !(lastPrice > 0) || !(yesterday > 0)) return null;
+  if (!today || !(lastPrice > 0) || !(yesterday > 0)) { onReject('INVALID_STOCK_OR_MARKET_DATE_INPUT'); return null; }
 
   const indexes = indexCloseByDate(snapshots);
   const currentRows = (Array.isArray(snapshots) ? snapshots : [])
@@ -55,11 +55,14 @@ function calculateIntradayRelativeStrength(item, snapshots, marketDate, now = Da
   const latestCurrent = currentRows[0];
   const capturedAt = latestCurrent ? new Date(latestCurrent.capturedAt).getTime() : NaN;
   const ageMs = Number(now) - capturedAt;
-  if (!Number.isFinite(capturedAt) || ageMs < -30000 || ageMs > MAX_INTRADAY_INDEX_AGE_MS) return null;
+  if (!Number.isFinite(capturedAt)) { onReject('CURRENT_INDEX_SNAPSHOT_MISSING'); return null; }
+  if (ageMs < -30000) { onReject('CURRENT_INDEX_SNAPSHOT_FROM_FUTURE'); return null; }
+  if (ageMs > MAX_INTRADAY_INDEX_AGE_MS) { onReject('CURRENT_INDEX_SNAPSHOT_STALE'); return null; }
   const currentIndex = finite(latestCurrent && latestCurrent.overallIndex);
   const previousDays = Array.from(indexes.keys()).filter(day => day < today).sort().reverse();
   const previousIndex = previousDays.length ? indexes.get(previousDays[0]) : null;
-  if (!(currentIndex > 0) || !(previousIndex > 0)) return null;
+  if (!(currentIndex > 0)) { onReject('CURRENT_INDEX_VALUE_INVALID'); return null; }
+  if (!(previousIndex > 0)) { onReject('PREVIOUS_SESSION_INDEX_MISSING'); return null; }
 
   const stockReturn = (lastPrice / yesterday - 1) * 100;
   const marketReturn = (currentIndex / previousIndex - 1) * 100;
