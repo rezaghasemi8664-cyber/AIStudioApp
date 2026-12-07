@@ -39,15 +39,16 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
   for (const item of symbols) {
     const symbol = String(item && item.symbol || '').trim();
     const lastPrice = finite(item && item.lastPrice);
-    const buyVolume = finite(item && item.realBuyVolume);
-    const sellVolume = finite(item && item.realSellVolume);
-    const totalRealVolume = buyVolume !== null && sellVolume !== null ? buyVolume + sellVolume : 0;
-    if (!symbol || !(lastPrice > 0) || totalRealVolume <= 0) {
+    // AllSymbols buy/sell volumes are cumulative session counters. Store the
+    // raw counters so the detector can calculate flow between snapshots.
+    const realBuyVolume = finite(item && item.realBuyVolume);
+    const realSellVolume = finite(item && item.realSellVolume);
+    if (!symbol || !(lastPrice > 0) || realBuyVolume === null || realSellVolume === null ||
+        realBuyVolume < 0 || realSellVolume < 0 || realBuyVolume + realSellVolume <= 0) {
       rejected += 1;
       continue;
     }
 
-    const realNetRatio = (buyVolume - sellVolume) / totalRealVolume;
     const history = histories.get(symbol) || [];
     const previous = history[history.length - 1];
     // Do not count duplicate worker executions of the same market snapshot as confirmation.
@@ -56,7 +57,7 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
       continue;
     }
 
-    history.push({ timestamp, lastPrice, realNetRatio });
+    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume });
     while (history.length > MAX_SNAPSHOTS_PER_SYMBOL) history.shift();
     while (history.length && timestamp - history[0].timestamp > MAX_HISTORY_AGE_MS) history.shift();
     histories.set(symbol, history);
