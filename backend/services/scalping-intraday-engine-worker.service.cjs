@@ -7,7 +7,9 @@ const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-
 const { calculateIntradayRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 const { ensureMarketDailyHistory, isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
 
-const MAX_INTRADAY_SYMBOLS_PER_RUN = 100;
+// Backward-compatible option; the default production scan is intentionally unbounded.
+const MAX_INTRADAY_SYMBOLS_PER_RUN = Number.MAX_SAFE_INTEGER;
+const SCAN_BATCH_SIZE = 50;
 const DAILY_HISTORY_LIMIT = 60;
 const MIN_DAILY_CANDLES = 15;
 
@@ -66,13 +68,15 @@ async function updateIntradayScalpingOpportunities({
   const ranked = snapshotCandidates
     .slice()
     .sort((a, b) => finite(b.value) - finite(a.value))
-    .slice(0, Math.max(1, Math.min(Number(maxSymbols) || MAX_INTRADAY_SYMBOLS_PER_RUN, MAX_INTRADAY_SYMBOLS_PER_RUN)));
+    .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : snapshotCandidates.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
-  for (const item of ranked) {
+  for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
+    const batch = ranked.slice(batchOffset, batchOffset + SCAN_BATCH_SIZE);
+    for (const item of batch) {
     const snapshots = snapshotHistory.getSymbolSnapshots(item.symbol, { now });
     const descending = await ensureMarketDailyHistory({
       prisma, brsService, symbol: item.symbol, marketDate,
@@ -194,6 +198,7 @@ async function updateIntradayScalpingOpportunities({
         updatedAt: new Date()
       }
     });
+    }
   }
 
   // Expire only this engine after a complete scan; leave Swing and legacy rows alone.

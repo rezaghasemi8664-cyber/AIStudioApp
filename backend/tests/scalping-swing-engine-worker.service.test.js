@@ -151,4 +151,20 @@ describe('Swing engine worker integration', () => {
     expect(prisma.marketScalpingOpportunity.updateMany.mock.calls[0][0].where.strategyName)
       .toEqual({ startsWith: 'scalping:swing:' });
   });
+
+  test('scans all eligible symbols in bounded batches instead of stopping at 100', async () => {
+    const { prisma, calls } = makePrisma(dailyCandles());
+    const manySymbols = Array.from({ length: 125 }, (_, index) => ({ ...symbol, symbol: 'TEST' + (index + 1) }));
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: manySymbols, marketDate,
+      calculateLevels: () => ({ entryPrice: 128, targetPrice: 140, stopLossPrice: 120, method: 'test-atr' }),
+      detectSetups: () => ({ pattern: 'TREND_FOLLOWING', confirmed: true, confirmation: { test: true } }),
+      evaluate: () => ({ signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: {}, ema20: 125, ema50: 118, rsi14: 60, atr14: 3, momentumPct: 4 })
+    });
+    expect(result.count).toBe(125);
+    expect(result.diagnostics.considered).toBe(125);
+    expect(result.diagnostics.scanBatches).toBe(3);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledTimes(125);
+    expect(calls.filter(call => call.type === 'upsert')).toHaveLength(125);
+  });
 });
