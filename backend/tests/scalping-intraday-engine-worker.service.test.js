@@ -154,4 +154,20 @@ describe('Intraday engine worker integration', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].type).toBe('expire');
   });
+
+  test('scans all eligible symbols in bounded batches instead of stopping at 100', async () => {
+    const { prisma, calls } = makePrisma(makeHistory());
+    const manySymbols = Array.from({ length: 125 }, (_, index) => ({ ...item, symbol: 'TEST' + (index + 1) }));
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: manySymbols, marketDate, snapshotHistory: historyService, now,
+      calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104, entryType: 'MARKET_ENTRY' }),
+      detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true, confirmation: { snapshots: 3 } }),
+      evaluate: () => ({ signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: {}, pct: 4, realFlowRatio: 0.3, relativeVolume: 2 })
+    });
+    expect(result.count).toBe(125);
+    expect(result.diagnostics.considered).toBe(125);
+    expect(result.diagnostics.scanBatches).toBe(3);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledTimes(125);
+    expect(calls.filter(call => call.type === 'upsert')).toHaveLength(125);
+  });
 });
