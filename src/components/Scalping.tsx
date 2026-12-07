@@ -208,6 +208,7 @@ const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
       await apiClient.post('/trade-watchlists/scalping', {
         symbol, name: symbol, entryDate: `${date.year}/${date.month}/${date.day}`,
         quantity, entryPrice, targetPrice, stopLoss, tradeIntent,
+        engine: opportunity.engine === 'INTRADAY' || opportunity.engine === 'SWING' ? opportunity.engine : 'UNKNOWN',
         targetAlertEnabled: true, stopLossAlertEnabled: true,
       });
       setSaveNotice(`نماد ${symbol} با قیمت ورود ${formatPrice(entryPrice)} ریال و وضعیت ${tradeIntent === 'BUY' ? 'خرید' : 'پایش'} در سبد نوسان‌گیری ذخیره شد؛ هشدارهای قیمتی فعال هستند.`);
