@@ -3,7 +3,10 @@
 // Fail-closed setup detection. A valid intraday confirmation requires four
 // cumulative snapshots, which produce three independently positive flow intervals.
 const MIN_INTRADAY_SNAPSHOTS = 4;
-const MAX_INTRADAY_WINDOW_MS = 6 * 60 * 1000;
+// The worker runs shortly after the latest 2-minute snapshot. Four snapshots
+// span 6 minutes; allow up to 2 minutes of scheduling delay while keeping
+// each adjacent gap and the newest snapshot age strictly bounded at 150s.
+const MAX_INTRADAY_WINDOW_MS = 8 * 60 * 1000;
 const MAX_SNAPSHOT_AGE_MS = 150 * 1000;
 
 function n(value) {

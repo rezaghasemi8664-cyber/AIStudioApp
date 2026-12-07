@@ -3,6 +3,7 @@
 const {
   detectIntradaySetup,
   detectSwingSetups,
+  MAX_INTRADAY_WINDOW_MS,
   MAX_SNAPSHOT_AGE_MS
 } = require('../services/scalping-setup-detectors.service.cjs');
 
@@ -38,6 +39,27 @@ describe('scalping setup detectors', () => {
     expect(result.pattern).toBe('PULLBACK_REVERSAL');
     expect(result.confirmed).toBe(true);
     expect(result.confirmation.positiveFlowIntervals).toBe(3);
+  });
+
+  test('allows the real worker scheduling delay while keeping the latest snapshot and each gap fresh', () => {
+    const now = Date.now();
+    const delayed = [0, 1, 2, 3].map(i => ({
+      timestamp: now - 90000 - (3 - i) * 120000,
+      lastPrice: [150, 150, 149, 151][i],
+      realBuyVolume: 1000 + i * 20,
+      realSellVolume: 1000 + i * 10
+    }));
+
+    expect(MAX_INTRADAY_WINDOW_MS).toBe(8 * 60 * 1000);
+    expect(detectIntradaySetup({
+      snapshots: delayed, candles: candles(), priceLevels: levels, now
+    }).pattern).toBe('PULLBACK_REVERSAL');
+
+    const tooOld = delayed.map(row => ({ ...row }));
+    tooOld[0].timestamp = now - MAX_INTRADAY_WINDOW_MS - 1;
+    expect(detectIntradaySetup({
+      snapshots: tooOld, candles: candles(), priceLevels: levels, now
+    })).toBeNull();
   });
 
   test('intraday detector rejects stale snapshots and any negative interval flow', () => {
