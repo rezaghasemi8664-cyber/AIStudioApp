@@ -4,6 +4,7 @@ const prisma = require("../config/prisma.cjs");
 const env = require("../config/env.cjs");
 const { jalaliToGregorianDate } = require("../utils/jalaliDate.cjs");
 const { parseTseDate } = require("../utils/marketHistoryDate.cjs");
+const { isValidDailyCandle } = require("./market-daily-history.service.cjs");
 
 const BRS_API_KEY = env.BRS_API_KEY || "";
 const BRS_TIMEOUT_MS = parseInt(env.BRS_TIMEOUT_MS, 10) || 15000;
@@ -427,6 +428,11 @@ async function saveMarketDaily(records) {
               ? Number(record.tno)
               : null,
       };
+
+      if (!isValidDailyCandle(payload)) {
+        console.warn("[MARKET][SAVE] Skipping invalid OHLC candle:", { symbol, date });
+        continue;
+      }
 
       await prisma.marketDaily.upsert({
         where: {

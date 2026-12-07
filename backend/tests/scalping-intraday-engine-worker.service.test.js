@@ -82,6 +82,20 @@ describe('Intraday engine worker integration', () => {
     expect(calls[1].args.create.signal).toBe('BUY');
   });
 
+  test('skips isolated invalid candles instead of rejecting the whole daily history', async () => {
+    const history = makeHistory();
+    history.splice(8, 0, { date: new Date(Date.UTC(2026, 0, 9)), open: 100, high: 0, low: 0, close: 100, volume: 1000 });
+    const { prisma } = makePrisma(history);
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: historyService, now,
+      calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104, entryType: 'MARKET_ENTRY' }),
+      detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true }),
+      evaluate: () => ({ signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: {}, pct: 4, realFlowRatio: 0.3, relativeVolume: 2 })
+    });
+    expect(result.count).toBe(1);
+    expect(result.diagnostics.invalidCandlesSkipped).toBe(1);
+  });
+
   test('does not query daily history before three fresh snapshots', async () => {
     const { prisma } = makePrisma(makeHistory());
     const noHistory = { getSymbolSnapshots: jest.fn(() => snapshots.slice(0, 2)) };

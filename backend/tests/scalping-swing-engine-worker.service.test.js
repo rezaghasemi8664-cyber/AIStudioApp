@@ -84,6 +84,24 @@ describe('Swing engine worker integration', () => {
     expect(calls[1].args.create.signal).toBe('BUY');
   });
 
+  test('skips isolated invalid candles and still evaluates the remaining valid history', async () => {
+    const history = dailyCandles();
+    history.splice(20, 0, { date: new Date(Date.UTC(2026, 0, 21)), open: 100, high: 0, low: 0, close: 100, volume: 1000 });
+    const { prisma } = makePrisma(history);
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: [symbol], marketDate,
+      marketIndexSnapshots: dailyCandles().slice(-21).map((candle, index) => ({
+        marketDate: candle.date, capturedAt: new Date(candle.date.getTime() + 2000),
+        overallIndex: 1000 + (index + 35) * 2
+      })),
+      calculateLevels: () => ({ entryPrice: 128, targetPrice: 140, stopLossPrice: 120, method: 'test-atr' }),
+      detectSetups: () => ({ pattern: 'TREND_FOLLOWING', confirmed: true }),
+      evaluate: () => ({ signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: {}, ema20: 125, ema50: 118, rsi14: 60, atr14: 3, momentumPct: 4 })
+    });
+    expect(result.count).toBe(1);
+    expect(result.diagnostics.invalidCandlesSkipped).toBe(1);
+  });
+
   test('does not expire existing Swing opportunities if history scan fails', async () => {
     const { prisma } = makePrisma([]);
     prisma.marketDaily.findMany.mockRejectedValueOnce(new Error('database unavailable'));
