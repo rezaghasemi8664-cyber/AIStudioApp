@@ -386,6 +386,94 @@ async function refreshSnapshot({ reason = 'scheduled' } = {}) {
   }
 }
 
+const issuerFallbackInFlight = new Map();
+
+async function persistIssuerFallbackAnnouncements(symbol, announcements) {
+  const unique = new Map();
+  for (const source of Array.isArray(announcements) ? announcements : []) {
+    const issuerSymbol = first(source, ['l18', 'symbol', 'Symbol']) || symbol;
+    const item = normalizeAnnouncement({ ...(source || {}), l18: issuerSymbol });
+    if (String(item.l18).trim().toLowerCase() !== String(symbol || '').trim().toLowerCase()) continue;
+    unique.set(item._archiveKey, item);
+  }
+  const records = Array.from(unique.values());
+  if (!records.length) return { persisted: false, count: 0 };
+
+  let persistedSnapshotId = null;
+  await prisma.$transaction(async tx => {
+    const stateRows = await tx.$queryRaw`SELECT ActiveSnapshotId FROM dbo.CodalSnapshotState WITH (UPDLOCK, HOLDLOCK) WHERE StateId = 1`;
+    let activeId = stateRows[0] && stateRows[0].ActiveSnapshotId ? String(stateRows[0].ActiveSnapshotId) : '';
+    if (!activeId) {
+      activeId = crypto.randomUUID();
+      if (stateRows.length) {
+        await tx.$executeRaw`UPDATE dbo.CodalSnapshotState SET ActiveSnapshotId = ${activeId}, AnnouncementCount = 0, PageCount = 0 WHERE StateId = 1`;
+      } else {
+        await tx.$executeRaw`INSERT INTO dbo.CodalSnapshotState (StateId, ActiveSnapshotId, LastAttemptAt, LastSuccessAt, LastError, AnnouncementCount, PageCount) VALUES (1, ${activeId}, SYSUTCDATETIME(), NULL, NULL, 0, 0)`;
+      }
+    }
+    persistedSnapshotId = activeId;
+
+    for (const item of records) {
+      const key = item._archiveKey;
+      const issuer = item.l18 == null ? String(symbol).trim() : String(item.l18).trim();
+      const category = item.category == null ? null : String(item.category);
+      const title = item.title == null ? null : String(item.title);
+      const publishedAt = item.datePublish == null
+        ? (item.dateSend == null ? (item.dateTitle == null ? null : String(item.dateTitle)) : String(item.dateSend))
+        : String(item.datePublish);
+      const payloadJson = JSON.stringify(item);
+
+      const activeUpdated = await tx.$executeRaw`UPDATE dbo.CodalSnapshotAnnouncement SET Symbol = ${issuer}, Category = ${category}, Title = ${title}, PublishedAt = ${publishedAt}, PayloadJson = ${payloadJson} WHERE SnapshotId = ${activeId} AND AnnouncementKey = ${key}`;
+      if (!activeUpdated) {
+        await tx.$executeRaw`INSERT INTO dbo.CodalSnapshotAnnouncement (SnapshotId, AnnouncementKey, Symbol, Category, Title, PublishedAt, PayloadJson) VALUES (${activeId}, ${key}, ${issuer}, ${category}, ${title}, ${publishedAt}, ${payloadJson})`;
+      }
+
+      const archiveUpdated = await tx.$executeRaw`UPDATE dbo.CodalAnnouncement SET Symbol = ${issuer}, Category = ${category}, Title = ${title}, PublishedAt = ${publishedAt}, PayloadJson = ${payloadJson}, LastSnapshotId = ${activeId}, LastSeenAt = SYSUTCDATETIME() WHERE AnnouncementKey = ${key}`;
+      if (!archiveUpdated) {
+        await tx.$executeRaw`INSERT INTO dbo.CodalAnnouncement (AnnouncementKey, Symbol, Category, Title, PublishedAt, PayloadJson, LastSnapshotId, FirstSeenAt, LastSeenAt) VALUES (${key}, ${issuer}, ${category}, ${title}, ${publishedAt}, ${payloadJson}, ${activeId}, SYSUTCDATETIME(), SYSUTCDATETIME())`;
+      }
+    }
+
+    const countRows = await tx.$queryRaw`SELECT COUNT_BIG(1) AS Total FROM dbo.CodalSnapshotAnnouncement WHERE SnapshotId = ${activeId}`;
+    const total = Number(countRows[0] && countRows[0].Total || 0);
+    await tx.$executeRaw`UPDATE dbo.CodalSnapshotState SET AnnouncementCount = ${total} WHERE StateId = 1 AND ActiveSnapshotId = ${activeId}`;
+  }, { maxWait: 10000, timeout: 30000 });
+
+  // Rebuild the process cache from the durable active snapshot so every CODAL
+  // consumer sees these issuer-specific records, including after a process restart.
+  await refreshCodalSnapshotCache({ reason: 'issuer-live-fallback-persisted' });
+  return { persisted: true, count: records.length, snapshotId: persistedSnapshotId };
+}
+
+async function fetchAndPersistIssuerFallback(symbol, page, maxFallbackPages) {
+  const key = String(symbol || '').trim().toLowerCase();
+  if (issuerFallbackInFlight.has(key)) return issuerFallbackInFlight.get(key);
+
+  const task = (async () => {
+    const liveItems = [];
+    let reportedCount = 0;
+    let reportedPages = 0;
+    let fetchedPage = page;
+    for (let offset = 0; offset < maxFallbackPages; offset += 1) {
+      fetchedPage = page + offset;
+      const payload = await fetchPage(fetchedPage, { l18: symbol });
+      const pageItems = asArray(payload).map(item => normalizeAnnouncement(item));
+      liveItems.push(...pageItems);
+      reportedCount = Number(first(payload, ['count_announcement', 'countAnnouncement'])) || reportedCount;
+      reportedPages = Number(first(payload, ['count_page', 'countPage'])) || reportedPages;
+      if (liveItems.some(isIssuerFinancialStatement) || !pageItems.length ||
+          (reportedPages && fetchedPage >= reportedPages)) break;
+    }
+    const uniqueItems = Array.from(new Map(liveItems.map(item => [item._archiveKey, item])).values());
+    const persisted = await persistIssuerFallbackAnnouncements(symbol, uniqueItems);
+    return { uniqueItems, reportedCount, reportedPages, fetchedPage, persisted };
+  })();
+
+  issuerFallbackInFlight.set(key, task);
+  try { return await task; }
+  finally { if (issuerFallbackInFlight.get(key) === task) issuerFallbackInFlight.delete(key); }
+}
+
 async function getCompanyReports(options = {}) {
   const symbol = options.symbol ? String(options.symbol).trim() : '';
   const category = options.category == null ? '' : String(options.category).trim();
@@ -424,27 +512,17 @@ async function getCompanyReports(options = {}) {
       }
     }
 
-    // Snapshot coverage is incomplete for some issuers. In that case only,
-    // retrieve the issuer's filings directly from CODAL; the downstream
-    // document service will persist any successfully extracted metrics.
+    // Snapshot coverage is incomplete for some issuers. Retrieve the issuer's
+    // filings directly from CODAL, then persist the raw announcements into the
+    // active snapshot and durable archive before returning them to consumers.
     const maxFallbackPages = page === 1
       ? envInt('CODAL_SYMBOL_FALLBACK_MAX_PAGES', 5, 1, 10)
       : 1;
-    const liveItems = [];
-    let reportedCount = 0;
-    let reportedPages = 0;
-    let fetchedPage = page;
-    for (let offset = 0; offset < maxFallbackPages; offset += 1) {
-      fetchedPage = page + offset;
-      const payload = await fetchPage(fetchedPage, { l18: symbol });
-      const pageItems = asArray(payload).map(item => normalizeAnnouncement(item));
-      liveItems.push(...pageItems);
-      reportedCount = Number(first(payload, ['count_announcement', 'countAnnouncement'])) || reportedCount;
-      reportedPages = Number(first(payload, ['count_page', 'countPage'])) || reportedPages;
-      if (liveItems.some(isIssuerFinancialStatement) || !pageItems.length ||
-          (reportedPages && fetchedPage >= reportedPages)) break;
-    }
-    const uniqueItems = Array.from(new Map(liveItems.map(item => [item._archiveKey, item])).values());
+    const fallback = await fetchAndPersistIssuerFallback(symbol, page, maxFallbackPages);
+    const uniqueItems = fallback.uniqueItems;
+    let reportedCount = fallback.reportedCount;
+    let reportedPages = fallback.reportedPages;
+    const fetchedPage = fallback.fetchedPage;
     const filtered = category
       ? uniqueItems.filter(item => String(item.category || '') === category)
       : uniqueItems;
@@ -452,7 +530,7 @@ async function getCompanyReports(options = {}) {
     reportedPages = reportedPages || Math.ceil(reportedCount / Math.max(1, uniqueItems.length));
     return {
       success: true,
-      provider: 'BRS_CODAL_V2_SYMBOL_FALLBACK',
+      provider: 'BRS_CODAL_V2_SYMBOL_FALLBACK_PERSISTED',
       symbol,
       announcements: filtered,
       countAnnouncement: category ? filtered.length : reportedCount,
@@ -461,7 +539,9 @@ async function getCompanyReports(options = {}) {
       fetchedAt: new Date().toISOString(),
       stale: false,
       fallbackReason: 'NO_ISSUER_FINANCIAL_STATEMENT_IN_ACTIVE_SNAPSHOT',
-      fallbackPagesFetched: fetchedPage - page + 1
+      fallbackPagesFetched: fetchedPage - page + 1,
+      snapshotPersisted: fallback.persisted.persisted,
+      persistedAnnouncementCount: fallback.persisted.count
     };
   }
 

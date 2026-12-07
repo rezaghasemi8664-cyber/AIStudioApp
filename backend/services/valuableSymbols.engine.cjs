@@ -12,8 +12,6 @@ const PERSISTENCE_KEY = 'valuableSymbols.snapshot.v1';
 
 const MAX_RESULTS = 20;
 const MIN_HISTORY = 20;
-const MAX_CODAL_LOOKUPS = positiveEnv('VALUABLE_SYMBOLS_MAX_CODAL_LOOKUPS', 15);
-const MAX_HISTORY_CANDIDATES = positiveEnv('VALUABLE_SYMBOLS_MAX_HISTORY_CANDIDATES', 180);
 const MAX_PRICE_AGE_HOURS = positiveEnv('VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS', 72);
 const MAX_HISTORY_AGE_DAYS = positiveEnv('VALUABLE_SYMBOLS_MAX_HISTORY_AGE_DAYS', 7);
 const MAX_CODAL_REPORT_AGE_DAYS = positiveEnv('VALUABLE_SYMBOLS_MAX_CODAL_REPORT_AGE_DAYS', 540);
@@ -355,22 +353,20 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   }
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
   const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, invalidHistory: 0, missingCurrentDayHistory: 0, invalidTechnical: 0, codalLookups: 0, invalidFundamentals: 0, candidateErrors: 0, persisted: false };
-  const symbols = await market.getSymbols({ limit: 1200 });
+  // Read the exact verified snapshot being evaluated. Do not truncate the universe
+  // through marketSymbolCurrent's row limit or rank candidates by traded value.
+  const symbols = await marketSnapshotService.getActiveSymbols();
   assertEvaluationRun(runId);
   diagnostics.marketRows = Array.isArray(symbols) ? symbols.length : 0;
   const candidates = symbols
-    .filter(row => row && row.symbol && !row.isStale &&
-      toNumber(row.lastPrice) > 0 && toNumber(row.closePrice) > 0 &&
-      isFreshTimestamp(row.updatedAt, MAX_PRICE_AGE_HOURS * 60 * 60 * 1000, nowMs))
-    .sort((a, b) => (toNumber(b.value) || 0) - (toNumber(a.value) || 0))
-    .slice(0, MAX_HISTORY_CANDIDATES);
+    .map(row => row && ({ ...row, updatedAt: row.updatedAt || activeSnapshot.activatedAt }))
+    .filter(row => row && row.symbol && toNumber(row.lastPrice) > 0 && toNumber(row.closePrice) > 0 &&
+      isFreshTimestamp(row.updatedAt, MAX_PRICE_AGE_HOURS * 60 * 60 * 1000, nowMs));
   diagnostics.eligiblePrices = candidates.length;
   diagnostics.staleOrInvalidPrices = Math.max(0, diagnostics.marketRows - candidates.length);
   const results = [];
   let codalLookups = 0;
   for (const row of candidates) {
-    if (results.length >= Math.max(1, Math.min(Number(limit) || MAX_RESULTS, MAX_RESULTS))) break;
-    if (codalLookups >= MAX_CODAL_LOOKUPS) break;
     try {
       diagnostics.historyRequests += 1;
       const history = await market.getSymbolHistory(row.symbol, 40);
@@ -381,6 +377,9 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       if (!technical) { diagnostics.invalidTechnical += 1; continue; }
       codalLookups += 1;
       diagnostics.codalLookups = codalLookups;
+      // Read the central CODAL snapshot first. If this issuer has no financial
+      // statement there, fetch it from CODAL and persist the response into that
+      // same durable snapshot so later candidates/runs reuse it without refetching.
       const reports = await codal.getReports({ symbol: row.symbol, limit: 30 });
       assertEvaluationRun(runId);
       const fundamental = await analyzeFundamentalWithDocuments(reports.items, now);
