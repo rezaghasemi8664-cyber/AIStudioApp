@@ -21,6 +21,19 @@ describe('scalping relative strength', () => {
     expect(result.relativeStrengthPct).toBe(7);
   });
 
+  test('returns stock, market and relative returns when relative strength is negative', () => {
+    const marketDate = new Date('2026-12-06T00:00:00.000Z');
+    const snapshots = [
+      { marketDate, capturedAt: new Date('2026-12-06T08:01:00.000Z'), overallIndex: 1100 },
+      { marketDate: new Date('2026-12-05T00:00:00.000Z'), capturedAt: new Date('2026-12-05T08:00:00.000Z'), overallIndex: 1000 }
+    ];
+    const now = Date.UTC(2026, 11, 6, 8, 2, 0);
+    const result = calculateIntradayRelativeStrength({ lastPrice: 105, yesterday: 100 }, snapshots, marketDate, now);
+    expect(result.stockReturnPct).toBe(5);
+    expect(result.marketReturnPct).toBe(10);
+    expect(result.relativeStrengthPct).toBe(-5);
+  });
+
   test('rejects stale intraday benchmark snapshots', () => {
     const marketDate = new Date('2026-12-06T00:00:00.000Z');
     const snapshots = [
