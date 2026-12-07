@@ -391,21 +391,27 @@ const issuerFallbackInFlight = new Map();
 async function persistIssuerFallbackAnnouncements(symbol, announcements) {
   const unique = new Map();
   for (const source of Array.isArray(announcements) ? announcements : []) {
-    const item = normalizeAnnouncement(source);
-    if (!item.l18) item.l18 = String(symbol || '').trim();
+    const issuerSymbol = first(source, ['l18', 'symbol', 'Symbol']) || symbol;
+    const item = normalizeAnnouncement({ ...(source || {}), l18: issuerSymbol });
     if (String(item.l18).trim().toLowerCase() !== String(symbol || '').trim().toLowerCase()) continue;
     unique.set(item._archiveKey, item);
   }
   const records = Array.from(unique.values());
   if (!records.length) return { persisted: false, count: 0 };
 
+  let persistedSnapshotId = null;
   await prisma.$transaction(async tx => {
     const stateRows = await tx.$queryRaw`SELECT ActiveSnapshotId FROM dbo.CodalSnapshotState WITH (UPDLOCK, HOLDLOCK) WHERE StateId = 1`;
     let activeId = stateRows[0] && stateRows[0].ActiveSnapshotId ? String(stateRows[0].ActiveSnapshotId) : '';
     if (!activeId) {
       activeId = crypto.randomUUID();
-      await tx.$executeRaw`INSERT INTO dbo.CodalSnapshotState (StateId, ActiveSnapshotId, LastAttemptAt, LastSuccessAt, LastError, AnnouncementCount, PageCount) VALUES (1, ${activeId}, SYSUTCDATETIME(), NULL, NULL, 0, 0)`;
+      if (stateRows.length) {
+        await tx.$executeRaw`UPDATE dbo.CodalSnapshotState SET ActiveSnapshotId = ${activeId}, AnnouncementCount = 0, PageCount = 0 WHERE StateId = 1`;
+      } else {
+        await tx.$executeRaw`INSERT INTO dbo.CodalSnapshotState (StateId, ActiveSnapshotId, LastAttemptAt, LastSuccessAt, LastError, AnnouncementCount, PageCount) VALUES (1, ${activeId}, SYSUTCDATETIME(), NULL, NULL, 0, 0)`;
+      }
     }
+    persistedSnapshotId = activeId;
 
     for (const item of records) {
       const key = item._archiveKey;
@@ -436,7 +442,7 @@ async function persistIssuerFallbackAnnouncements(symbol, announcements) {
   // Rebuild the process cache from the durable active snapshot so every CODAL
   // consumer sees these issuer-specific records, including after a process restart.
   await refreshCodalSnapshotCache({ reason: 'issuer-live-fallback-persisted' });
-  return { persisted: true, count: records.length };
+  return { persisted: true, count: records.length, snapshotId: persistedSnapshotId };
 }
 
 async function fetchAndPersistIssuerFallback(symbol, page, maxFallbackPages) {
@@ -506,9 +512,9 @@ async function getCompanyReports(options = {}) {
       }
     }
 
-    // Snapshot coverage is incomplete for some issuers. In that case only,
-    // retrieve the issuer's filings directly from CODAL; the downstream
-    // document service will persist any successfully extracted metrics.
+    // Snapshot coverage is incomplete for some issuers. Retrieve the issuer's
+    // filings directly from CODAL, then persist the raw announcements into the
+    // active snapshot and durable archive before returning them to consumers.
     const maxFallbackPages = page === 1
       ? envInt('CODAL_SYMBOL_FALLBACK_MAX_PAGES', 5, 1, 10)
       : 1;
