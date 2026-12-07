@@ -13,66 +13,64 @@ function candles(count = 55) {
 }
 const levels = { entryPrice: 150, targetPrice: 165, stopLossPrice: 140 };
 
+function positiveFlowSnapshots(now, prices = [150, 150, 149, 151]) {
+  return prices.map((lastPrice, i) => ({
+    timestamp: now - (3 - i) * 60000,
+    lastPrice,
+    realBuyVolume: 1000 + i * 20,
+    realSellVolume: 1000 + i * 10
+  }));
+}
+
 describe('scalping setup detectors', () => {
-  test('intraday detector fails closed without three fresh snapshots', () => {
+  test('intraday detector fails closed without four fresh snapshots', () => {
     expect(detectIntradaySetup({ snapshots: [], candles: candles(), priceLevels: levels })).toBeNull();
     expect(detectIntradaySetup({
-      snapshots: [{ timestamp: Date.now(), lastPrice: 150, realNetRatio: 0.2 }],
+      snapshots: positiveFlowSnapshots(Date.now()).slice(-3),
       candles: candles(), priceLevels: levels
     })).toBeNull();
   });
 
-  test('intraday pullback-reversal requires sequential recovery and positive flow', () => {
+  test('intraday pullback-reversal requires sequential recovery and three positive interval flows', () => {
     const now = Date.now();
-    const snapshots = [
-      { timestamp: now - 120000, lastPrice: 150, realNetRatio: 0.2 },
-      { timestamp: now - 60000, lastPrice: 149, realNetRatio: 0.15 },
-      { timestamp: now, lastPrice: 151, realNetRatio: 0.25 }
-    ];
+    const snapshots = positiveFlowSnapshots(now);
     const result = detectIntradaySetup({ snapshots, candles: candles(), priceLevels: levels, now });
     expect(result.pattern).toBe('PULLBACK_REVERSAL');
     expect(result.confirmed).toBe(true);
+    expect(result.confirmation.positiveFlowIntervals).toBe(3);
   });
 
-  test('intraday detector rejects stale snapshots and negative flow', () => {
+  test('intraday detector rejects stale snapshots and any negative interval flow', () => {
     const now = Date.now();
-    const stale = [
-      { timestamp: now - MAX_SNAPSHOT_AGE_MS - 180000, lastPrice: 150, realNetRatio: 0.2 },
-      { timestamp: now - MAX_SNAPSHOT_AGE_MS - 120000, lastPrice: 149, realNetRatio: 0.2 },
-      { timestamp: now - MAX_SNAPSHOT_AGE_MS - 60000, lastPrice: 151, realNetRatio: 0.2 }
-    ];
+    const stale = positiveFlowSnapshots(now - MAX_SNAPSHOT_AGE_MS - 60000);
     expect(detectIntradaySetup({ snapshots: stale, candles: candles(), priceLevels: levels, now })).toBeNull();
-    const negative = [
-      { timestamp: now - 120000, lastPrice: 150, realNetRatio: 0.2 },
-      { timestamp: now - 60000, lastPrice: 149, realNetRatio: -0.1 },
-      { timestamp: now, lastPrice: 151, realNetRatio: 0.2 }
-    ];
+
+    const negative = positiveFlowSnapshots(now);
+    negative[2].realSellVolume = negative[1].realSellVolume + 40;
     expect(detectIntradaySetup({ snapshots: negative, candles: candles(), priceLevels: levels, now })).toBeNull();
   });
 
-  test('ignores invalid older snapshots when the latest three are valid', () => {
+  test('ignores invalid older snapshots when the latest four are valid', () => {
     const now = Date.now();
     const snapshots = [
-      { timestamp: now - 300000, lastPrice: 0, realNetRatio: null },
-      { timestamp: now - 120000, lastPrice: 150, realNetRatio: 0.2 },
-      { timestamp: now - 60000, lastPrice: 149, realNetRatio: 0.15 },
-      { timestamp: now, lastPrice: 151, realNetRatio: 0.25 }
+      { timestamp: now - 300000, lastPrice: 0, realBuyVolume: null, realSellVolume: null },
+      ...positiveFlowSnapshots(now)
     ];
     const result = detectIntradaySetup({ snapshots, candles: candles(), priceLevels: levels, now });
     expect(result.pattern).toBe('PULLBACK_REVERSAL');
     expect(result.confirmed).toBe(true);
   });
 
-  test('reports a precise rejection reason for invalid recent snapshot evidence', () => {
+  test('reports a precise rejection reason for missing recent cumulative counters', () => {
     const now = Date.now();
     const reasons = [];
-    const snapshots = [
-      { timestamp: now - 120000, lastPrice: 150, realNetRatio: 0.2 },
-      { timestamp: now - 60000, lastPrice: 149, realNetRatio: 0.15 },
-      { timestamp: now, lastPrice: 151, realNetRatio: null }
-    ];
-    expect(detectIntradaySetup({ snapshots, candles: candles(), priceLevels: levels, now, onReject: reason => reasons.push(reason) })).toBeNull();
-    expect(reasons).toContain('INVALID_RECENT_SNAPSHOT_FLOW');
+    const snapshots = positiveFlowSnapshots(now);
+    snapshots[3].realBuyVolume = null;
+    expect(detectIntradaySetup({
+      snapshots, candles: candles(), priceLevels: levels, now,
+      onReject: reason => reasons.push(reason)
+    })).toBeNull();
+    expect(reasons).toContain('INVALID_REAL_FLOW_COUNTERS');
   });
 
   test('swing detector requires at least 50 valid daily candles and valid levels', () => {
@@ -83,15 +81,8 @@ describe('scalping setup detectors', () => {
   test('swing detector defers price-level validation when worker calculates levels afterward', () => {
     const rows = candles();
     rows[rows.length - 1] = { open: 154, high: 162, low: 153, close: 160, volume: 1000 };
-
-    // Direct calls remain fail-closed when levels are absent.
     expect(detectSwingSetups({ candles: rows, averageVolume20d: 1000 })).toBeNull();
-
-    const result = detectSwingSetups({
-      candles: rows,
-      averageVolume20d: 1000,
-      deferPriceLevels: true
-    });
+    const result = detectSwingSetups({ candles: rows, averageVolume20d: 1000, deferPriceLevels: true });
     expect(result.pattern).toBe('TREND_FOLLOWING');
     expect(result.confirmed).toBe(true);
     expect(result.entryPrice).toBeUndefined();
