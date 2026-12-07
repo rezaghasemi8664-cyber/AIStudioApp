@@ -31,7 +31,7 @@ describe('market daily history backfill', () => {
     });
     const prisma = {
       marketDaily: {
-        findMany: jest.fn(async ({ take }) => stored.slice().sort((a, b) => b.date - a.date).slice(0, take)),
+        findMany: jest.fn(async ({ take, where }) => stored.filter(row => !where?.date?.lt || row.date < where.date.lt).slice().sort((a, b) => b.date - a.date).slice(0, take)),
         upsert
       }
     };
@@ -54,18 +54,18 @@ describe('market daily history backfill', () => {
       marketDate: new Date('2026-10-12T00:00:00.000Z')
     });
 
-    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('فزر', 40);
+    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('فزر', 60);
     expect(upsert).toHaveBeenCalledTimes(2);
     expect(stored.map(x => x.date.toISOString().slice(0, 10)).sort()).toEqual([
       '2026-10-10', '2026-10-11', '2026-10-12'
     ]);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(2);
   });
 
   test('does not call BRS when shared DB already has enough valid candles', async () => {
-    const stored = Array.from({ length: 15 }, (_, index) => {
-      const day = String(15 - index).padStart(2, '0');
-      return { ...candle('2026-10-' + day), date: new Date('2026-10-' + day + 'T00:00:00.000Z') };
+    const stored = Array.from({ length: 50 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 8, 1 + index));
+      return { ...candle(date.toISOString().slice(0, 10)), date };
     });
     const brsService = { getSymbolHistory: jest.fn() };
     const prisma = { marketDaily: { findMany: jest.fn(async () => stored), upsert: jest.fn() } };

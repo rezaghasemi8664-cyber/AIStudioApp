@@ -6,7 +6,7 @@ const brsService = require('../services/brs.service.cjs');
 const marketSnapshotService = require('../services/marketSnapshot.service.cjs');
 const { mapBRSAllSymbol } = require('../services/marketSnapshot.mapper.cjs');
 const { calculateScalpingPriceLevels, selectCandidatesWithValidLevels } = require('../services/scalping-price-levels.service.cjs');
-const { ensureMarketDailyHistory } = require('../services/market-daily-history.service.cjs');
+const { ensureMarketDailyHistory, isValidDailyCandle } = require('../services/market-daily-history.service.cjs');
 const { getHistoricalScalpingProbabilities } = require('../services/scalping-historical-probability.service.cjs');
 const scalpingWorkerStatus = require('../services/scalping-worker-status.service.cjs');
 const centralCache = require('../services/centralMarketCache.service.cjs');
@@ -286,7 +286,8 @@ async function updateMarketDaily(symbols) {
     const high = num(item.high);
     const low = num(item.low);
     const close = num(item.closePrice ?? item.lastPrice);
-    if (![open, high, low, close].every(Number.isFinite)) continue;
+    // Do not let a malformed live snapshot overwrite a valid daily candle.
+    if (!isValidDailyCandle({ open, high, low, close })) continue;
     await prisma.marketDaily.upsert({
       where: { symbol_date: { symbol: item.symbol, date: marketDate } },
       create: {
@@ -675,10 +676,10 @@ async function runMarketWorker(io = null) {
     ? await loadMarketIndexSnapshots(prisma, todayMarketDate)
     : [];
   const intradayUpdated = effectiveOpen
-    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots }))
+    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots }))
     : false;
   const swingUpdated = effectiveOpen
-    ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, symbols, marketDate: todayMarketDate, marketIndexSnapshots }))
+    ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, marketIndexSnapshots }))
     : false;
   if (effectiveOpen && intradayUpdated && swingUpdated) scalpingWorkerStatus.markCompleted(0);
   if (intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');

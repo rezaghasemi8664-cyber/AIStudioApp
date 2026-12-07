@@ -5,6 +5,7 @@ const { detectIntradaySetup } = require('./scalping-setup-detectors.service.cjs'
 const { evaluateIntraday, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateIntradayRelativeStrength } = require('./scalping-relative-strength.service.cjs');
+const { ensureMarketDailyHistory, isValidDailyCandle } = require('./market-daily-history.service.cjs');
 
 const MAX_INTRADAY_SYMBOLS_PER_RUN = 100;
 const DAILY_HISTORY_LIMIT = 60;
@@ -14,14 +15,6 @@ function finite(value) {
   if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-function validCandle(row) {
-  if (!row) return false;
-  const values = [row.open, row.high, row.low, row.close].map(finite);
-  if (!values.every(Number.isFinite)) return false;
-  const [open, high, low, close] = values;
-  return low > 0 && high >= low && open >= low && open <= high && close >= low && close <= high;
 }
 
 function average(values) {
@@ -48,6 +41,7 @@ async function updateIntradayScalpingOpportunities({
   symbols,
   marketDate,
   snapshotHistory,
+  brsService,
   marketIndexSnapshots = [],
   now = Date.now(),
   maxSymbols = MAX_INTRADAY_SYMBOLS_PER_RUN,
@@ -73,20 +67,17 @@ async function updateIntradayScalpingOpportunities({
     .slice(0, Math.max(1, Math.min(Number(maxSymbols) || MAX_INTRADAY_SYMBOLS_PER_RUN, MAX_INTRADAY_SYMBOLS_PER_RUN)));
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, enoughHistory: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (const item of ranked) {
     const snapshots = snapshotHistory.getSymbolSnapshots(item.symbol, { now });
-    const descending = await prisma.marketDaily.findMany({
-      where: { symbol: item.symbol, date: { lt: marketDate } },
-      orderBy: { date: 'desc' },
-      take: DAILY_HISTORY_LIMIT,
-      select: { date: true, open: true, high: true, low: true, close: true, volume: true }
-    });
-    const candles = (Array.isArray(descending) ? descending : []).slice().reverse();
-    if (candles.length < MIN_DAILY_CANDLES) { reject('INSUFFICIENT_DAILY_HISTORY'); continue; }
-    if (!candles.every(validCandle)) { reject('INVALID_DAILY_CANDLE'); continue; }
+    const descending = await ensureMarketDailyHistory({ prisma, brsService, symbol: item.symbol, marketDate });
+    const sourceRows = Array.isArray(descending) ? descending : [];
+    const validDescending = sourceRows.filter(isValidDailyCandle);
+    diagnostics.invalidCandlesSkipped += sourceRows.length - validDescending.length;
+    const candles = validDescending.slice().reverse();
+    if (candles.length < MIN_DAILY_CANDLES) { reject('INSUFFICIENT_VALID_DAILY_HISTORY'); continue; }
     diagnostics.enoughHistory += 1;
 
     const averageVolume20d = average(candles.slice(-21, -1).map(row => row.volume));

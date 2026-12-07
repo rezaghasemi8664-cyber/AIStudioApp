@@ -42,11 +42,15 @@ function getValidCount(rows) {
 }
 
 async function ensureMarketDailyHistory({ prisma, brsService, symbol, marketDate }) {
+  const cutoff = marketDate instanceof Date ? marketDate : parseMarketHistoryDate(marketDate);
+  if (!cutoff) return [];
+
+  // Use completed sessions only; the current session is maintained separately.
   const query = () => prisma.marketDaily.findMany({
-    where: { symbol },
+    where: { symbol, date: { lt: cutoff } },
     orderBy: { date: 'desc' },
     take: HISTORY_LIMIT,
-    select: { date: true, open: true, high: true, low: true, close: true }
+    select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
   });
 
   let rows = await query();
@@ -58,8 +62,6 @@ async function ensureMarketDailyHistory({ prisma, brsService, symbol, marketDate
 
   const response = await brsService.getSymbolHistory(symbol, HISTORY_LIMIT);
   const history = Array.isArray(response && response.data) ? response.data : [];
-  const cutoff = marketDate instanceof Date ? marketDate : parseMarketHistoryDate(marketDate);
-  if (!cutoff) return rows;
 
   let backfilled = 0;
   for (const candle of history) {
