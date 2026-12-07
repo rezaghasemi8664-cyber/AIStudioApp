@@ -215,7 +215,7 @@ const ProfessionalScreener: React.FC = () => {
             <div><h2 className="font-black text-[var(--color-text-primary)]">معیارهای غربال</h2><p className="text-xs text-slate-500">ترکیب چند معیار برای رسیدن به فهرست دقیق‌تر</p></div>
             <button onClick={reset} className="text-xs font-bold text-sky-300">پاک‌سازی فیلترها</button>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <label className="text-xs text-slate-500">جستجوی نماد/نام<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="مثلاً فملی" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
             <label className="text-xs text-slate-500">حداقل درصد تغییر<input value={minChange} onChange={(e) => setMinChange(e.target.value)} type="number" step="0.1" placeholder="مثلاً ۲" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
             <label className="text-xs text-slate-500">حداقل قدرت خرید<input value={minBuyPower} onChange={(e) => setMinBuyPower(e.target.value)} type="number" step="0.1" placeholder="مثلاً ۱.۵" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
