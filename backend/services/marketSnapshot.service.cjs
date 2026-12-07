@@ -688,11 +688,30 @@ const ACTIVE_DERIVED_CACHE_TTL_MS = 30_000;
 let activeDerivedReadCache = null;
 let activeDerivedReadInFlight = null;
 
+// Keep old/incomplete derived payloads out of both process and shared caches.
+// These fields power the investor-flow cards on the Market Indices dashboard.
+function hasCompleteRealFlow(derived) {
+  const flow = derived?.breadth?.realFlow;
+  if (!flow || typeof flow !== 'object') return false;
+  const requiredFields = [
+    'available', 'rowsWithRealFlow', 'totalRealBuyVolume', 'totalRealSellVolume',
+    'netRealBuyVolume', 'moneyFlowAvailable', 'moneyFlowRows',
+    'totalRealBuyValue', 'totalRealSellValue', 'netRealMoneyFlow',
+    'realBuyerCount', 'realSellerCount', 'averageRealBuyPerBuyer',
+    'averageRealSellPerSeller', 'perCapitaRatio', 'legalFlowAvailable',
+    'legalFlowRows', 'totalLegalBuyValue', 'totalLegalSellValue',
+    'netLegalMoneyFlow', 'legalVolumeAvailable', 'totalLegalBuyVolume',
+    'totalLegalSellVolume', 'unit'
+  ];
+  return requiredFields.every(field => Object.prototype.hasOwnProperty.call(flow, field));
+}
+
 async function getActiveDerived() {
   const sharedValue = centralCache.get('market:active-derived');
-  if (sharedValue) return sharedValue;
+  if (sharedValue && hasCompleteRealFlow(sharedValue)) return sharedValue;
   const now = Date.now();
-  if (activeDerivedReadCache && now - activeDerivedReadCache.cachedAt < ACTIVE_DERIVED_CACHE_TTL_MS) {
+  if (activeDerivedReadCache && hasCompleteRealFlow(activeDerivedReadCache.value) &&
+      now - activeDerivedReadCache.cachedAt < ACTIVE_DERIVED_CACHE_TTL_MS) {
     return activeDerivedReadCache.value;
   }
   if (activeDerivedReadInFlight) return activeDerivedReadInFlight;
@@ -703,7 +722,7 @@ async function getActiveDerived() {
 
     const updatedAt = row.activatedAt || row.createdAt || null;
     const cacheKey = String(row.id) + ':' + String(updatedAt || '');
-    if (activeDerivedReadCache?.key === cacheKey) {
+    if (activeDerivedReadCache?.key === cacheKey && hasCompleteRealFlow(activeDerivedReadCache.value)) {
       activeDerivedReadCache = { ...activeDerivedReadCache, cachedAt: Date.now() };
       return activeDerivedReadCache.value;
     }
@@ -715,17 +734,15 @@ async function getActiveDerived() {
         !Object.prototype.hasOwnProperty.call(breadth, 'abnormalVolume') ||
         !Object.prototype.hasOwnProperty.call(breadth, 'queues') ||
         !Object.prototype.hasOwnProperty.call(breadth, 'marketValueVsAverage') ||
+        !hasCompleteRealFlow(derived) ||
         breadth.abnormalVolume?.available === false ||
         breadth.marketValueVsAverage?.available === false;
 
-      // Older ACTIVE snapshots can predate newer market-indicator fields. Rebuild
-      // the derived view from the same verified BRS symbol snapshot without
-      // changing the stored snapshot or fabricating unavailable source values.
+      // Rebuild older/incomplete derived data from the same verified BRS symbols.
+      // No source values are invented and the persisted snapshot is not modified.
       if (needsRebuild && row.symbolsJson) {
         const symbols = JSON.parse(row.symbolsJson);
         if (Array.isArray(symbols) && symbols.length) {
-          // Recompute missing availability flags using the existing verified
-          // snapshot and historical DB baselines; do not fabricate market data.
           await addHistoricalVolumeBaselines(symbols);
           derived = buildDerived(symbols, updatedAt || new Date());
           await addHistoricalValueComparison(derived, symbols);

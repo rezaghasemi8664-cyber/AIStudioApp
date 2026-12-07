@@ -1,8 +1,9 @@
 'use strict';
 
 jest.mock('../config/prisma.cjs', () => ({ $queryRaw: jest.fn() }));
+let mockSharedDerivedCache = null;
 jest.mock('../services/centralMarketCache.service.cjs', () => ({
-  get: jest.fn(() => null), set: jest.fn(), invalidatePrefix: jest.fn()
+  get: jest.fn(() => mockSharedDerivedCache), set: jest.fn((_key, value) => { mockSharedDerivedCache = value; }), invalidatePrefix: jest.fn()
 }));
 
 const prisma = require('../config/prisma.cjs');
@@ -24,7 +25,7 @@ function makeRows(count, overrides = {}) {
 }
 
 describe('market snapshot completeness guard', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); mockSharedDerivedCache = null; });
 
   test('normalizes all mapped BRS fields without dropping valuation and investor counts', () => {
     const normalized = snapshot.normalizeSymbol({
@@ -40,6 +41,47 @@ describe('market snapshot completeness guard', () => {
       averagePrice:105, realBuyCount:12, realSellCount:8,
       legalBuyCount:3, legalSellCount:2, legalBuyVolume:300, legalSellVolume:200
     });
+  });
+
+  test('rebuilds legacy ACTIVE derived data when investor-flow fields are missing', async () => {
+    const symbols = makeRows(2);
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{
+        id: 22, status: 'ACTIVE', symbolCount: symbols.length,
+        symbolsJson: JSON.stringify(symbols),
+        derivedJson: JSON.stringify({ breadth: { available: true }, movers: {}, industries: [] }),
+        source: 'brs-central-worker', activatedAt: new Date('2026-12-07T08:00:00Z')
+      }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    const derived = await snapshot.getActiveDerived();
+
+    expect(derived.breadth.realFlow).toMatchObject({
+      available: true, moneyFlowAvailable: true, legalFlowAvailable: true,
+      totalRealBuyValue: 120000, totalRealSellValue: 80000,
+      totalLegalBuyValue: 60000, totalLegalSellValue: 40000,
+      realBuyerCount: 12, realSellerCount: 8
+    });
+  });
+
+  test('does not serve an incomplete shared-cache payload for investor-flow cards', async () => {
+    const symbols = makeRows(1);
+    mockSharedDerivedCache = { snapshotId: 23, breadth: { available: true, realFlow: { available: false } } };
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{
+        id: 23, status: 'ACTIVE', symbolCount: symbols.length,
+        symbolsJson: JSON.stringify(symbols),
+        derivedJson: JSON.stringify({ breadth: { available: true, realFlow: { available: false } } }),
+        source: 'brs-central-worker', activatedAt: new Date('2026-12-07T08:05:00Z')
+      }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    const derived = await snapshot.getActiveDerived();
+
+    expect(derived.breadth.realFlow.moneyFlowAvailable).toBe(true);
+    expect(derived.breadth.realFlow.netRealMoneyFlow).toBe(20000);
   });
 
   test('rejects a new snapshot when a previously well-populated metric disappears', async () => {
