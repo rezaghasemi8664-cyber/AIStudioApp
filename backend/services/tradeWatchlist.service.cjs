@@ -52,6 +52,9 @@ function parseRoot(value) {
     return {};
   }
 }
+function normalizeScalpingEngine(value) {
+  return value === 'INTRADAY' || value === 'SWING' ? value : 'UNKNOWN';
+}
 function normalizeItem(item) {
   if (!item || typeof item !== 'object') return null;
   const symbol = String(item.symbol || '').trim().toUpperCase();
@@ -66,6 +69,7 @@ function normalizeItem(item) {
     entryPriceLastObserved: item.entryTouchVersion === 3 && Number.isFinite(Number(item.entryPriceLastObserved)) ? Number(item.entryPriceLastObserved) : null,
     entryPriceTriggered: item.entryTouchVersion === 3 && item.entryPriceTriggered === true,
     tradeIntent: item.tradeIntent === 'BUY' ? 'BUY' : 'WATCH',
+    ...(item.listType === 'valuable' ? {} : { engine: normalizeScalpingEngine(item.engine) }),
     targetAlertEnabled: item.targetAlertEnabled !== false, stopLossAlertEnabled: item.stopLossAlertEnabled !== false,
     targetAlertTriggered: item.targetAlertTriggered === true, stopLossAlertTriggered: item.stopLossAlertTriggered === true,
   };
@@ -150,6 +154,7 @@ async function addWatchlistItem(userId, listType, input) {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`, listType, symbol, name, entryDate,
     quantity, entryPrice, targetPrice, stopLoss, entryTouchVersion: 3, entryPriceLastObserved: null, entryPriceTriggered: false,
     tradeIntent: input?.tradeIntent === 'BUY' ? 'BUY' : 'WATCH',
+    ...(listType === 'scalping' ? { engine: normalizeScalpingEngine(input?.engine) } : {}),
     targetAlertEnabled: input?.targetAlertEnabled !== false,
     stopLossAlertEnabled: input?.stopLossAlertEnabled !== false,
     targetAlertTriggered: false, stopLossAlertTriggered: false,
@@ -181,6 +186,7 @@ async function updateWatchlistItem(userId, listType, itemId, input) {
     entryPriceLastObserved: entryPrice === item.entryPrice ? item.entryPriceLastObserved ?? null : null,
     entryPriceTriggered: entryPrice === item.entryPrice ? item.entryPriceTriggered === true : false,
     tradeIntent: input?.tradeIntent === undefined ? item.tradeIntent : input.tradeIntent === 'BUY' ? 'BUY' : 'WATCH',
+    ...(listType === 'scalping' ? { engine: input?.engine === undefined ? normalizeScalpingEngine(item.engine) : normalizeScalpingEngine(input.engine) } : {}),
     targetAlertEnabled: input?.targetAlertEnabled === undefined ? item.targetAlertEnabled : input.targetAlertEnabled === true,
     stopLossAlertEnabled: input?.stopLossAlertEnabled === undefined ? item.stopLossAlertEnabled : input.stopLossAlertEnabled === true,
     targetAlertTriggered: targetPrice === item.targetPrice ? item.targetAlertTriggered : false,
