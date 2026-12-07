@@ -70,6 +70,7 @@ describe('intraday real-flow interval confirmation', () => {
   test('fails closed when one of the three interval net flows is not positive', () => {
     const invalid = snapshots.map(row => ({ ...row }));
     invalid[2].realSellVolume = 170;
+    invalid[3].realSellVolume = 180;
     const rejected = [];
     const setup = detectIntradaySetup({
       snapshots: invalid,
