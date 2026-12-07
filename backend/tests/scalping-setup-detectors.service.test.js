@@ -50,6 +50,31 @@ describe('scalping setup detectors', () => {
     expect(detectIntradaySetup({ snapshots: negative, candles: candles(), priceLevels: levels, now })).toBeNull();
   });
 
+  test('ignores invalid older snapshots when the latest three are valid', () => {
+    const now = Date.now();
+    const snapshots = [
+      { timestamp: now - 300000, lastPrice: 0, realNetRatio: null },
+      { timestamp: now - 120000, lastPrice: 150, realNetRatio: 0.2 },
+      { timestamp: now - 60000, lastPrice: 149, realNetRatio: 0.15 },
+      { timestamp: now, lastPrice: 151, realNetRatio: 0.25 }
+    ];
+    const result = detectIntradaySetup({ snapshots, candles: candles(), priceLevels: levels, now });
+    expect(result.pattern).toBe('PULLBACK_REVERSAL');
+    expect(result.confirmed).toBe(true);
+  });
+
+  test('reports a precise rejection reason for invalid recent snapshot evidence', () => {
+    const now = Date.now();
+    const reasons = [];
+    const snapshots = [
+      { timestamp: now - 120000, lastPrice: 150, realNetRatio: 0.2 },
+      { timestamp: now - 60000, lastPrice: 149, realNetRatio: 0.15 },
+      { timestamp: now, lastPrice: 151, realNetRatio: null }
+    ];
+    expect(detectIntradaySetup({ snapshots, candles: candles(), priceLevels: levels, now, onReject: reason => reasons.push(reason) })).toBeNull();
+    expect(reasons).toContain('INVALID_RECENT_SNAPSHOT_FLOW');
+  });
+
   test('swing detector requires at least 50 valid daily candles and valid levels', () => {
     expect(detectSwingSetups({ candles: candles(49), priceLevels: levels })).toBeNull();
     expect(detectSwingSetups({ candles: candles(), priceLevels: null })).toBeNull();
