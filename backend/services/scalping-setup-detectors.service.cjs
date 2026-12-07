@@ -34,36 +34,46 @@ function confirmedSetup(pattern, levels, evidence, deferPriceLevels = false) {
   };
 }
 
-function prepareSnapshots(snapshots, now = Date.now()) {
-  if (!Array.isArray(snapshots) || snapshots.length < MIN_INTRADAY_SNAPSHOTS) return null;
-  const rows = snapshots.map(row => ({
+function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
+  if (!Array.isArray(snapshots)) { onReject('SNAPSHOT_HISTORY_UNAVAILABLE'); return null; }
+  // Invalid/old records outside the latest three must not poison fresh evidence.
+  // Records without a parseable timestamp cannot be ordered and are ignored.
+  const ordered = snapshots.map(row => ({
     ...row,
     timestampMs: typeof row.timestamp === 'number' ? row.timestamp :
       (typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN),
     price: n(row.lastPrice),
     flow: n(row.realNetRatio)
-  })).sort((a, b) => a.timestampMs - b.timestampMs);
-  if (rows.some(row => !Number.isFinite(row.timestampMs) || !(row.price > 0) || row.flow === null)) return null;
-  const recent = rows.slice(-MIN_INTRADAY_SNAPSHOTS);
-  if (now - recent[recent.length - 1].timestampMs > MAX_SNAPSHOT_AGE_MS) return null;
-  if (recent[0].timestampMs < now - MAX_INTRADAY_WINDOW_MS) return null;
+  })).filter(row => Number.isFinite(row.timestampMs))
+    .sort((a, b) => a.timestampMs - b.timestampMs);
+  if (ordered.length < MIN_INTRADAY_SNAPSHOTS) { onReject('INSUFFICIENT_TIMESTAMPED_SNAPSHOTS'); return null; }
+  const recent = ordered.slice(-MIN_INTRADAY_SNAPSHOTS);
+  if (recent.some(row => !(row.price > 0))) { onReject('INVALID_RECENT_SNAPSHOT_PRICE'); return null; }
+  if (recent.some(row => row.flow === null)) { onReject('INVALID_RECENT_SNAPSHOT_FLOW'); return null; }
+  if (now - recent[recent.length - 1].timestampMs > MAX_SNAPSHOT_AGE_MS) {
+    onReject('STALE_RECENT_SNAPSHOTS'); return null;
+  }
+  if (recent[0].timestampMs < now - MAX_INTRADAY_WINDOW_MS) {
+    onReject('SNAPSHOT_WINDOW_EXCEEDED'); return null;
+  }
   for (let i = 1; i < recent.length; i += 1) {
     const gap = recent[i].timestampMs - recent[i - 1].timestampMs;
-    if (gap <= 0 || gap > MAX_SNAPSHOT_AGE_MS) return null;
+    if (gap <= 0 || gap > MAX_SNAPSHOT_AGE_MS) {
+      onReject('SNAPSHOT_GAP_INVALID'); return null;
+    }
   }
   return recent;
 }
-
-function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now(), deferPriceLevels = false } = {}) {
+function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now(), deferPriceLevels = false, onReject = () => {} } = {}) {
   if (!Array.isArray(candles) || candles.length < 15 || !candles.every(validCandle)) return null;
-  const rows = prepareSnapshots(snapshots, now);
+  const rows = prepareSnapshots(snapshots, now, onReject);
   if (!rows) return null;
   const recentCandles = candles.slice(-5);
   const support = Math.min(...recentCandles.map(c => n(c.low)));
   const resistance = Math.max(...recentCandles.map(c => n(c.high)));
   const first = rows[0], middle = rows[1], last = rows[2];
   const positiveFlow = rows.every(row => row.flow > 0);
-  if (!positiveFlow) return null;
+  if (!positiveFlow) { onReject('NON_POSITIVE_REAL_FLOW'); return null; }
 
   // A pullback must be followed by a reclaim across sequential fresh snapshots.
   if (middle.price < first.price && last.price > middle.price && last.price > first.price) {
@@ -88,6 +98,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
     }, deferPriceLevels);
     if (setup) return setup;
   }
+  onReject('NO_CONFIRMED_PRICE_PATTERN');
   return null;
 }
 

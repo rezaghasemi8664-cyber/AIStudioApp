@@ -71,7 +71,7 @@ async function updateIntradayScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : snapshotCandidates.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
@@ -99,7 +99,14 @@ async function updateIntradayScalpingOpportunities({
     diagnostics.volumeBaseline += 1;
 
     const currentPrice = finite(item.lastPrice);
-    const setup = detectSetup({ snapshots, candles, now, deferPriceLevels: true });
+    const setup = detectSetup({
+      snapshots, candles, now, deferPriceLevels: true,
+      onReject: reason => {
+        const key = reason || 'UNKNOWN_SETUP_REJECTION';
+        diagnostics.setupRejects[key] = (diagnostics.setupRejects[key] || 0) + 1;
+        if (diagnostics.rejectedSymbolSamples.length < 30) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'setup', reason: key });
+      }
+    });
     if (!setup || setup.confirmed !== true) { reject('NO_CONFIRMED_SETUP'); continue; }
     diagnostics.setups += 1;
 
@@ -114,7 +121,11 @@ async function updateIntradayScalpingOpportunities({
     diagnostics.levelsValid += 1;
     const confirmedSetup = { ...setup, ...levels };
 
-    const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate, now);
+    const relativeStrength = calculateIntradayRelativeStrength(item, marketIndexSnapshots, marketDate, now, reason => {
+      const key = reason || 'RELATIVE_STRENGTH_UNAVAILABLE';
+      diagnostics.relativeStrengthDiagnostics[key] = (diagnostics.relativeStrengthDiagnostics[key] || 0) + 1;
+      if (diagnostics.rejectedSymbolSamples.length < 30) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'relativeStrength', reason: key });
+    });
     if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
     const result = evaluate(item, { setup: confirmedSetup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
