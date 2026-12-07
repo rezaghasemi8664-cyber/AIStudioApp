@@ -113,7 +113,7 @@ async function ensureMarketDailyHistory({ prisma, brsService, symbol, marketDate
     const low = Number(candle.low);
     const close = Number(candle.close);
     await prisma.marketDaily.upsert({
-      where: { symbol_date: { symbol, date } },
+      where: { symbol_date: { symbol: symbolClean, date } },
       create: {
         symbol: symbolClean,
         date,

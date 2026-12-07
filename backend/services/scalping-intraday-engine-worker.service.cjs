@@ -59,16 +59,17 @@ async function updateIntradayScalpingOpportunities({
 
   // First gate on fresh multi-snapshot confirmation; only then spend DB reads.
   const invalidSymbolsSkipped = symbols.filter(item => !item || !isUsableMarketSymbol(item.symbol)).length;
-  const ranked = symbols
+  const snapshotCandidates = symbols
     .filter(item => item && isUsableMarketSymbol(item.symbol) && finite(item.lastPrice) > 0 &&
       finite(item.value) > 0 && finite(item.volume) > 0)
+    .filter(item => snapshotHistory.getSymbolSnapshots(item.symbol, { now }).length >= 3);
+  const ranked = snapshotCandidates
     .slice()
     .sort((a, b) => finite(b.value) - finite(a.value))
-    .filter(item => snapshotHistory.getSymbolSnapshots(item.symbol, { now }).length >= 3)
     .slice(0, Math.max(1, Math.min(Number(maxSymbols) || MAX_INTRADAY_SYMBOLS_PER_RUN, MAX_INTRADAY_SYMBOLS_PER_RUN)));
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (const item of ranked) {
