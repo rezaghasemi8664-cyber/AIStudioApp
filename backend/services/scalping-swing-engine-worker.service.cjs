@@ -5,7 +5,7 @@ const { detectSwingSetups } = require('./scalping-setup-detectors.service.cjs');
 const { evaluateSwing, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateSwingRelativeStrength } = require('./scalping-relative-strength.service.cjs');
-const { ensureMarketDailyHistory, isValidDailyCandle } = require('./market-daily-history.service.cjs');
+const { ensureMarketDailyHistory, isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
 
 const MAX_SWING_SYMBOLS_PER_RUN = 100;
 const DAILY_HISTORY_LIMIT = 60;
@@ -50,19 +50,28 @@ async function updateSwingScalpingOpportunities({
   }
 
   // Limit history reads to the most liquid symbols to bound database load.
+  const invalidSymbolsSkipped = symbols.filter(item => !item || !isUsableMarketSymbol(item.symbol)).length;
   const ranked = symbols
-    .filter(item => item && item.symbol && finite(item.lastPrice) > 0 &&
+    .filter(item => item && isUsableMarketSymbol(item.symbol) && finite(item.lastPrice) > 0 &&
       finite(item.value) > 0 && finite(item.volume) > 0)
     .slice()
     .sort((a, b) => finite(b.value) - finite(a.value))
     .slice(0, Math.max(1, Math.min(Number(maxSymbols) || MAX_SWING_SYMBOLS_PER_RUN, MAX_SWING_SYMBOLS_PER_RUN)));
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (const item of ranked) {
-    const descending = await ensureMarketDailyHistory({ prisma, brsService, symbol: item.symbol, marketDate });
+    const descending = await ensureMarketDailyHistory({
+      prisma, brsService, symbol: item.symbol, marketDate,
+      onHistoryError: ({ stage, error }) => {
+        diagnostics.historyFetchFailures += 1;
+        reject(stage === 'invalid-symbol' ? 'INVALID_MARKET_SYMBOL' : 'DAILY_HISTORY_BACKFILL_FAILED');
+        console.warn('[SCALPING SWING ENGINE] History backfill skipped for one symbol (' + stage + '): ' +
+          (error && error.message ? error.message : 'unknown error'));
+      }
+    });
     const sourceRows = Array.isArray(descending) ? descending : [];
     const validDescending = sourceRows.filter(isValidDailyCandle);
     diagnostics.invalidCandlesSkipped += sourceRows.length - validDescending.length;

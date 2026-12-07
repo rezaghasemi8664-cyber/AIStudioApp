@@ -3,7 +3,8 @@
 const {
   ensureMarketDailyHistory,
   parseMarketHistoryDate,
-  isValidDailyCandle
+  isValidDailyCandle,
+  isUsableMarketSymbol
 } = require('../services/market-daily-history.service.cjs');
 
 function candle(date, price = 100) {
@@ -80,4 +81,37 @@ describe('market daily history backfill', () => {
     expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
     expect(prisma.marketDaily.upsert).not.toHaveBeenCalled();
   });
+  test('keeps database history and reports a per-symbol BRS failure instead of aborting', async () => {
+    const stored = Array.from({ length: 20 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 8, 1 + index));
+      return { ...candle(date.toISOString().slice(0, 10)), date };
+    });
+    const onHistoryError = jest.fn();
+    const brsService = { getSymbolHistory: jest.fn(async () => { throw new Error('BRS HTTP 400'); }) };
+    const prisma = { marketDaily: { findMany: jest.fn(async () => stored), upsert: jest.fn() } };
+    const rows = await ensureMarketDailyHistory({
+      prisma, brsService, symbol: 'فزر', marketDate: new Date('2026-10-21T00:00:00.000Z'), onHistoryError
+    });
+    expect(rows).toHaveLength(20);
+    expect(onHistoryError).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: 'فزر', stage: 'brs-fetch', error: expect.any(Error)
+    }));
+    expect(prisma.marketDaily.upsert).not.toHaveBeenCalled();
+  });
+
+  test('rejects corrupted symbols before querying the database or BRS', async () => {
+    expect(isUsableMarketSymbol('فولاد')).toBe(true);
+    expect(isUsableMarketSymbol('کگ��')).toBe(false);
+    const onHistoryError = jest.fn();
+    const brsService = { getSymbolHistory: jest.fn() };
+    const prisma = { marketDaily: { findMany: jest.fn(), upsert: jest.fn() } };
+    const rows = await ensureMarketDailyHistory({
+      prisma, brsService, symbol: 'کگ��', marketDate: new Date('2026-10-21T00:00:00.000Z'), onHistoryError
+    });
+    expect(rows).toEqual([]);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+    expect(onHistoryError).toHaveBeenCalledWith(expect.objectContaining({ stage: 'invalid-symbol' }));
+  });
+
 });

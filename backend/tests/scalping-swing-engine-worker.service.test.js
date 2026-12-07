@@ -102,6 +102,30 @@ describe('Swing engine worker integration', () => {
     expect(result.diagnostics.invalidCandlesSkipped).toBe(1);
   });
 
+  test('continues a Swing scan when one symbol history backfill fails', async () => {
+    const shortHistory = dailyCandles().slice(0, 40);
+    const { prisma } = makePrisma(shortHistory);
+    const brsService = { getSymbolHistory: jest.fn(async () => { throw new Error('BRS HTTP 400'); }) };
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: [symbol], marketDate, brsService
+    });
+    expect(result.diagnostics.historyFetchFailures).toBe(1);
+    expect(result.diagnostics.rejects.DAILY_HISTORY_BACKFILL_FAILED).toBe(1);
+    expect(result.diagnostics.rejects.INSUFFICIENT_VALID_DAILY_HISTORY).toBe(1);
+    expect(prisma.marketScalpingOpportunity.updateMany).toHaveBeenCalled();
+  });
+
+  test('skips corrupted symbols before requesting daily history', async () => {
+    const { prisma } = makePrisma(dailyCandles());
+    const badSymbol = { ...symbol, symbol: 'کگ��' };
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: [badSymbol], marketDate
+    });
+    expect(result.diagnostics.invalidSymbolsSkipped).toBe(1);
+    expect(result.diagnostics.considered).toBe(0);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+  });
+
   test('does not expire existing Swing opportunities if history scan fails', async () => {
     const { prisma } = makePrisma([]);
     prisma.marketDaily.findMany.mockRejectedValueOnce(new Error('database unavailable'));
