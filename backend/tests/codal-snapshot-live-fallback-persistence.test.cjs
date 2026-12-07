@@ -47,6 +47,7 @@ describe('CODAL issuer fallback snapshot persistence', () => {
         if (sql.includes('INSERT INTO dbo.CodalAnnouncement')) {
           archiveRows.push({ AnnouncementKey: values[0], PayloadJson: values[5] });
         }
+        if (sql.includes('UPDATE dbo.CodalSnapshotAnnouncement') || sql.includes('UPDATE dbo.CodalAnnouncement')) return 0;
         return 1;
       })
     };
