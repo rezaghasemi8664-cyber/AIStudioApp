@@ -2,7 +2,7 @@
 
 const express = require('express');
 const authenticate = require('../middlewares/auth.middleware.cjs');
-const marketSnapshotService = require('../services/marketSnapshot.service.cjs');
+const market = require('../services/sharedMarket.service.cjs');
 const { refreshValuableSymbolPrices } = require('../services/valuableSymbols.priceRefresh.cjs');
 const { getStoredValuableSymbols, getMarketSession } = require('../services/valuableSymbols.engine.cjs');
 
@@ -35,10 +35,9 @@ router.get('/signals', authenticate, async (_req, res) => {
   let cached = { results: [], evaluatedAt: null };
   try {
     cached = await getStoredValuableSymbols();
-    // Use the same complete, verified ACTIVE snapshot as the evaluation engine.
-    // Reading marketSymbolCurrent with a fixed 1200-row limit silently drops
-    // valid recommendations when the active snapshot contains more symbols.
-    const marketRows = await marketSnapshotService.getActiveSymbols();
+    // Recommendation fundamentals may be cached, but the displayed price and
+    // derived entry/target levels must come from the latest shared market row.
+    const marketRows = await market.getSymbols({ limit: 1200 });
     const filteredReasons = {};
     const refreshedResults = refreshValuableSymbolPrices(
       cached.results,
@@ -53,7 +52,7 @@ router.get('/signals', authenticate, async (_req, res) => {
       data: refreshedResults,
       meta: {
         stale,
-        source: 'active-market-snapshot+codal',
+        source: 'shared-market-db+codal',
         lastEvaluatedAt: cached.evaluatedAt,
         marketStatus: session.status,
         maxPriceAgeHours: Number(process.env.VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS) || 72,
@@ -66,13 +65,13 @@ router.get('/signals', authenticate, async (_req, res) => {
       }
     });
   } catch (error) {
-    // Do not fall back to old cached prices when the active snapshot cannot be read.
+    // Do not fall back to old cached prices when the shared market cannot be read.
     return res.status(503).json({
       success: false,
       data: [],
       meta: {
         stale: true,
-        source: 'active-market-snapshot+codal',
+        source: 'shared-market-db+codal',
         lastEvaluatedAt: cached.evaluatedAt,
         marketStatus: session.status,
         available: false,
