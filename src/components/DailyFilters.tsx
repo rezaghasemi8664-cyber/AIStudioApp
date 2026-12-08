@@ -90,15 +90,21 @@ const ProfessionalScreener: React.FC = () => {
       if (force) setRefreshing(true);
       else setLoading(true);
       setError('');
-      const [result, universe] = await Promise.all([getDailyFilters(force), getDailyScreenerUniverse()]);
-      setFilters(result.filters || []);
+      const [result, universe] = await Promise.all([
+        getDailyFilters(force).catch((filtersError) => {
+          console.warn('[DailyFilters] Preset filters unavailable; continuing with ALL SYMBOLS:', filtersError);
+          return null;
+        }),
+        getDailyScreenerUniverse(),
+      ]);
+      setFilters(result?.filters || []);
       setUniverseRows(universe.success && Array.isArray(universe.rows) ? universe.rows : []);
       setUniverseAvailable(Boolean(universe.success && Array.isArray(universe.rows)));
       setUniverseCount(Number(universe.meta?.symbolCount || universe.rows?.length || 0));
       setUniverseUpdatedAt(universe.meta?.snapshotUpdatedAt || null);
-      setMarketOpen(Boolean(result.marketStatus?.isOpen));
-      setDataStatus(result.meta?.status || 'UNAVAILABLE');
-      setDataSource(result.meta?.source);
+      setMarketOpen(Boolean(result?.marketStatus?.isOpen));
+      setDataStatus(result?.meta?.status || 'UNAVAILABLE');
+      setDataSource(result?.meta?.source);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'خطا در دریافت داده‌های غربالگر';
       setError(message);
