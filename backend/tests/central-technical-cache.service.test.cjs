@@ -170,6 +170,61 @@ describe('buildAndPublishTechnicalCache', () => {
     )).toBe(true);
   });
 
+  test('publishes validated historical candles when the current-session candle is unavailable', async () => {
+    const currentSymbol = {
+      symbol: 'AAA',
+      volume: BigInt(5000),
+      dataJson: JSON.stringify({ volume: 5000 })
+    };
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(50, marketDate)
+    }, [currentSymbol]);
+    const noCurrentCandleBRS = {
+      getSymbolHistory: jest.fn().mockResolvedValue({ data: [] })
+    };
+    const result = await buildAndPublishTechnicalCache({
+      prisma,
+      brsService: noCurrentCandleBRS,
+      marketDate,
+      concurrency: 1
+    });
+    expect(result.published).toBe(true);
+    expect(result.failedSymbols).toBe(0);
+    expect(result.limitedHistorySymbols).toBe(1);
+    const cached = calls.createMany.flat()[0];
+    const quality = JSON.parse(cached.payloadJson).historyQuality;
+    expect(quality.currentSessionCandleStatus).toBe('MISSING');
+    expect(quality.status).toBe('LIMITED_HISTORY');
+  });
+
+  test('uses validated MarketDaily history when BRS reports an unavailable symbol', async () => {
+    const currentSymbol = {
+      symbol: 'AAA',
+      volume: BigInt(5000),
+      dataJson: JSON.stringify({ volume: 5000 })
+    };
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(49, marketDate)
+    }, [currentSymbol]);
+    const unavailableSymbolBRS = {
+      getSymbolHistory: jest.fn().mockRejectedValue(new Error(
+        'BRS HTTP 400: {"status":"invalid_param","message_error":"incorrect or no data is available"}'
+      ))
+    };
+    const result = await buildAndPublishTechnicalCache({
+      prisma,
+      brsService: unavailableSymbolBRS,
+      marketDate,
+      concurrency: 1
+    });
+    expect(result.published).toBe(true);
+    expect(result.failedSymbols).toBe(0);
+    expect(result.limitedHistorySymbols).toBe(1);
+    const quality = JSON.parse(calls.createMany.flat()[0].payloadJson).historyQuality;
+    expect(quality.historyProviderStatus).toBe('SYMBOL_UNAVAILABLE');
+    expect(quality.currentSessionCandleStatus).toBe('MISSING');
+  });
+
   test('does not replace the active cache when BRS history retrieval fails', async () => {
     const { prisma, calls } = createPrismaMock({
       AAA: candles(50, marketDate),
