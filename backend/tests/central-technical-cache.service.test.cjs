@@ -144,6 +144,10 @@ describe('buildAndPublishTechnicalCache', () => {
     expect(calls.transactions).toBe(1);
     expect(calls.versionUpdates.some(update => update.status === 'READY')).toBe(true);
     expect(calls.createMany.flat().length).toBe(2);
+    const cachedPayload = JSON.parse(calls.createMany.flat().find(row => row.symbol === 'AAA').payloadJson);
+    expect(cachedPayload.valuableHistoryCandles).toHaveLength(40);
+    expect(new Date(cachedPayload.valuableHistoryCandles[0].date).getTime())
+      .toBeGreaterThan(new Date(cachedPayload.valuableHistoryCandles[39].date).getTime());
   });
 
 
