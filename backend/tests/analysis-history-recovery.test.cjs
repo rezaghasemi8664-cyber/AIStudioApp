@@ -1,5 +1,15 @@
 'use strict';
 
+jest.mock('../config/prisma.cjs', () => ({ marketDaily: { upsert: jest.fn() } }));
+jest.mock('../services/brs.service.cjs', () => ({}));
+jest.mock('../services/sharedMarket.service.cjs', () => ({
+  getSymbolHistory: jest.fn(),
+  getAdjustedSymbolHistory: jest.fn()
+}));
+jest.mock('../services/allSymbolsSnapshot.service.cjs', () => ({}));
+jest.mock('../services/codal.provider.cjs', () => ({ getStatus: jest.fn() }));
+jest.mock('../services/fundamental-analysis.v2.service.cjs', () => ({}));
+
 const { recoverIncompleteHistory } = require('../services/analysis-data.provider.cjs');
 
 function makeCandles(count, latestDate = '2026-12-07') {
