@@ -125,8 +125,8 @@ describe('buildAndPublishTechnicalCache', () => {
     expect(result.insufficientHistorySymbols).toBe(1);
     expect(calls.transactions).toBe(1);
     const cached = calls.createMany.flat();
-    expect(cached.find(row => row.symbol === 'AAA').historyStatus).toBe('LIMITED_HISTORY');
-    expect(cached.find(row => row.symbol === 'BBB').historyStatus).toBe('INSUFFICIENT_HISTORY');
+    expect(JSON.parse(cached.find(row => row.symbol === 'AAA').payloadJson).historyQuality.status).toBe('LIMITED_HISTORY');
+    expect(JSON.parse(cached.find(row => row.symbol === 'BBB').payloadJson).historyQuality.status).toBe('INSUFFICIENT_HISTORY');
     expect(calls.versionUpdates.some(update =>
       update.status === 'READY' && update.limitedHistorySymbols === 1 && update.insufficientHistorySymbols === 1
     )).toBe(true);
