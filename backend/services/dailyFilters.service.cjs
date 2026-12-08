@@ -113,4 +113,15 @@ async function getFilters(){
  const dataStatus=!hasSnapshot?'UNAVAILABLE':(effectiveMarketStatus.isOpen?'LIVE':'CACHED');
  return{success:true,marketStatus:effectiveMarketStatus,filters:defs.map(([id,label])=>({id,label,count:hasSnapshot?(filters[id]?.rows||[]).length:0,updatedAt:filters[id]?.updatedAt||updatedAt,rows:hasSnapshot?(filters[id]?.rows||[]).slice(0,MAX_FILTER_ROWS):[]})),meta:{status:dataStatus,source:stored.source||'central-all-symbols-db',fetchedAt:updatedAt,cachedAt:dataStatus==='CACHED'?updatedAt:null,stale:dataStatus==='CACHED',centralSnapshot:{date:stored.snapshotDate,updatedAt:snapshotUpdatedAt,symbolCount:Number(stored.symbolCount)||0,source:stored.source||'central-all-symbols-db'}}};
 }
-module.exports={getFilters,refresh,ensureTable};
+async function getScreenerUniverse(){
+ const central=await allSymbolsSnapshot.getSnapshot();
+ if(central.status!=='FOUND'||!Array.isArray(central.symbols)||central.symbols.length<1000){
+  return{success:false,status:'UNAVAILABLE',message:'کش مرکزی ALL SYMBOLS در دسترس نیست یا snapshot کامل نیست.',rows:[],meta:{source:'central-all-symbols-db',symbolCount:0,snapshotDate:null,snapshotUpdatedAt:null}};
+ }
+ const rows=central.symbols.map(x=>row(x)).filter(x=>x&&x.symbol);
+ if(rows.length<1000||rows.length!==central.symbols.length){
+  return{success:false,status:'UNAVAILABLE',message:'اعتبارسنجی نمادهای snapshot کامل نشد.',rows:[],meta:{source:'central-all-symbols-db',symbolCount:central.symbols.length,snapshotDate:central.snapshotDate,snapshotUpdatedAt:central.snapshotUpdatedAt}};
+ }
+ return{success:true,status:'AVAILABLE',rows,meta:{source:'central-all-symbols-db',symbolCount:central.symbolCount||rows.length,snapshotDate:central.snapshotDate,snapshotUpdatedAt:central.snapshotUpdatedAt}};
+}
+module.exports={getFilters,getScreenerUniverse,refresh,ensureTable};
