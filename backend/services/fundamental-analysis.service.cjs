@@ -22,8 +22,15 @@ const IMPORTANT_CATEGORIES = [
 ];
 
 function classifyAnnouncement(announcement) {
-  const title = normalizeText(announcement && announcement.title);
+  const title = normalizeText(announcement && announcement.title)
+    .replace(/[\\u200c\\u200f\\u200e]/g, ' ')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\\s+/g, ' ')
+    .trim();
+  const explanatory = /توضیحات\\s+(?:در\\s+)?(?:خصوص|مورد)|شفاف\\s*سازی|رفع\\s*ابهام/i.test(title);
   const matched = IMPORTANT_CATEGORIES.filter((category) =>
+    !(explanatory && ['financial_statements', 'profit_loss', 'monthly_activity', 'earnings_forecast'].includes(category.key)) &&
     category.patterns.some((pattern) => title.includes(pattern))
   );
 
