@@ -58,3 +58,22 @@ export async function getDailyFilters(force = false): Promise<DailyFiltersRespon
   });
   return response.data || response;
 }
+
+
+export interface DailyScreenerUniverseResponse {
+  success: boolean;
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  message?: string;
+  rows: DailyFilterRow[];
+  meta?: {
+    source?: string;
+    symbolCount?: number;
+    snapshotDate?: string | null;
+    snapshotUpdatedAt?: string | null;
+  };
+}
+
+export async function getDailyScreenerUniverse(): Promise<DailyScreenerUniverseResponse> {
+  const response = await api.get('/daily-filters/universe');
+  return response.data || response;
+}
