@@ -275,6 +275,8 @@ model MarketTechnicalCacheVersion {
   expectedSymbols  Int                        @default(0)
   processedSymbols Int                        @default(0)
   failedSymbols    Int                        @default(0)
+  limitedHistorySymbols Int                  @default(0)
+  insufficientHistorySymbols Int             @default(0)
   source           String?                    @db.NVarChar(50)
   startedAt        DateTime                   @default(now()) @db.DateTime2
   completedAt      DateTime?                  @db.DateTime2
