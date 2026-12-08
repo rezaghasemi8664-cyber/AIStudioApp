@@ -44,6 +44,7 @@ async function updateSwingScalpingOpportunities({
   calculateLevels = calculateSwingScalpingPriceLevels,
   detectSetups = detectSwingSetups,
   evaluate = evaluateSwing,
+  getTechnicalSnapshot
   now = new Date()
 } = {}) {
   if (!prisma || !prisma.marketDaily || !prisma.marketScalpingOpportunity) {
@@ -63,7 +64,7 @@ async function updateSwingScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : symbols.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, relativeStrengthUnavailable: 0, relativeStrengthTooWeak: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), invalidSymbolsSkipped, historyFetchFailures: 0, cachedHistoryHits: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, relativeStrengthUnavailable: 0, relativeStrengthTooWeak: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
