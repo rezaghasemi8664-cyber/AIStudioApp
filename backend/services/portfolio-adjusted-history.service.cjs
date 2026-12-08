@@ -206,6 +206,44 @@ async function runPortfolioAdjustedHistoryBackfill({ prisma, brsService, now = n
   };
 }
 
+async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = new Date(), onProgress }) {
+  const users = await prisma.user.findMany({
+    where: { isDeleted: false },
+    select: { marketSummary: true }
+  });
+  const symbols = require('./portfolio-history-backfill.service.cjs').extractPortfolioSymbols(users);
+  const marketDate = getTehranDateOnly(now);
+  const results = [];
+  for (const symbol of symbols) {
+    const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
+    const existingRows = await readAdjustedRows(prisma, symbol, startDate, marketDate);
+    const incremental = isOneYearCovered(existingRows, startDate, marketDate);
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, incremental });
+    const summary = {
+      symbol,
+      status: result.status,
+      incremental,
+      candles: result.rows?.length || 0,
+      receivedCandles: result.receivedCandles || 0,
+      reason: result.reason || null
+    };
+    results.push(summary);
+    if (typeof onProgress === 'function') {
+      try { onProgress({ completed: results.length, total: symbols.length, result: summary }); } catch (_) {}
+    }
+  }
+  return {
+    marketDate: marketDate.toISOString().slice(0, 10),
+    totalSymbols: symbols.length,
+    incrementalSymbols: results.filter(item => item.incremental).length,
+    bootstrappedSymbols: results.filter(item => !item.incremental).length,
+    updated: results.filter(item => item.status === 'COMPLETE' || item.status === 'NO_NEW_CANDLES').length,
+    partial: results.filter(item => item.status === 'PARTIAL').length,
+    failed: results.filter(item => item.status === 'FAILED').length,
+    results
+  };
+}
+
 module.exports = {
   normalizeAdjustedCandle,
   isOneYearCovered,
