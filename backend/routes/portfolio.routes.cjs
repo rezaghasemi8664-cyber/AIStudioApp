@@ -172,35 +172,14 @@ async function loadSharedPortfolioHistory(symbol) {
   const pending = portfolioHistoryLoads.get(key);
   if (pending) return pending;
 
-  const load = Promise.all([
-    sharedBrsService.getSymbolHistory(key, 5000).catch(error => {
-      console.warn('[PORTFOLIO ANALYTICS] History unavailable for ' + key + ':', error.message);
-      return null;
-    }),
-    sharedBrsService.getAdjustedDailyCandlestick(key, 5000).catch(error => {
-      console.warn('[PORTFOLIO ANALYTICS] Candles unavailable for ' + key + ':', error.message);
-      return null;
-    })
-  ]).then(([historyResult, candleResult]) => {
-    const historyRows = Array.isArray(historyResult?.data) ? historyResult.data : [];
-    const candleRows = Array.isArray(candleResult?.data) ? candleResult.data : [];
-    const merged = new Map();
-    const normalizePoint = row => {
-      const date = String(row?.date ?? row?.d ?? row?.tradeDate ?? row?.jalaliDate ?? row?.timestamp ?? '').trim();
-      const close = Number(row?.close ?? row?.lastClosePrice ?? row?.closePrice ?? row?.closingPrice ?? row?.lastPrice ?? row?.last);
-      return date && Number.isFinite(close) && close > 0 ? { date, close } : null;
-    };
-
-    // Preserve the history endpoint's value when both sources contain a date.
-    historyRows.forEach(row => {
-      const point = normalizePoint(row);
-      if (point) merged.set(point.date, point);
-    });
-    candleRows.forEach(row => {
-      const point = normalizePoint(row);
-      if (point && !merged.has(point.date)) merged.set(point.date, point);
-    });
-    return Array.from(merged.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const { getPortfolioAdjustedHistory } = require('../services/portfolio-adjusted-history.service.cjs');
+  const load = getPortfolioAdjustedHistory({
+    prisma,
+    brsService: sharedBrsService,
+    symbol: key
+  }).catch(error => {
+    console.warn('[PORTFOLIO ANALYTICS] Adjusted history unavailable for ' + key + ':', error.message);
+    return [];
   }).finally(() => {
     if (portfolioHistoryLoads.get(key) === load) portfolioHistoryLoads.delete(key);
   });
