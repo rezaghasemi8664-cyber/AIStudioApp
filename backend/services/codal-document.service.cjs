@@ -480,7 +480,8 @@ async function extractFinancialDataFromAnnouncement(announcement) {
   // CODAL when the same document is temporarily unavailable.
   const extractedAt = row && row.ExtractedAt ? new Date(row.ExtractedAt).getTime() : 0;
   const retryAfterMs = Math.max(5, Number(process.env.CODAL_DOCUMENT_FALLBACK_RETRY_MINUTES) || 30) * 60 * 1000;
-  const cachedMetricsInvalid = Boolean(row && String(row.Status) === 'AVAILABLE' && !hasUsableFinancialMetrics(metrics));\n  if (!cachedPdfNeedsExcelRefresh && !cachedMetricsInvalid && row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
+  const cachedMetricsInvalid = Boolean(row && String(row.Status) === 'AVAILABLE' && !hasUsableFinancialMetrics(metrics));
+  if (!cachedPdfNeedsExcelRefresh && !cachedMetricsInvalid && row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
     return {
       available: false, cached: true, pending: false,
       sourceType: row.SourceType || null,
