@@ -13,7 +13,7 @@ function candle(date, close = 100) {
 }
 
 function createPrisma({ rows = [], state = null } = {}) {
-  const calls = { upserts: [], stateUpserts: [], stateReads: 0 };
+  const calls = { upserts: [], stateUpserts: [], stateReads: 0 };\n  const syncStates = new Map();
   const prisma = {
     marketDailyAdjusted: {
       findMany: async args => rows.filter(item => {
@@ -33,10 +33,10 @@ function createPrisma({ rows = [], state = null } = {}) {
       }
     },
     marketDailyAdjustedSync: {
-      findUnique: async () => { calls.stateReads += 1; return state; },
+      findUnique: async args => { calls.stateReads += 1; return syncStates.get(args?.where?.symbol) || state || null; },
       upsert: async args => {
         calls.stateUpserts.push(args);
-        state = { ...(args.create || {}), ...(args.update || {}) };
+        const nextState = { ...(args.create || {}), ...(args.update || {}) };\n        syncStates.set(args.where.symbol, nextState);
       }
     }
   };
