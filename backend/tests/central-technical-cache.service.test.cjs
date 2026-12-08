@@ -3,7 +3,8 @@
 const {
   normalizeMarketDate,
   mapWithConcurrency,
-  buildAndPublishTechnicalCache
+  buildAndPublishTechnicalCache,
+  getActiveTechnicalSnapshots
 } = require('../services/central-technical-cache.service.cjs');
 const { parseMarketHistoryDate } = require('../services/market-daily-history.service.cjs');
 
@@ -237,5 +238,70 @@ describe('buildAndPublishTechnicalCache', () => {
     expect(result.failedSymbols).toBe(1);
     expect(calls.transactions).toBe(0);
     expect(calls.versionUpdates.some(update => update.status === 'FAILED')).toBe(true);
+  });
+});
+
+
+describe('getActiveTechnicalSnapshots', () => {
+  test('loads the active version once and fetches requested symbols in one query', async () => {
+    const version = {
+      id: 91,
+      marketDate: new Date('2026-12-08T00:00:00.000Z'),
+      expectedSymbols: 2,
+      processedSymbols: 2,
+      limitedHistorySymbols: 0,
+      insufficientHistorySymbols: 0,
+      publishedAt: new Date('2026-12-08T16:00:00.000Z'),
+      source: 'MarketDaily+BRS'
+    };
+    const findFirst = jest.fn().mockResolvedValue(version);
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        symbol: 'AAA',
+        candleCount: 60,
+        payloadJson: JSON.stringify({ success: true, indicators: { rsi: 55 } }),
+        calculatedAt: new Date('2026-12-08T16:01:00.000Z')
+      },
+      {
+        symbol: 'BBB',
+        candleCount: 12,
+        payloadJson: '{invalid-json',
+        calculatedAt: new Date('2026-12-08T16:01:00.000Z')
+      }
+    ]);
+    const result = await getActiveTechnicalSnapshots({
+      marketTechnicalCacheVersion: { findFirst },
+      marketTechnicalCacheSymbol: { findMany }
+    }, ['AAA', 'BBB', 'AAA', '', null]);
+
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { versionId: 91, symbol: { in: ['AAA', 'BBB'] } }
+    }));
+    expect(result.version).toEqual(version);
+    expect(result.snapshots.AAA.analysis.indicators.rsi).toBe(55);
+    expect(result.snapshots.BBB).toBeUndefined();
+    expect(result.missingSymbols).toEqual(['BBB']);
+  });
+
+  test('returns all requested symbols as missing when no active version exists', async () => {
+    const findMany = jest.fn();
+    const result = await getActiveTechnicalSnapshots({
+      marketTechnicalCacheVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+      marketTechnicalCacheSymbol: { findMany }
+    }, ['AAA', 'BBB']);
+    expect(result).toEqual({ version: null, snapshots: {}, missingSymbols: ['AAA', 'BBB'] });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  test('returns an empty result without querying the database for an empty symbol list', async () => {
+    const findFirst = jest.fn();
+    const result = await getActiveTechnicalSnapshots({
+      marketTechnicalCacheVersion: { findFirst },
+      marketTechnicalCacheSymbol: { findMany: jest.fn() }
+    }, [' ', null]);
+    expect(result).toEqual({ version: null, snapshots: {}, missingSymbols: [] });
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });
