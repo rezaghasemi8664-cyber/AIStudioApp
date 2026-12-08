@@ -470,6 +470,7 @@ async function getActiveTechnicalSnapshots(prisma, symbols) {
       candleCount: row.candleCount,
       calculatedAt: row.calculatedAt,
       versionId: version.id,
+      marketDate: version.marketDate,
       analysis
     };
   }
