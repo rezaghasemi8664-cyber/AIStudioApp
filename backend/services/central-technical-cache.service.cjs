@@ -8,6 +8,7 @@ const {
 
 const DEFAULT_CONCURRENCY = 5;
 const MIN_CANDLES = 50;
+const MIN_ANALYSIS_CANDLES = 2;
 const INSERT_BATCH_SIZE = 200;
 
 function normalizeMarketDate(value) {
@@ -36,7 +37,8 @@ function toNonNegativeBigInt(value) {
   return Number.isFinite(number) && number > 0 ? BigInt(Math.trunc(number)) : BigInt(0);
 }
 
-async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentVolume }) {
+async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentSymbol }) {
+  const currentVolume = currentSymbol && currentSymbol.volume;
   const cutoff = nextUtcDate(marketDate);
   let rows = await prisma.marketDaily.findMany({
     where: { symbol, date: { lt: cutoff } },
@@ -45,9 +47,53 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
   });
   const validRows = rows.filter(isValidDailyCandle);
-  const currentCandle = rows.find(row =>
+  let currentCandle = rows.find(row =>
     new Date(row.date).getTime() === marketDate.getTime() && isValidDailyCandle(row)
   );
+
+  // The verified ALL SYMBOLS snapshot is the authoritative source for the
+  // current session OHLC. Persist it before asking BRS for historical candles.
+  if (Number(currentVolume) > 0 && !currentCandle && currentSymbol && currentSymbol.dataJson) {
+    let snapshot = null;
+    try { snapshot = JSON.parse(currentSymbol.dataJson); } catch (_) {}
+    const close = snapshot && (snapshot.closePrice ?? snapshot.closingPrice ?? snapshot.close);
+    const currentSnapshotCandle = snapshot && {
+      open: snapshot.open ?? snapshot.openPrice,
+      high: snapshot.high ?? snapshot.highPrice,
+      low: snapshot.low ?? snapshot.lowPrice,
+      close,
+      volume: snapshot.volume ?? currentVolume,
+      value: snapshot.value,
+      count: snapshot.tradeCount ?? snapshot.trades
+    };
+    if (isValidDailyCandle(currentSnapshotCandle)) {
+      await prisma.marketDaily.upsert({
+        where: { symbol_date: { symbol, date: marketDate } },
+        create: {
+          symbol, date: marketDate,
+          open: Number(currentSnapshotCandle.open),
+          high: Number(currentSnapshotCandle.high),
+          low: Number(currentSnapshotCandle.low),
+          close: Number(currentSnapshotCandle.close),
+          volume: toNonNegativeBigInt(currentSnapshotCandle.volume),
+          value: toNonNegativeBigInt(currentSnapshotCandle.value),
+          trades: Math.max(0, Math.trunc(Number(currentSnapshotCandle.count) || 0))
+        },
+        update: {
+          open: Number(currentSnapshotCandle.open),
+          high: Number(currentSnapshotCandle.high),
+          low: Number(currentSnapshotCandle.low),
+          close: Number(currentSnapshotCandle.close),
+          volume: toNonNegativeBigInt(currentSnapshotCandle.volume),
+          value: toNonNegativeBigInt(currentSnapshotCandle.value),
+          trades: Math.max(0, Math.trunc(Number(currentSnapshotCandle.count) || 0))
+        }
+      });
+      currentCandle = { ...currentSnapshotCandle, date: marketDate };
+      rows = [currentCandle, ...rows.filter(row => new Date(row.date).getTime() !== marketDate.getTime())];
+    }
+  }
+
   const needsHistory = validRows.length < MIN_CANDLES;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
@@ -132,10 +178,10 @@ function serializeTechnicalResult(result) {
 }
 
 /**
- * Builds a complete technical-cache version from MarketDaily.
- * BRS history backfill is performed only for symbols below the 50-candle
- * threshold, with bounded concurrency. The currently active version is not
- * changed unless every symbol has a complete, valid calculation.
+ * Builds a versioned technical cache from MarketDaily.
+ * Symbols with 50+ candles receive full-quality analysis; 2-49 candles receive
+ * explicitly limited analysis; 0-1 candles receive an insufficient-history
+ * marker. Provider, persistence, and calculation errors still block publish.
  */
 async function buildAndPublishTechnicalCache({
   prisma,
@@ -152,7 +198,7 @@ async function buildAndPublishTechnicalCache({
   const date = normalizeMarketDate(marketDate);
   const symbols = await prisma.marketSymbolCurrent.findMany({
     where: { isStale: false },
-    select: { symbol: true, volume: true },
+    select: { symbol: true, volume: true, dataJson: true },
     orderBy: { symbol: 'asc' }
   });
   const symbolRowsByName = new Map(symbols.map(row => [String(row.symbol || '').trim(), row]));
@@ -178,30 +224,60 @@ async function buildAndPublishTechnicalCache({
         brsService,
         symbol,
         marketDate: date,
-        currentVolume: currentSymbol && currentSymbol.volume
+        currentSymbol
       });
       const validCandles = (Array.isArray(completeCandles) ? completeCandles : [])
         .filter(isValidDailyCandle)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-      if (validCandles.length < MIN_CANDLES) {
-        throw new Error('INSUFFICIENT_VALID_HISTORY:' + validCandles.length);
+      if (validCandles.length < MIN_ANALYSIS_CANDLES) {
+        const analysis = {
+          success: false,
+          code: 'INSUFFICIENT_HISTORY',
+          message: 'برای محاسبه شاخص‌های تکنیکال حداقل دو کندل معتبر لازم است.',
+          indicatorQuality: 'ضعیف',
+          indicators: {},
+          historyQuality: {
+            status: 'INSUFFICIENT_HISTORY',
+            validCandleCount: validCandles.length,
+            fullQualityThreshold: MIN_CANDLES
+          }
+        };
+        return {
+          versionId: version.id,
+          symbol,
+          candleCount: validCandles.length,
+          historyStatus: 'INSUFFICIENT_HISTORY',
+          payloadJson: serializeTechnicalResult(analysis)
+        };
       }
 
       const analysis = technicalAnalysis.analyze(validCandles);
       if (!analysis || analysis.success !== true) {
         throw new Error('TECHNICAL_ANALYSIS_FAILED:' + (analysis && analysis.code || 'UNKNOWN'));
       }
+      const historyStatus = validCandles.length >= MIN_CANDLES ? 'READY' : 'LIMITED_HISTORY';
+      const enrichedAnalysis = {
+        ...analysis,
+        historyQuality: {
+          status: historyStatus,
+          validCandleCount: validCandles.length,
+          fullQualityThreshold: MIN_CANDLES
+        }
+      };
 
       return {
         versionId: version.id,
         symbol,
         candleCount: validCandles.length,
-        payloadJson: serializeTechnicalResult(analysis)
+        historyStatus,
+        payloadJson: serializeTechnicalResult(enrichedAnalysis)
       };
     });
 
     const successfulRows = outcomes.filter(item => item && item.ok).map(item => item.value);
+    const limitedHistorySymbols = successfulRows.filter(row => row.historyStatus === 'LIMITED_HISTORY').length;
+    const insufficientHistorySymbols = successfulRows.filter(row => row.historyStatus === 'INSUFFICIENT_HISTORY').length;
     const failedRows = outcomes.filter(item => !item || !item.ok);
     for (let offset = 0; offset < successfulRows.length; offset += INSERT_BATCH_SIZE) {
       await prisma.marketTechnicalCacheSymbol.createMany({
@@ -214,6 +290,8 @@ async function buildAndPublishTechnicalCache({
       data: {
         processedSymbols: successfulRows.length,
         failedSymbols: failedRows.length,
+        limitedHistorySymbols,
+        insufficientHistorySymbols,
         completedAt: new Date(),
         status: failedRows.length ? 'FAILED' : 'READY',
         errorMessage: failedRows.length
@@ -229,7 +307,9 @@ async function buildAndPublishTechnicalCache({
         marketDate: date,
         expectedSymbols: uniqueSymbols.length,
         processedSymbols: successfulRows.length,
-        failedSymbols: failedRows.length
+        failedSymbols: failedRows.length,
+        limitedHistorySymbols,
+        insufficientHistorySymbols
       };
     }
 
@@ -250,7 +330,9 @@ async function buildAndPublishTechnicalCache({
       marketDate: date,
       expectedSymbols: uniqueSymbols.length,
       processedSymbols: successfulRows.length,
-      failedSymbols: 0
+      failedSymbols: 0,
+      limitedHistorySymbols,
+      insufficientHistorySymbols
     };
   } catch (error) {
     await prisma.marketTechnicalCacheVersion.update({
