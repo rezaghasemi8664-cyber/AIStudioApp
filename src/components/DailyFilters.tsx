@@ -68,7 +68,6 @@ const ProfessionalScreener: React.FC = () => {
   const [universeAvailable, setUniverseAvailable] = useState(false);
   const [universeCount, setUniverseCount] = useState(0);
   const [universeUpdatedAt, setUniverseUpdatedAt] = useState<string | null>(null);
-  const [active, setActive] = useState('high-buy-power');
   const [marketOpen, setMarketOpen] = useState(false);
   const [dataStatus, setDataStatus] = useState<'LIVE' | 'CACHED' | 'UNAVAILABLE'>('UNAVAILABLE');
   const [dataSource, setDataSource] = useState<string | undefined>();
@@ -195,7 +194,6 @@ const ProfessionalScreener: React.FC = () => {
     localStorage.setItem(PRESET_KEY, JSON.stringify(next));
   };
 
-  const selected = filters.find((item) => item.id === active) || filters[0];
 
   return (
     <section dir="rtl" className="page-shell professional-screener-page space-y-5">
@@ -244,11 +242,7 @@ const ProfessionalScreener: React.FC = () => {
       <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای آماده بازار</h2><p className="text-xs text-slate-500">این فهرست‌ها مستقل‌اند؛ فیلترساز اختصاصی روی کل نمادهای کش ALL SYMBOLS اجرا می‌شود.</p></div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; const isActive = active === item.id; return <button key={item.id} onClick={() => setActive(item.id)} aria-pressed={isActive} style={{ backgroundColor: palette, borderColor: isActive ? '#ffffff' : 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: isActive ? '0 0 0 2px rgba(255,255,255,0.95), 0 4px 14px rgba(15,23,42,0.22)' : '0 2px 7px rgba(15,23,42,0.12)' }} className={`w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 ${isActive ? 'ring-2 ring-offset-2 ring-white dark:ring-offset-slate-950' : ''}`}>{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></button>; })}</div>
-        </div>
-
-        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">کل نمادهای کش</div><div className="mt-1 text-xl font-black text-slate-200">{fmt(universeCount)}</div></div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; return <div key={item.id} style={{ backgroundColor: palette, borderColor: 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: '0 2px 7px rgba(15,23,42,0.12)' }} className="w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold">{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></div>; })}</div></div>
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">نتیجه غربال</div><div className="mt-1 text-xl font-black text-slate-200">{fmt(rows.length)}</div></div>
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">مثبت</div><div className="mt-1 text-xl font-black text-emerald-400">{fmt(rows.filter((row) => row.lastChangePercent > 0).length)}</div></div>
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">میانگین قدرت خرید</div><div className="mt-1 text-xl font-black text-sky-300">{rows.length ? fmt(rows.reduce((sum, row) => sum + (row.buyPower || 0), 0) / rows.length, 2) : '—'}</div></div>
