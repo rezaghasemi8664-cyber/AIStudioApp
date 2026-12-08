@@ -12,6 +12,13 @@ type Preset = {
   minBuyPower: string;
   minVolumeRatio: string;
   maxPe: string;
+  minRealMoneyFlow: string;
+  minTradeValue: string;
+  minRealBuyers: string;
+  maxRealSellers: string;
+  minFreeFloat: string;
+  minVolumeToBaseRatio: string;
+  sector: string;
   search: string;
 };
 type FilterView = {
@@ -81,6 +88,13 @@ const ProfessionalScreener: React.FC = () => {
   const [minBuyPower, setMinBuyPower] = useState('');
   const [minVolumeRatio, setMinVolumeRatio] = useState('');
   const [maxPe, setMaxPe] = useState('');
+  const [minRealMoneyFlow, setMinRealMoneyFlow] = useState('');
+  const [minTradeValue, setMinTradeValue] = useState('');
+  const [minRealBuyers, setMinRealBuyers] = useState('');
+  const [maxRealSellers, setMaxRealSellers] = useState('');
+  const [minFreeFloat, setMinFreeFloat] = useState('');
+  const [minVolumeToBaseRatio, setMinVolumeToBaseRatio] = useState('');
+  const [sector, setSector] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('change');
   const [sortDesc, setSortDesc] = useState(true);
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -149,7 +163,14 @@ const ProfessionalScreener: React.FC = () => {
     const minBuyPowerValue = minBuyPower === '' ? null : Number(minBuyPower);
     const minVolumeRatioValue = minVolumeRatio === '' ? null : Number(minVolumeRatio);
     const maxPeValue = maxPe === '' ? null : Number(maxPe);
+    const minRealMoneyFlowValue = minRealMoneyFlow === '' ? null : Number(minRealMoneyFlow);
+    const minTradeValueValue = minTradeValue === '' ? null : Number(minTradeValue);
+    const minRealBuyersValue = minRealBuyers === '' ? null : Number(minRealBuyers);
+    const maxRealSellersValue = maxRealSellers === '' ? null : Number(maxRealSellers);
+    const minFreeFloatValue = minFreeFloat === '' ? null : Number(minFreeFloat);
+    const minVolumeToBaseRatioValue = minVolumeToBaseRatio === '' ? null : Number(minVolumeToBaseRatio);
     const query = search.trim().toLocaleLowerCase('fa-IR');
+    const sectorQuery = sector.trim().toLocaleLowerCase('fa-IR');
 
     return sourceRows
       .filter((row) => !query || `${row.symbol} ${row.name || ''}`.toLocaleLowerCase('fa-IR').includes(query))
@@ -158,6 +179,13 @@ const ProfessionalScreener: React.FC = () => {
       .filter((row) => minBuyPowerValue === null || (Number.isFinite(minBuyPowerValue) && row.buyPower >= minBuyPowerValue))
       .filter((row) => minVolumeRatioValue === null || (Number.isFinite(minVolumeRatioValue) && (row.volumeRatio1m || 0) >= minVolumeRatioValue))
       .filter((row) => maxPeValue === null || (Number.isFinite(maxPeValue) && row.pe > 0 && row.pe <= maxPeValue))
+      .filter((row) => minRealMoneyFlowValue === null || (Number.isFinite(minRealMoneyFlowValue) && row.realMoneyFlow >= minRealMoneyFlowValue))
+      .filter((row) => minTradeValueValue === null || (Number.isFinite(minTradeValueValue) && row.value >= minTradeValueValue))
+      .filter((row) => minRealBuyersValue === null || (Number.isFinite(minRealBuyersValue) && row.realBuyCount >= minRealBuyersValue))
+      .filter((row) => maxRealSellersValue === null || (Number.isFinite(maxRealSellersValue) && row.realSellCount <= maxRealSellersValue))
+      .filter((row) => minFreeFloatValue === null || (Number.isFinite(minFreeFloatValue) && row.freeFloatPercent >= minFreeFloatValue))
+      .filter((row) => minVolumeToBaseRatioValue === null || (Number.isFinite(minVolumeToBaseRatioValue) && row.volumeToBaseRatio >= minVolumeToBaseRatioValue))
+      .filter((row) => !sectorQuery || (row.sector || '').toLocaleLowerCase('fa-IR').includes(sectorQuery))
       .sort((a, b) => {
         const av = sortValue(a, sortKey);
         const bv = sortValue(b, sortKey);
@@ -166,7 +194,7 @@ const ProfessionalScreener: React.FC = () => {
           : Number(av) - Number(bv);
         return sortDesc ? -comparison : comparison;
       });
-  }, [sourceRows, search, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, sortKey, sortDesc]);
+  }, [sourceRows, search, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, minRealMoneyFlow, minTradeValue, minRealBuyers, maxRealSellers, minFreeFloat, minVolumeToBaseRatio, sector, sortKey, sortDesc]);
 
   const selectedFilter = filters.find((item) => item.id === selectedFilterId) || null;
   const displayedRows = useMemo(() => {
@@ -188,6 +216,13 @@ const ProfessionalScreener: React.FC = () => {
     setMinBuyPower('');
     setMinVolumeRatio('');
     setMaxPe('');
+    setMinRealMoneyFlow('');
+    setMinTradeValue('');
+    setMinRealBuyers('');
+    setMaxRealSellers('');
+    setMinFreeFloat('');
+    setMinVolumeToBaseRatio('');
+    setSector('');
     setSelectedFilterId(null);
   };
 
@@ -196,7 +231,7 @@ const ProfessionalScreener: React.FC = () => {
     if (!label) return;
     const next: Preset[] = [
       ...presets.filter((item) => item.label !== label),
-      { id: `${Date.now()}`, label, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, search },
+      { id: `${Date.now()}`, label, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, minRealMoneyFlow, minTradeValue, minRealBuyers, maxRealSellers, minFreeFloat, minVolumeToBaseRatio, sector, search },
     ];
     setPresets(next);
     localStorage.setItem(PRESET_KEY, JSON.stringify(next));
@@ -209,6 +244,13 @@ const ProfessionalScreener: React.FC = () => {
     setMinBuyPower(preset.minBuyPower);
     setMinVolumeRatio(preset.minVolumeRatio);
     setMaxPe(preset.maxPe);
+    setMinRealMoneyFlow(preset.minRealMoneyFlow || '');
+    setMinTradeValue(preset.minTradeValue || '');
+    setMinRealBuyers(preset.minRealBuyers || '');
+    setMaxRealSellers(preset.maxRealSellers || '');
+    setMinFreeFloat(preset.minFreeFloat || '');
+    setMinVolumeToBaseRatio(preset.minVolumeToBaseRatio || '');
+    setSector(preset.sector || '');
     setSearch(preset.search);
   };
 
@@ -250,6 +292,15 @@ const ProfessionalScreener: React.FC = () => {
             <label className="text-xs text-slate-500">حداکثر P/E<input value={maxPe} onChange={(e) => setMaxPe(e.target.value)} type="number" step="0.1" placeholder="مثلاً ۱۲" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
             <label className="flex items-end"><span className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-bold text-slate-300"><input type="checkbox" checked={positiveOnly} onChange={(e) => setPositiveOnly(e.target.checked)} className="h-4 w-4 accent-emerald-500" /> فقط نمادهای مثبت</span></label>
           </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-xs text-slate-500">حداقل خالص ورود پول حقیقی<input value={minRealMoneyFlow} onChange={(e) => setMinRealMoneyFlow(e.target.value)} type="number" placeholder="بزرگ‌تر از صفر = ورود پول" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+            <label className="text-xs text-slate-500">حداقل ارزش معاملات<input value={minTradeValue} onChange={(e) => setMinTradeValue(e.target.value)} type="number" placeholder="بر اساس واحد منبع داده" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+            <label className="text-xs text-slate-500">حداقل تعداد خریداران حقیقی<input value={minRealBuyers} onChange={(e) => setMinRealBuyers(e.target.value)} type="number" min="0" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+            <label className="text-xs text-slate-500">حداکثر تعداد فروشندگان حقیقی<input value={maxRealSellers} onChange={(e) => setMaxRealSellers(e.target.value)} type="number" min="0" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+            <label className="text-xs text-slate-500">حداقل شناوری (درصد)<input value={minFreeFloat} onChange={(e) => setMinFreeFloat(e.target.value)} type="number" min="0" max="100" step="0.1" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+            <label className="text-xs text-slate-500">حداقل نسبت حجم به حجم مبنا<input value={minVolumeToBaseRatio} onChange={(e) => setMinVolumeToBaseRatio(e.target.value)} type="number" min="0" step="0.1" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+            <label className="text-xs text-slate-500">گروه صنعت<input value={sector} onChange={(e) => setSector(e.target.value)} placeholder="جستجوی گروه صنعت" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
+          </div>
           <div className="mt-4 flex justify-end">
             <button type="button" onClick={() => setSelectedFilterId(null)} disabled={!universeAvailable} className="rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-extrabold text-white shadow-lg shadow-sky-500/20 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50">
               اعمال فیلتر معیارهای غربال
@@ -285,7 +336,7 @@ const ProfessionalScreener: React.FC = () => {
         {loading ? <div className="py-16 text-center text-sm text-slate-500">در حال دریافت داده بازار…</div> : error && !selectedFilter ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-8 text-center text-sm text-rose-300">{error}<button onClick={() => void load(true)} disabled={refreshing} className="mr-3 inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 disabled:opacity-50">{refreshing ? <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}{refreshing ? 'در حال تلاش…' : 'تلاش مجدد'}</button></div> : !selectedFilter && !universeAvailable ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-10 text-center text-sm text-rose-300">کش کامل ALL SYMBOLS در دسترس نیست؛ فیلترساز برای جلوگیری از نمایش نتایج ناقص اجرا نشده است.</div> : !displayedRows.length ? <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-10 text-center text-sm text-slate-500">{selectedFilter ? 'این فیلتر آماده در حال حاضر نمادی برای نمایش ندارد.' : 'با معیارهای فعلی نمادی پیدا نشد.'}</div> : (
           <div className="overflow-x-auto rounded-2xl border border-white/5">
             <table className="min-w-[1150px] w-full text-xs text-right">
-              <thead className="bg-white/[0.03] text-slate-500"><tr>{['#','نماد','قدرت خرید','آخرین','پایانی','تغییر','حجم','ارزش','حجم ماه','P/E','خرید حقیقی','فروش حقیقی'].map((heading) => <th key={heading} className="px-3 py-3 font-bold">{heading}</th>)}</tr></thead>
+              <thead className="bg-white/[0.03] text-slate-500"><tr>{['#','نماد','قدرت خرید','آخرین','پایانی','تغییر','حجم','ارزش','حجم ماه','P/E','خرید حقیقی','فروش حقیقی','خالص پول حقیقی','خریداران حقیقی','فروشندگان حقیقی','شناوری','حجم/مبنا','صنعت'].map((heading) => <th key={heading} className="px-3 py-3 font-bold">{heading}</th>)}</tr></thead>
               <tbody>{displayedRows.map((row, index) => <tr key={row.symbol} className="border-t border-white/5 hover:bg-white/[0.025]">
                 <td className="px-3 py-3 text-slate-500">{fmt(index + 1)}</td>
                 <td className="px-3 py-3 font-black text-slate-200">{row.symbol}</td>
@@ -299,6 +350,12 @@ const ProfessionalScreener: React.FC = () => {
                 <td className="px-3 py-3">{row.pe ? fmt(row.pe, 2) : '—'}</td>
                 <td className="px-3 py-3 text-emerald-300">{fmt(row.realBuyVolume)}</td>
                 <td className="px-3 py-3 text-rose-300">{fmt(row.realSellVolume)}</td>
+                <td className={`px-3 py-3 font-bold ${tone(row.realMoneyFlow)}`}>{fmt(row.realMoneyFlow)}</td>
+                <td className="px-3 py-3">{fmt(row.realBuyCount)}</td>
+                <td className="px-3 py-3">{fmt(row.realSellCount)}</td>
+                <td className="px-3 py-3">{row.freeFloatPercent > 0 ? pct(row.freeFloatPercent) : '—'}</td>
+                <td className="px-3 py-3">{row.volumeToBaseRatio > 0 ? fmt(row.volumeToBaseRatio, 2) : '—'}</td>
+                <td className="px-3 py-3">{row.sector || '—'}</td>
               </tr>)}</tbody>
             </table>
           </div>
