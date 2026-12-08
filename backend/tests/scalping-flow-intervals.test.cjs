@@ -82,7 +82,7 @@ describe('intraday real-flow interval confirmation', () => {
   test('accepts positive, negative and neutral intervals when two intervals traded and aggregate flow is positive', () => {
     const mixed = snapshots.map(row => ({ ...row }));
     // Interval 1: positive; interval 2: negative; interval 3: neutral.
-    mixed[2].realBuyVolume = 140;
+    mixed[2].realBuyVolume = 150;
     mixed[2].realSellVolume = 160;
     mixed[3].realBuyVolume = mixed[2].realBuyVolume;
     mixed[3].realSellVolume = mixed[2].realSellVolume;
