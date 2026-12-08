@@ -59,6 +59,7 @@ export interface PortfolioAnalyticsPayload {
     snapshotUpdatedAt: string | null;
   };
   historyBySymbol: Record<string, PortfolioAnalyticsPoint[]>;
+  adjustedHistoryBySymbol: Record<string, PortfolioAnalyticsPoint[]>;
   snapshotId: string | number | null;
   snapshotUpdatedAt: string | null;
   historyUpdatedAt: string;
