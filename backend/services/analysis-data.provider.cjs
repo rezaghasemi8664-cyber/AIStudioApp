@@ -368,7 +368,7 @@ async function getMarketData(symbol, options) {
   var results = await Promise.all([
     getMarketResult(symbolClean),
     sharedMarket.getSymbolHistory(symbolClean, historyCount),
-    brs.getAdjustedDailyCandlestick(symbolClean, historyCount),
+    sharedMarket.getAdjustedSymbolHistory(symbolClean, historyCount),
     suppliedFundamental || getFundamentalData(symbolClean)
   ]);
 
@@ -378,7 +378,11 @@ async function getMarketData(symbol, options) {
     data: historyRows.slice().reverse(),
     _meta: { source: 'MarketDaily', stored: true, count: historyRows.length }
   };
-  var adjustedHistoryResult = results[2];
+  var adjustedHistoryRows = Array.isArray(results[2]) ? results[2] : [];
+  var adjustedHistoryResult = {
+    data: adjustedHistoryRows,
+    _meta: { source: 'MarketDailyAdjusted', stored: true, count: adjustedHistoryRows.length }
+  };
   var fundamentalResult = results[3];
   var market = unwrap(marketResult);
   var history = asArray(unwrap(historyResult));
@@ -401,6 +405,7 @@ async function getMarketData(symbol, options) {
     sources: {
       market: getMeta(marketResult) && getMeta(marketResult).source === 'all-symbols-snapshot' ? 'AllSymbolsSnapshot' : 'BRS',
       history: 'MarketDaily',
+      adjustedHistory: 'MarketDailyAdjusted',
       fundamental: fundamentalStatus,
       fundamentalRequest: fundamentalResult.error
     },
@@ -424,7 +429,7 @@ function getProviderStatus() {
     market: {
       provider: 'BRS',
       enabled: true,
-      methods: ['getSymbolData', 'getAdjustedDailyCandlestick', 'MarketDaily.readHistory']
+      methods: ['getSymbolData', 'MarketDaily.readHistory', 'MarketDailyAdjusted.readHistory']
     },
     fundamental: codal.getStatus()
   };
