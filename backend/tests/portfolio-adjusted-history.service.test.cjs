@@ -2,6 +2,7 @@
 
 const {
   normalizeAdjustedCandle,
+  isAfterTehranMarketClose,
   isOneYearCovered,
   syncPortfolioAdjustedSymbol,
   getPortfolioAdjustedHistory,
@@ -23,6 +24,7 @@ function createPrisma({ rows = [], state = null } = {}) {
         const date = new Date(item.date);
         if (where.date?.gte && date < where.date.gte) return false;
         if (where.date?.lt && date >= where.date.lt) return false;
+        if (where.date?.lte && date > where.date.lte) return false;
         return true;
       }).sort((a, b) => new Date(a.date) - new Date(b.date)),
       upsert: async args => {
@@ -53,6 +55,13 @@ describe('portfolio adjusted history service', () => {
     const mapped = normalizeAdjustedCandle(candle('1405-09-15'), 'AAA', startDate, marketDate);
     expect(mapped.date.toISOString()).toBe('2026-12-06T00:00:00.000Z');
     expect(normalizeAdjustedCandle({ ...candle('1405-09-15'), high: 1 }, 'AAA', startDate, marketDate)).toBeNull();
+    expect(normalizeAdjustedCandle(candle('1405-09-17'), 'AAA', startDate, marketDate)).toBeNull();
+    expect(normalizeAdjustedCandle(candle('1405-09-17'), 'AAA', startDate, marketDate, true).date.toISOString()).toBe('2026-12-08T00:00:00.000Z');
+  });
+
+  test('uses Tehran close time to decide whether the current session is complete', () => {
+    expect(isAfterTehranMarketClose(new Date('2026-12-08T14:29:00.000Z'))).toBe(false);
+    expect(isAfterTehranMarketClose(new Date('2026-12-08T15:30:00.000Z'))).toBe(true);
   });
 
   test('requires a one-year date span and recent last candle', () => {
@@ -61,6 +70,15 @@ describe('portfolio adjusted history service', () => {
       { date: new Date('2026-12-07T00:00:00.000Z') }
     ], startDate, marketDate)).toBe(true);
     expect(isOneYearCovered([{ date: new Date('2026-01-01T00:00:00.000Z') }], startDate, marketDate)).toBe(false);
+  });
+
+  test('includes the completed market-date candle when explicitly enabled', async () => {
+    const { prisma, calls } = createPrisma();
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({ data: [candle('1405-09-17', 123)] }) };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate, includeMarketDate: true });
+    expect(calls.upserts).toHaveLength(1);
+    expect(calls.upserts[0].create.date.toISOString()).toBe('2026-12-08T00:00:00.000Z');
+    expect(result.rows).toHaveLength(1);
   });
 
   test('does not request BRS when one-year adjusted history exists', async () => {
