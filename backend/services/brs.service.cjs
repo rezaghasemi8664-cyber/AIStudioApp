@@ -1693,7 +1693,8 @@ function getSymbolHistory(symbol, limit) {
   });
 }
 
-async function getAdjustedDailyCandlestick(symbol, limit) {
+async function getAdjustedDailyCandlestick(symbol, limit, options) {
+  var strictAdjusted = !!(options && options.strict === true);
   var symbolClean;
   try {
     symbolClean = normalizeSymbolInput(symbol);
@@ -1703,7 +1704,7 @@ async function getAdjustedDailyCandlestick(symbol, limit) {
   }
 
   var requestedLimit = parseInt(limit, 10) || 0;
-  var cacheKey = 'candlestick_adj_daily_' + symbolClean;
+  var cacheKey = 'candlestick_adj_daily_' + (strictAdjusted ? 'strict_' : '') + symbolClean;
   var cacheEntry = getCacheEntry(cacheKey);
 
   if (cacheEntry) {
@@ -1727,6 +1728,9 @@ async function getAdjustedDailyCandlestick(symbol, limit) {
   }
 
   var canUseCandlestick = !!(endpoints && endpoints.BRS_CANDLESTICK && endpoints.BRS_CANDLESTICK.url);
+  if (strictAdjusted && !canUseCandlestick) {
+    throw new Error('BRS adjusted candlestick endpoint is not configured');
+  }
 
   if (canUseCandlestick) {
     try {
@@ -1773,9 +1777,12 @@ async function getAdjustedDailyCandlestick(symbol, limit) {
         raw: rawArray
       });
     } catch (candlestickError) {
+      if (strictAdjusted) throw candlestickError;
       console.warn('[BRS SERVICE] Candlestick AdjDaily failed for ' + symbolClean + ', fallback to history: ' + candlestickError.message);
     }
   }
+
+  if (strictAdjusted) throw new Error('BRS adjusted candlestick endpoint is unavailable');
 
   var historyResult = await getSymbolHistory(symbolClean, requestedLimit > 0 ? requestedLimit : undefined);
   var historyData = Array.isArray(historyResult && historyResult.data) ? historyResult.data : [];
