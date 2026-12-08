@@ -90,7 +90,7 @@ function normalizeCodalText(value) {
 // statements must not suppress the live issuer-specific CODAL fallback.
 function isIssuerFinancialStatement(item) {
   const title = normalizeCodalText(first(item, ['title', 'Title']));
-  if (!title || /گزارش فعالیت ماهانه|فعالیت ماهانه|توضیحات\\s+(?:در\\s+)?(?:خصوص|مورد)|شفاف\\s*سازی|رفع\\s*ابهام/i.test(title)) return false;
+  if (!title || /گزارش فعالیت ماهانه|فعالیت ماهانه|توضیحات\s+(?:در\s+)?(?:خصوص|مورد)|شفاف\s*سازی|رفع\s*ابهام/i.test(title)) return false;
   if (!/صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title)) return false;
 
   const issuer = normalizeCodalText(first(item, ['l30', 'companyName', 'company', 'name']));
