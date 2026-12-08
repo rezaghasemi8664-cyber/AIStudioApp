@@ -1,7 +1,8 @@
 'use strict';
 
 jest.mock('../config/prisma.cjs', () => ({
-  marketCurrent: { findUnique: jest.fn() }
+  marketCurrent: { findUnique: jest.fn() },
+  marketDaily: { upsert: jest.fn() }
 }));
 jest.mock('../services/brs.service.cjs', () => ({}));
 jest.mock('../services/marketSnapshot.service.cjs', () => ({
@@ -50,10 +51,12 @@ jest.mock('node-cron', () => ({ schedule: jest.fn() }));
 const prisma = require('../config/prisma.cjs');
 const marketSnapshotService = require('../services/marketSnapshot.service.cjs');
 const { ensureMarketDailyHistory } = require('../services/market-daily-history.service.cjs');
-const { updateMarketDaily, runMarketHistoryBackfill } = require('../workers/market.worker.cjs');
+const cron = require('node-cron');
+const { runMarketHistoryBackfill, startMarketWorker } = require('../workers/market.worker.cjs');
 
 describe('19:00 Tehran market history backfill', () => {
   beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-08T15:30:00.000Z'));
     jest.clearAllMocks();
     prisma.marketCurrent.findUnique.mockResolvedValue({ marketStatus: 'OPEN', isStale: false });
     marketSnapshotService.getActiveSnapshot.mockResolvedValue({
@@ -61,7 +64,7 @@ describe('19:00 Tehran market history backfill', () => {
       symbolsJson: JSON.stringify([{ symbol: 'فولاد' }, { symbol: 'فملی' }])
     });
     ensureMarketDailyHistory.mockResolvedValue([]);
-    updateMarketDaily.mockResolvedValue(2);
+    prisma.marketDaily.upsert.mockResolvedValue({});
   });
 
   test('skips official holidays and non-open market dates', async () => {
@@ -95,7 +98,20 @@ describe('19:00 Tehran market history backfill', () => {
     });
     expect(ensureMarketDailyHistory).toHaveBeenCalledTimes(2);
     expect(ensureMarketDailyHistory).toHaveBeenCalledWith(expect.objectContaining({ symbol: 'فولاد' }));
-    expect(updateMarketDaily).toHaveBeenCalledWith([{ symbol: 'فولاد' }, { symbol: 'فملی' }]);
+    expect(prisma.marketDaily.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  test('registers the 19:00 Tehran schedule with the Iran trading weekdays', () => {
+    const oldEnabled = process.env.MARKET_WORKER_ENABLED;
+    const oldInstance = process.env.NODE_APP_INSTANCE;
+    delete process.env.MARKET_WORKER_ENABLED;
+    delete process.env.NODE_APP_INSTANCE;
+    startMarketWorker();
+    expect(cron.schedule).toHaveBeenCalledWith('0 19 * * 6,0-3', expect.any(Function), { timezone: 'Asia/Tehran' });
+    if (oldEnabled === undefined) delete process.env.MARKET_WORKER_ENABLED;
+    else process.env.MARKET_WORKER_ENABLED = oldEnabled;
+    if (oldInstance === undefined) delete process.env.NODE_APP_INSTANCE;
+    else process.env.NODE_APP_INSTANCE = oldInstance;
   });
 
   test('continues processing other symbols after an individual history failure', async () => {
@@ -106,6 +122,9 @@ describe('19:00 Tehran market history backfill', () => {
       historyErrors: 1
     });
     expect(ensureMarketDailyHistory).toHaveBeenCalledTimes(2);
-    expect(updateMarketDaily).toHaveBeenCalledTimes(1);
+    expect(prisma.marketDaily.upsert).toHaveBeenCalledTimes(2);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
   });
 });
