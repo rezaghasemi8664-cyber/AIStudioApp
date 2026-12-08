@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getDailyFilters } from '../services/dailyFiltersService';
+import { getDailyFilters, getDailyScreenerUniverse } from '../services/dailyFiltersService';
 import { getSocket } from '../services/socketService';
 import type { DailyFilterRow } from '../services/dailyFiltersService';
 
@@ -64,6 +64,10 @@ const sortValue = (row: DailyFilterRow, key: SortKey): number | string => {
 
 const ProfessionalScreener: React.FC = () => {
   const [filters, setFilters] = useState<FilterView[]>([]);
+  const [universeRows, setUniverseRows] = useState<DailyFilterRow[]>([]);
+  const [universeAvailable, setUniverseAvailable] = useState(false);
+  const [universeCount, setUniverseCount] = useState(0);
+  const [universeUpdatedAt, setUniverseUpdatedAt] = useState<string | null>(null);
   const [active, setActive] = useState('high-buy-power');
   const [marketOpen, setMarketOpen] = useState(false);
   const [dataStatus, setDataStatus] = useState<'LIVE' | 'CACHED' | 'UNAVAILABLE'>('UNAVAILABLE');
@@ -87,8 +91,12 @@ const ProfessionalScreener: React.FC = () => {
       if (force) setRefreshing(true);
       else setLoading(true);
       setError('');
-      const result = await getDailyFilters(force);
+      const [result, universe] = await Promise.all([getDailyFilters(force), getDailyScreenerUniverse()]);
       setFilters(result.filters || []);
+      setUniverseRows(universe.success && Array.isArray(universe.rows) ? universe.rows : []);
+      setUniverseAvailable(Boolean(universe.success && Array.isArray(universe.rows)));
+      setUniverseCount(Number(universe.meta?.symbolCount || universe.rows?.length || 0));
+      setUniverseUpdatedAt(universe.meta?.snapshotUpdatedAt || null);
       setMarketOpen(Boolean(result.marketStatus?.isOpen));
       setDataStatus(result.meta?.status || 'UNAVAILABLE');
       setDataSource(result.meta?.source);
@@ -125,10 +133,7 @@ const ProfessionalScreener: React.FC = () => {
     };
   }, []);
 
-  const sourceRows = useMemo(() => {
-    const selected = filters.find((item) => item.id === active) || filters[0];
-    return selected?.rows || [];
-  }, [filters, active]);
+  const sourceRows = universeRows;
 
   const rows = useMemo(() => {
     const minChangeValue = minChange === '' ? null : Number(minChange);
@@ -212,7 +217,7 @@ const ProfessionalScreener: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <article className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 lg:col-span-3">
           <div className="mb-4 flex items-center justify-between gap-3">
-            <div><h2 className="font-black text-[var(--color-text-primary)]">معیارهای غربال</h2><p className="text-xs text-slate-500">ترکیب چند معیار برای رسیدن به فهرست دقیق‌تر</p></div>
+            <div><h2 className="font-black text-[var(--color-text-primary)]">معیارهای غربال</h2><p className="text-xs text-slate-500">ترکیب معیارها روی تمام نمادهای snapshot مرکزی ALL SYMBOLS</p></div>
             <button onClick={reset} className="text-xs font-bold text-sky-300">پاک‌سازی فیلترها</button>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -238,18 +243,19 @@ const ProfessionalScreener: React.FC = () => {
 
       <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div><h2 className="font-black text-[var(--color-text-primary)]">منبع اولیه غربال</h2><p className="text-xs text-slate-500">فیلترهای واقعی بازار موجود در سرویس فعلی</p></div>
+          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای آماده بازار</h2><p className="text-xs text-slate-500">این فهرست‌ها مستقل‌اند؛ فیلترساز اختصاصی روی کل نمادهای کش ALL SYMBOLS اجرا می‌شود.</p></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; const isActive = active === item.id; return <button key={item.id} onClick={() => setActive(item.id)} aria-pressed={isActive} style={{ backgroundColor: palette, borderColor: isActive ? '#ffffff' : 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: isActive ? '0 0 0 2px rgba(255,255,255,0.95), 0 4px 14px rgba(15,23,42,0.22)' : '0 2px 7px rgba(15,23,42,0.12)' }} className={`w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 ${isActive ? 'ring-2 ring-offset-2 ring-white dark:ring-offset-slate-950' : ''}`}>{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></button>; })}</div>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">کل نمادهای کش</div><div className="mt-1 text-xl font-black text-slate-200">{fmt(universeCount)}</div></div>
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">نتیجه غربال</div><div className="mt-1 text-xl font-black text-slate-200">{fmt(rows.length)}</div></div>
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">مثبت</div><div className="mt-1 text-xl font-black text-emerald-400">{fmt(rows.filter((row) => row.lastChangePercent > 0).length)}</div></div>
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">میانگین قدرت خرید</div><div className="mt-1 text-xl font-black text-sky-300">{rows.length ? fmt(rows.reduce((sum, row) => sum + (row.buyPower || 0), 0) / rows.length, 2) : '—'}</div></div>
-          <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">آخرین بروزرسانی</div><div className="mt-1 text-sm font-black text-slate-200">{selected?.updatedAt ? new Date(selected.updatedAt).toLocaleTimeString('fa-IR') : '—'}</div></div>
+          <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">آخرین بروزرسانی کش</div><div className="mt-1 text-sm font-black text-slate-200">{universeUpdatedAt ? new Date(universeUpdatedAt).toLocaleTimeString('fa-IR') : '—'}</div></div>
         </div>
 
-        {loading ? <div className="py-16 text-center text-sm text-slate-500">در حال دریافت داده بازار…</div> : error ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-8 text-center text-sm text-rose-300">{error}<button onClick={() => void load(true)} disabled={refreshing} className="mr-3 inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 disabled:opacity-50">{refreshing ? <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}{refreshing ? 'در حال تلاش…' : 'تلاش مجدد'}</button></div> : dataStatus === 'UNAVAILABLE' ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-10 text-center text-sm text-rose-300">داده واقعی غربالگر در حال حاضر از منبع بازار در دسترس نیست؛ هیچ مقدار ساختگی نمایش داده نمی‌شود.</div> : !rows.length ? <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-10 text-center text-sm text-slate-500">با معیارهای فعلی نمادی پیدا نشد.</div> : (
+        {loading ? <div className="py-16 text-center text-sm text-slate-500">در حال دریافت داده بازار…</div> : error ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-8 text-center text-sm text-rose-300">{error}<button onClick={() => void load(true)} disabled={refreshing} className="mr-3 inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 disabled:opacity-50">{refreshing ? <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}{refreshing ? 'در حال تلاش…' : 'تلاش مجدد'}</button></div> : !universeAvailable ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-10 text-center text-sm text-rose-300">کش کامل ALL SYMBOLS در دسترس نیست؛ فیلترساز برای جلوگیری از نمایش نتایج ناقص اجرا نشده است.</div> : dataStatus === 'UNAVAILABLE' ? <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-10 text-center text-sm text-rose-300">داده واقعی غربالگر در حال حاضر از منبع بازار در دسترس نیست؛ هیچ مقدار ساختگی نمایش داده نمی‌شود.</div> : !rows.length ? <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-10 text-center text-sm text-slate-500">با معیارهای فعلی نمادی پیدا نشد.</div> : (
           <div className="overflow-x-auto rounded-2xl border border-white/5">
             <table className="min-w-[1150px] w-full text-xs text-right">
               <thead className="bg-white/[0.03] text-slate-500"><tr>{['#','نماد','قدرت خرید','آخرین','پایانی','تغییر','حجم','ارزش','حجم ماه','P/E','خرید حقیقی','فروش حقیقی'].map((heading) => <th key={heading} className="px-3 py-3 font-bold">{heading}</th>)}</tr></thead>
