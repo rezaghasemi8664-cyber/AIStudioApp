@@ -128,9 +128,8 @@ describe('Intraday engine worker integration', () => {
     });
     expect(result.count).toBe(0);
     expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
-    expect(prisma.marketScalpingOpportunity.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { marketDate, status: 'ACTIVE', strategyName: { startsWith: 'scalping:intraday:' } }
-    }));
+    expect(prisma.marketScalpingOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   test('does not expire Intraday rows if the history scan fails', async () => {
@@ -152,8 +151,9 @@ describe('Intraday engine worker integration', () => {
       evaluate: () => ({ signal: 'BUY', score: 99, rewardRiskRatio: 2 })
     });
     expect(result.count).toBe(0);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].type).toBe('expire');
+    expect(calls).toHaveLength(0);
+    expect(prisma.marketScalpingOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   test('scans all eligible symbols in bounded batches instead of stopping at 100', async () => {
