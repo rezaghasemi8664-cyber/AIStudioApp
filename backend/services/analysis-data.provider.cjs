@@ -444,7 +444,7 @@ async function recoverIncompleteHistory({
     await persistHistory(records);
     const refreshedRows = asArray(await readStoredHistory());
     const refreshedValidCount = normalizeCandles(refreshedRows).length;
-    const rows = refreshedValidCount > storedValidCount ? refreshedRows : records.map(record => ({
+    const rows = refreshedValidCount > storedValidCount ? refreshedRows : records.slice().reverse().map(record => ({
       ...record,
       source: 'BRS-backfill'
     }));
