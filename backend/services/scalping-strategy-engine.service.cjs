@@ -119,6 +119,11 @@ function evaluateIntraday(item, options = {}) {
   const realSell = Math.max(0, number(item && item.realSellVolume, 0));
   const realTotal = realBuy + realSell;
   const realFlow = realTotal > 0 ? (realBuy - realSell) / realTotal : null;
+  // Setup confirmation is based on the three fresh, volume-weighted intraday
+  // intervals. Prefer that evidence for scoring; daily cumulative flow is
+  // retained as context, but must not veto an otherwise confirmed setup.
+  const intradayWindowFlow = number(setup.confirmation && setup.confirmation.aggregateRealFlowRatio);
+  const flowForScoring = intradayWindowFlow !== null ? intradayWindowFlow : realFlow;
   const pct = yesterday > 0 && last > 0 ? ((last - yesterday) / yesterday) * 100 : null;
   const valid = [last, close, yesterday, open, high, low].every(Number.isFinite) &&
     last > 0 && close > 0 && yesterday > 0 && high >= low && last >= low && last <= high;
@@ -132,20 +137,19 @@ function evaluateIntraday(item, options = {}) {
   const factors = {
     momentum: pct > 0 ? clamp(pct / 3) : 0,
     volume: rvol === null ? 0 : clamp((rvol - 0.8) / 1.2),
-    realFlow: realFlow === null ? 0 : clamp(realFlow / 0.35),
+    realFlow: flowForScoring === null ? 0 : clamp(flowForScoring / 0.35),
     relativeStrength: relativeStrength === null ? 0 : clamp(relativeStrength / 2),
     technical: setup.confirmed === true && position >= 0.55 && position <= 0.95 ? 1 : 0,
     liquidity: clamp((Math.log10(Math.max(value, 1)) - 7) / 3) * clamp(trades / 100),
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.intraday, factors);
-  const flowSupportsBuy = realFlow !== null && realFlow > 0;
   const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength > 0;
-  const signal = rr.valid && result.score >= MIN_SCORE && pct > 0 && flowSupportsBuy && relativeStrengthConfirmed ? 'BUY' : 'NONE';
+  const signal = rr.valid && result.score >= MIN_SCORE && pct > 0 && relativeStrengthConfirmed ? 'BUY' : 'NONE';
   return {
     engine: 'INTRADAY', signal, score: result.score, components: result.components,
     reason: signal === 'BUY' ? 'CONFIRMED_INTRADAY_SETUP' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET')),
-    rewardRiskRatio: rr.rewardRiskRatio || null, pct, realFlowRatio: realFlow, relativeVolume: rvol
+    rewardRiskRatio: rr.rewardRiskRatio || null, pct, realFlowRatio: realFlow, intradayWindowFlowRatio: intradayWindowFlow, relativeVolume: rvol
   };
 }
 

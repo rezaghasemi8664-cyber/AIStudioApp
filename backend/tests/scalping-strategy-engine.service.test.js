@@ -63,18 +63,30 @@ describe('scalping strategy engine policy', () => {
     expect(result.reason).toBe('INSUFFICIENT_DAILY_HISTORY');
   });
 
-  test('does not score negative real-money flow as positive intraday evidence', () => {
+  test('uses confirmed short-window flow for scoring and does not hard-reject negative daily flow', () => {
     const item = {
       lastPrice: 105, closePrice: 104, yesterday: 100, open: 102,
       high: 106, low: 100, volume: 3000000, value: 500000000,
       tradeCount: 500, realBuyVolume: 200000, realSellVolume: 800000
     };
+    const setup = {
+      confirmed: true, pattern: 'PULLBACK_REVERSAL',
+      entryPrice: 104, targetPrice: 112, stopLossPrice: 99,
+      confirmation: { aggregateRealFlowRatio: 0.2 }
+    };
     const result = evaluateIntraday(item, {
-      averageVolume20d: 1000000, relativeStrengthPct: 2,
-      setup: { confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 112, stopLossPrice: 99 }
+      averageVolume20d: 1000000, relativeStrengthPct: 2, setup
     });
-    expect(result.signal).toBe('NONE');
-    expect(result.components.realFlow).toBeLessThan(20);
+    expect(result.realFlowRatio).toBeLessThan(0);
+    expect(result.intradayWindowFlowRatio).toBe(0.2);
+    expect(result.components.realFlow).toBeGreaterThan(0);
+    expect(result.score).toBeGreaterThanOrEqual(MIN_SCORE);
+    expect(result.signal).toBe('BUY');
+
+    const neutralDailyFlow = evaluateIntraday({
+      ...item, realBuyVolume: 500000, realSellVolume: 500000
+    }, { averageVolume20d: 1000000, relativeStrengthPct: 2, setup });
+    expect(neutralDailyFlow.signal).toBe('BUY');
   });
 
   test('requires positive, available broad-market relative strength for Intraday BUY', () => {
