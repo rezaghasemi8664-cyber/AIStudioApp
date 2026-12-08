@@ -42,19 +42,19 @@ describe('scalping setup detectors', () => {
     expect(result.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
   });
 
-  test('accepts four snapshots at the maximum allowed 150s cadence and freshness boundary', () => {
+  test('accepts four snapshots at the maximum allowed 180s cadence and freshness boundary', () => {
     const now = Date.now();
-    // Three 150s intervals plus a 150s-old newest sample means the oldest
-    // valid sample is exactly 10 minutes old.
+    // Three 180s intervals plus a 180s-old newest sample means the oldest
+    // valid sample is exactly 12 minutes old.
     const delayed = [0, 1, 2, 3].map(i => ({
-      timestamp: now - 150000 - (3 - i) * 150000,
+      timestamp: now - 180000 - (3 - i) * 180000,
       lastPrice: [150, 150, 149, 151][i],
       realBuyVolume: 1000 + i * 20,
       realSellVolume: 1000 + i * 10
     }));
 
-    expect(MAX_SNAPSHOT_AGE_MS).toBe(150 * 1000);
-    expect(MAX_INTRADAY_WINDOW_MS).toBe(10 * 60 * 1000);
+    expect(MAX_SNAPSHOT_AGE_MS).toBe(180 * 1000);
+    expect(MAX_INTRADAY_WINDOW_MS).toBe(12 * 60 * 1000);
     const result = detectIntradaySetup({
       snapshots: delayed, candles: candles(), priceLevels: levels, now
     });
