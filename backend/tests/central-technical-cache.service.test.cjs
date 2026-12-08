@@ -5,8 +5,21 @@ const {
   mapWithConcurrency,
   buildAndPublishTechnicalCache
 } = require('../services/central-technical-cache.service.cjs');
+const { parseMarketHistoryDate } = require('../services/market-daily-history.service.cjs');
 
 describe('central technical cache helpers', () => {
+  test('converts Jalali BRS history dates to Gregorian MarketDaily dates', () => {
+    expect(parseMarketHistoryDate('1405-09-15').toISOString()).toBe('2026-12-06T00:00:00.000Z');
+    expect(parseMarketHistoryDate('1405-09-17').toISOString()).toBe('2026-12-08T00:00:00.000Z');
+    expect(parseMarketHistoryDate('1403-12-30').toISOString()).toBe('2025-03-20T00:00:00.000Z');
+  });
+
+  test('preserves Gregorian history dates and rejects invalid calendar dates', () => {
+    expect(parseMarketHistoryDate('2026-12-08').toISOString()).toBe('2026-12-08T00:00:00.000Z');
+    expect(parseMarketHistoryDate('1405-12-30')).toBeNull();
+    expect(parseMarketHistoryDate('2026-02-31')).toBeNull();
+  });
+
   test('normalizes Tehran market date keys as UTC date-only values', () => {
     expect(normalizeMarketDate('2026-12-08').toISOString()).toBe('2026-12-08T00:00:00.000Z');
     expect(() => normalizeMarketDate('2026-02-31')).toThrow('not a valid calendar date');
