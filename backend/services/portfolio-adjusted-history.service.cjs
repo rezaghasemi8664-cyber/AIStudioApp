@@ -74,7 +74,7 @@ async function writeSyncState(prisma, symbol, marketDate, status, rows, successf
   });
 }
 
-async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS }) {
+async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS, incremental = false }) {
   const normalizedSymbol = String(symbol || '').trim().toUpperCase();
   if (!isUsableMarketSymbol(normalizedSymbol)) return { symbol: normalizedSymbol, status: 'INVALID_SYMBOL', rows: [] };
   if (!brsService || typeof brsService.getAdjustedDailyCandlestick !== 'function') {
@@ -85,7 +85,8 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
   const existingRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate);
   const state = await prisma.marketDailyAdjustedSync.findUnique({ where: { symbol: normalizedSymbol } });
 
-  if (isOneYearCovered(existingRows, startDate, marketDate)) {
+  const hasFullCoverage = isOneYearCovered(existingRows, startDate, marketDate);
+  if (hasFullCoverage && !incremental) {
     if (!state || state.status !== 'COMPLETE') {
       await writeSyncState(prisma, normalizedSymbol, marketDate, 'COMPLETE', existingRows, false);
     }
@@ -116,7 +117,18 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
     const candle = normalizeAdjustedCandle(source, normalizedSymbol, startDate, marketDate);
     if (candle) byDate.set(candle.date.toISOString(), candle);
   }
-  const candles = Array.from(byDate.values()).sort((a, b) => a.date - b.date);
+  let candles = Array.from(byDate.values()).sort((a, b) => a.date - b.date);
+  if (incremental && existingRows.length) {
+    const newestStored = existingRows.reduce((latest, row) => {
+      const date = row.date instanceof Date ? row.date : new Date(row.date);
+      return !latest || date > latest ? date : latest;
+    }, null);
+    if (newestStored) candles = candles.filter(candle => candle.date > newestStored);
+  }
+  if (!candles.length && incremental) {
+    await writeSyncState(prisma, normalizedSymbol, marketDate, hasFullCoverage ? 'COMPLETE' : 'PARTIAL', existingRows, true);
+    return { symbol: normalizedSymbol, status: hasFullCoverage ? 'NO_NEW_CANDLES' : 'PARTIAL', rows: existingRows, receivedCandles: response.data.length };
+  }
   if (!candles.length) {
     await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false);
     return { symbol: normalizedSymbol, status: 'FAILED', reason: 'NO_VALID_ADJUSTED_CANDLES', rows: existingRows };
