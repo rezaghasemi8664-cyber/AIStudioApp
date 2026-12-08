@@ -8,8 +8,27 @@ const {
   getActiveTechnicalSnapshots
 } = require('../services/central-technical-cache.service.cjs');
 const { parseMarketHistoryDate } = require('../services/market-daily-history.service.cjs');
+const { createTechnicalHistorySignature } = require('../services/technical-history-signature.service.cjs');
 
 describe('central technical cache helpers', () => {
+  test('creates a stable signature across Date and numeric/BigInt storage representations', () => {
+    const date = new Date('2026-12-08T00:00:00.000Z');
+    const fromCache = createTechnicalHistorySignature([{
+      date, open: 100, high: 110, low: 90, close: 105, volume: BigInt(123456)
+    }]);
+    const fromProvider = createTechnicalHistorySignature([{
+      date: '2026-12-08', open: 100, high: 110, low: 90, close: 105, volume: 123456
+    }]);
+    expect(fromCache).toBe(fromProvider);
+    expect(createTechnicalHistorySignature([{
+      date: '2026-12-08', open: 100, high: 110, low: 90, close: 106, volume: 123456
+    }])).not.toBe(fromProvider);
+  });
+
+  test('rejects candles without a canonical date or numeric OHLCV', () => {
+    expect(createTechnicalHistorySignature([{ open: 1, high: 2, low: 1, close: 2, volume: 3 }])).toBeNull();
+  });
+
   test('converts Jalali BRS history dates to Gregorian MarketDaily dates', () => {
     expect(parseMarketHistoryDate('1405-09-15').toISOString()).toBe('2026-12-06T00:00:00.000Z');
     expect(parseMarketHistoryDate('1405-09-17').toISOString()).toBe('2026-12-08T00:00:00.000Z');
