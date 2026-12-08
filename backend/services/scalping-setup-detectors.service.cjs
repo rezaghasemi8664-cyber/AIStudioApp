@@ -3,10 +3,11 @@
 // Fail-closed setup detection. Four cumulative snapshots produce three validated
 // intervals; at least two must contain trades and aggregate net real flow must be positive.
 const MIN_INTRADAY_SNAPSHOTS = 4;
-// The worker runs shortly after the latest 2-minute snapshot. Four snapshots
-// span 6 minutes; allow up to 2 minutes of scheduling delay while keeping
-// each adjacent gap and the newest snapshot age strictly bounded at 150s.
-const MAX_INTRADAY_WINDOW_MS = 8 * 60 * 1000;
+// Four snapshots contain three intervals. Each interval may be as long as
+// 150s and the newest snapshot may itself be 150s old, so the oldest of the
+// four can legitimately be up to 10 minutes old (3 * 150s + 150s).
+// Keep this window mathematically aligned with MAX_SNAPSHOT_AGE_MS.
+const MAX_INTRADAY_WINDOW_MS = 10 * 60 * 1000;
 const MAX_SNAPSHOT_AGE_MS = 150 * 1000;
 
 function n(value) {
