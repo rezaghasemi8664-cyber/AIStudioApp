@@ -4,7 +4,8 @@ const {
   normalizeAdjustedCandle,
   isOneYearCovered,
   syncPortfolioAdjustedSymbol,
-  getPortfolioAdjustedHistory
+  getPortfolioAdjustedHistory,
+  runPortfolioAdjustedHistoryRefresh
 } = require('../services/portfolio-adjusted-history.service.cjs');
 
 function candle(date, close = 100) {
