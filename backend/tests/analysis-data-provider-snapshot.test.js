@@ -6,7 +6,8 @@ jest.mock('../services/brs.service.cjs', () => ({
   getAdjustedDailyCandlestick: jest.fn()
 }));
 jest.mock('../services/sharedMarket.service.cjs', () => ({
-  getSymbolHistory: jest.fn()
+  getSymbolHistory: jest.fn(),
+  getAdjustedSymbolHistory: jest.fn()
 }));
 jest.mock('../services/allSymbolsSnapshot.service.cjs', () => ({
   searchSymbol: jest.fn()
@@ -34,6 +35,7 @@ describe('analysis market quote source', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     sharedMarket.getSymbolHistory.mockResolvedValue([]);
+    sharedMarket.getAdjustedSymbolHistory.mockResolvedValue([]);
     brs.getAdjustedDailyCandlestick.mockResolvedValue({ data: [], _meta: { source: 'adjusted-history' } });
   });
 
@@ -84,7 +86,9 @@ describe('analysis market quote source', () => {
     expect(brs.getSymbolData).not.toHaveBeenCalled();
     expect(sharedMarket.getSymbolHistory).toHaveBeenCalledWith('فولاد', 120);
     expect(brs.getSymbolHistory).not.toHaveBeenCalled();
-    expect(brs.getAdjustedDailyCandlestick).toHaveBeenCalledWith('فولاد', 120);
+    expect(sharedMarket.getAdjustedSymbolHistory).toHaveBeenCalledWith('فولاد', 120);
+    expect(brs.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
+    expect(result.sources.adjustedHistory).toBe('MarketDailyAdjusted');
     expect(result.meta.market.source).toBe('all-symbols-snapshot');
   });
 
