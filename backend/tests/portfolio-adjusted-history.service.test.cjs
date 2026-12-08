@@ -88,6 +88,28 @@ describe('portfolio adjusted history service', () => {
     expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
   });
 
+
+  test('incremental refresh requests only the active portfolio symbol set and writes only newer candles', async () => {
+    const rows = [
+      { symbol: 'AAA', date: new Date('2025-12-09T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 },
+      { symbol: 'AAA', date: new Date('2026-12-07T00:00:00.000Z'), open: 119, high: 122, low: 118, close: 120 }
+    ];
+    const { prisma, calls } = createPrisma({ rows });
+    prisma.user = { findMany: jest.fn().mockResolvedValue([{ marketSummary: JSON.stringify({ portfolio: {
+      items: [{ symbol: 'AAA' }, { symbol: 'AAA' }, { symbol: 'BBB' }],
+      soldTrades: [{ symbol: 'CCC' }]
+    } }) }]) };
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
+      data: [candle('1405-09-16', 121), candle('1405-09-17', 122)]
+    }) };
+    const result = await runPortfolioAdjustedHistoryRefresh({
+      prisma, brsService, now: new Date('2026-12-08T08:00:00.000Z')
+    });
+    expect(result.totalSymbols).toBe(3);
+    expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledTimes(3);
+    expect(calls.upserts.every(call => call.create.date > new Date('2026-12-07T00:00:00.000Z') || call.create.symbol !== 'AAA')).toBe(true);
+  });
+
   test('portfolio reader fetches adjusted data once for a missing symbol', async () => {
     const { prisma } = createPrisma();
     const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
