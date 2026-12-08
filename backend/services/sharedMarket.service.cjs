@@ -3,6 +3,7 @@
 const prisma = require('../config/prisma.cjs');
 const marketSnapshotService = require('./marketSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
+const centralTechnicalCache = require('./central-technical-cache.service.cjs');
 
 function decimalToNumber(value) {
   if (value == null) return null;
@@ -267,6 +268,10 @@ async function getSymbolHistory(symbol, limit = 60) {
   }));
 }
 
+async function getActiveTechnicalSnapshot(symbol) {
+  return centralTechnicalCache.getActiveTechnicalSnapshot(prisma, symbol);
+}
+
 async function getAdjustedSymbolHistory(symbol, limit = 60) {
   const name = String(symbol || '').trim();
   if (!name) return [];
@@ -348,6 +353,7 @@ module.exports = {
   getBreadth,
   getSymbolHistory,
   getAdjustedSymbolHistory,
+  getActiveTechnicalSnapshot,
   getIndustries,
   getScalpingOpportunities,
   isMarketAnalyticsEligible,
