@@ -334,6 +334,19 @@ describe('getActiveTechnicalSnapshots', () => {
     expect(result.missingSymbols).toEqual(['BBB']);
   });
 
+  test('chunks large symbol lists below SQL Server parameter limits while reading one active version', async () => {
+    const symbols = Array.from({ length: 2105 }, (_, index) => `SYM${index}`);
+    const findMany = jest.fn().mockResolvedValue([]);
+    const result = await getActiveTechnicalSnapshots({
+      marketTechnicalCacheVersion: { findFirst: jest.fn().mockResolvedValue({ id: 92 }) },
+      marketTechnicalCacheSymbol: { findMany }
+    }, symbols);
+
+    expect(findMany).toHaveBeenCalledTimes(3);
+    expect(findMany.mock.calls.map(call => call[0].where.symbol.in.length)).toEqual([1000, 1000, 105]);
+    expect(result.missingSymbols).toHaveLength(2105);
+  });
+
   test('returns all requested symbols as missing when no active version exists', async () => {
     const findMany = jest.fn();
     const result = await getActiveTechnicalSnapshots({
