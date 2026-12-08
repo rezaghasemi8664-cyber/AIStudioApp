@@ -6,6 +6,7 @@ const { evaluateSwing, MIN_SCORE } = require('./scalping-strategy-engine.service
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateSwingRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 const { ensureMarketDailyHistory, isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
+const { getMarketSessionProgress } = require('./market-session-clock.service.cjs');
 
 // Backward-compatible option; the default production scan is intentionally unbounded.
 const MAX_SWING_SYMBOLS_PER_RUN = Number.MAX_SAFE_INTEGER;
@@ -42,7 +43,8 @@ async function updateSwingScalpingOpportunities({
   maxSymbols = MAX_SWING_SYMBOLS_PER_RUN,
   calculateLevels = calculateSwingScalpingPriceLevels,
   detectSetups = detectSwingSetups,
-  evaluate = evaluateSwing
+  evaluate = evaluateSwing,
+  now = new Date()
 } = {}) {
   if (!prisma || !prisma.marketDaily || !prisma.marketScalpingOpportunity) {
     throw new TypeError('Prisma market models are required');
@@ -89,6 +91,17 @@ async function updateSwingScalpingOpportunities({
     diagnostics.volumeBaseline += 1;
 
     const currentPrice = finite(item.lastPrice);
+    // BRS volume is cumulative for the current session, while averageVolume20d
+    // represents complete prior sessions. Compare like-for-like by scaling
+    // the historical daily baseline to elapsed Tehran session time. The 20%
+    // floor avoids an aggressive volume boost in the first few minutes.
+    const sessionProgress = getMarketSessionProgress(now);
+    const volumeElapsedFraction = sessionProgress
+      ? Math.max(0.2, sessionProgress.elapsedFraction)
+      : null;
+    const relativeVolume = volumeElapsedFraction !== null
+      ? finite(item.volume) / (averageVolume20d * volumeElapsedFraction)
+      : null;
     const setup = detectSetups({ candles, averageVolume20d, deferPriceLevels: true });
     if (!setup || setup.confirmed !== true) { reject('NO_CONFIRMED_SETUP'); continue; }
     diagnostics.setups += 1;
@@ -105,7 +118,7 @@ async function updateSwingScalpingOpportunities({
 
     const relativeStrength = calculateSwingRelativeStrength(candles, marketIndexSnapshots, marketDate);
     if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
-    const result = evaluate(item, { setup: confirmedSetup, dailyCandles: candles, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
+    const result = evaluate(item, { setup: confirmedSetup, dailyCandles: candles, averageVolume20d, relativeVolume, volumeElapsedFraction, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
     if (result.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') {
       diagnostics.relativeStrengthRejected += 1;
@@ -138,6 +151,8 @@ async function updateSwingScalpingOpportunities({
         atr14: result.atr14,
         momentumPct: result.momentumPct,
         averageVolume20d,
+        relativeVolume,
+        volumeElapsedFraction,
         relativeStrength
       },
       confirmation: setup.confirmation,
