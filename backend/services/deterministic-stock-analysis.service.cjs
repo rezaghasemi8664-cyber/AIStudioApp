@@ -2,6 +2,8 @@
 
 const provider = require('./analysis-data.provider.cjs');
 const technical = require('./technical-analysis.v11.service.cjs');
+const sharedMarket = require('./sharedMarket.service.cjs');
+const { getCachedTechnicalAnalysis } = require('./technical-analysis-cache-reader.service.cjs');
 
 function num(value) {
   const n = Number(value);
@@ -541,7 +543,15 @@ async function analyzeStock(params = {}) {
     throw Object.assign(new Error('تاریخچه معتبر برای تحلیل تکنیکال کافی نیست.'), { statusCode: 422, code: 'INSUFFICIENT_VALID_HISTORY', dataQuality: data.dataQuality, source: data.sources });
   }
 
-  const result = technical.analyze(data.candles, {
+  const cacheResult = await getCachedTechnicalAnalysis({
+    symbol,
+    candles: data.candles,
+    historyCount,
+    lookback: params.lookback,
+    rsiPeriod: params.rsiPeriod,
+    getSnapshot: sharedMarket.getActiveTechnicalSnapshot,
+  });
+  const result = cacheResult.analysis || technical.analyze(data.candles, {
     lookback: params.lookback === undefined ? undefined : Number(params.lookback),
     rsiPeriod: params.rsiPeriod === undefined ? undefined : Number(params.rsiPeriod),
   });
@@ -634,6 +644,12 @@ async function analyzeStock(params = {}) {
     dailySummary: marketData.dailySummary,
     adjustedDailyCandle: marketData.adjustedDailyCandle,
     indicators: result.indicators,
+    technicalCache: {
+      used: !!cacheResult.analysis,
+      reason: cacheResult.reason,
+      versionId: cacheResult.versionId || null,
+      calculatedAt: cacheResult.calculatedAt || null,
+    },
     supportResistance: result.supportResistance,
     riskWarnings: [...(result.riskWarnings || []), ...decision.riskWarnings],
     dataQualityWarnings: warning ? [warning] : [],
