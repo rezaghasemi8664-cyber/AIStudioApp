@@ -67,7 +67,7 @@ describe('portfolio history backfill service', () => {
     const marketDate = new Date('2026-12-08T00:00:00.000Z');
     const startDate = new Date('2025-12-08T00:00:00.000Z');
     const { prisma, calls } = createPrisma({ rows: [
-      { ...candle(100), date: new Date(startDate.getTime() - 86400000) },
+      { ...candle(100), date: new Date(startDate.getTime() + 2 * 86400000) },
       { ...candle(101), date: new Date('2026-12-07T00:00:00.000Z') }
     ] });
     const brsService = { getSymbolHistory: jest.fn() };
