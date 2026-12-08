@@ -20,7 +20,12 @@ async function getCachedTechnicalAnalysis({
   const requestedSignature = createTechnicalHistorySignature(candles);
   if (!requestedSignature) return { analysis: null, reason: 'INVALID_HISTORY_SIGNATURE' };
 
-  const snapshot = await getSnapshot(String(symbol || '').trim());
+  let snapshot = null;
+  try {
+    snapshot = await getSnapshot(String(symbol || '').trim());
+  } catch (_) {
+    return { analysis: null, reason: 'CACHE_READ_ERROR' };
+  }
   if (!snapshot || !snapshot.analysis || snapshot.analysis.success !== true) {
     return { analysis: null, reason: 'CACHE_MISS' };
   }
