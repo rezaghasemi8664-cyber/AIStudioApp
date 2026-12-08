@@ -1,6 +1,8 @@
 'use strict';
 
 const MIN_SCORE = 75;
+const MIN_SWING_SCORE = 72;
+const MIN_SWING_RELATIVE_STRENGTH_PCT = -0.5;
 const MIN_REWARD_RISK_RATIO = 1.5;
 const MIN_DAILY_CANDLES_FOR_SWING = 50;
 
@@ -190,17 +192,25 @@ function evaluateSwing(item, options = {}) {
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.swing, factors);
-  const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength > 0;
-  const signal = rr.valid && result.score >= MIN_SCORE && uptrend && realFlow !== null && realFlow > 0 && relativeStrengthConfirmed ? 'BUY' : 'NONE';
+  const relativeStrengthAvailable = relativeStrength !== null;
+  const relativeStrengthAcceptable = relativeStrengthAvailable &&
+    relativeStrength >= MIN_SWING_RELATIVE_STRENGTH_PCT;
+  const signal = rr.valid && result.score >= MIN_SWING_SCORE && uptrend &&
+    realFlow !== null && realFlow > 0 && relativeStrengthAcceptable ? 'BUY' : 'NONE';
+  const relativeStrengthReason = !relativeStrengthAvailable
+    ? 'RELATIVE_STRENGTH_UNAVAILABLE'
+    : (relativeStrength < MIN_SWING_RELATIVE_STRENGTH_PCT ? 'RELATIVE_STRENGTH_TOO_WEAK' : null);
   return {
     engine: 'SWING', signal, score: result.score, components: result.components,
-    reason: signal === 'BUY' ? 'CONFIRMED_SWING_SETUP' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || (uptrend ? 'CONSERVATIVE_FILTERS_NOT_MET' : 'UPTREND_NOT_CONFIRMED'))),
+    reason: signal === 'BUY' ? 'CONFIRMED_SWING_SETUP' : (relativeStrengthReason || (rr.reason || (uptrend ? 'CONSERVATIVE_FILTERS_NOT_MET' : 'UPTREND_NOT_CONFIRMED'))),
     rewardRiskRatio: rr.rewardRiskRatio || null, ema20, ema50, rsi14, atr14: currentAtr, momentumPct, relativeVolume
   };
 }
 
 module.exports = {
   MIN_SCORE,
+  MIN_SWING_SCORE,
+  MIN_SWING_RELATIVE_STRENGTH_PCT,
   MIN_REWARD_RISK_RATIO,
   MIN_DAILY_CANDLES_FOR_SWING,
   WEIGHTS,
