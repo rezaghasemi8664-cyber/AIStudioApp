@@ -8,7 +8,6 @@ const prisma = prismaModule.prisma || prismaModule;
 const allSymbolsSnapshotService = require('../services/allSymbolsSnapshot.service.cjs');
 const portfolioCache = require('../services/portfolioCache.service.cjs');
 const portfolioHistoryLoads = new Map();
-const { parseMarketHistoryDate } = require('../services/market-daily-history.service.cjs');
 const { getTehranDateOnly } = require('../services/portfolio-history-backfill.service.cjs');
 
 function getUserId(req) {
