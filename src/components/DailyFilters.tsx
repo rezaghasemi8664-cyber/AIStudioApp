@@ -21,7 +21,7 @@ type Preset = {
   sector: string;
   search: string;
   minRsi: string; maxRsi: string; minTechnicalScore: string;
-  technicalTrend: string; macdCrossover: string; priceVsSma20: string; priceVsSma50: string;
+  technicalTrend: string; macdCrossover: string; macdDirection: string; bollingerPosition: string; priceVsSma20: string; priceVsSma50: string; priceVsEma20: string; priceVsEma50: string;
 };
 type FilterView = {
   id: string;
@@ -102,6 +102,10 @@ const ProfessionalScreener: React.FC = () => {
   const [minTechnicalScore, setMinTechnicalScore] = useState('');
   const [technicalTrend, setTechnicalTrend] = useState('');
   const [macdCrossover, setMacdCrossover] = useState('');
+  const [macdDirection, setMacdDirection] = useState('');
+  const [bollingerPosition, setBollingerPosition] = useState('');
+  const [priceVsEma20, setPriceVsEma20] = useState('');
+  const [priceVsEma50, setPriceVsEma50] = useState('');
   const [priceVsSma20, setPriceVsSma20] = useState('');
   const [priceVsSma50, setPriceVsSma50] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('change');
@@ -203,8 +207,12 @@ const ProfessionalScreener: React.FC = () => {
       .filter((row) => minTechnicalScoreValue === null || (row.technicalCacheAvailable === true && Number.isFinite(minTechnicalScoreValue) && row.technicalScore != null && row.technicalScore >= minTechnicalScoreValue))
       .filter((row) => !technicalTrend || (row.technicalCacheAvailable === true && row.technicalTrend === technicalTrend))
       .filter((row) => !macdCrossover || (row.technicalCacheAvailable === true && row.macdCrossover === macdCrossover))
+      .filter((row) => !macdDirection || (row.technicalCacheAvailable === true && row.macdLine != null && (macdDirection === 'positive' ? row.macdLine > 0 : row.macdLine < 0)))
+      .filter((row) => !bollingerPosition || (row.technicalCacheAvailable === true && row.bollingerPosition === bollingerPosition))
       .filter((row) => !priceVsSma20 || (row.technicalCacheAvailable === true && row.sma20 != null && (priceVsSma20 === 'above' ? row.lastPrice > row.sma20 : row.lastPrice < row.sma20)))
       .filter((row) => !priceVsSma50 || (row.technicalCacheAvailable === true && row.sma50 != null && (priceVsSma50 === 'above' ? row.lastPrice > row.sma50 : row.lastPrice < row.sma50)))
+      .filter((row) => !priceVsEma20 || (row.technicalCacheAvailable === true && row.ema20 != null && (priceVsEma20 === 'above' ? row.lastPrice > row.ema20 : row.lastPrice < row.ema20)))
+      .filter((row) => !priceVsEma50 || (row.technicalCacheAvailable === true && row.ema50 != null && (priceVsEma50 === 'above' ? row.lastPrice > row.ema50 : row.lastPrice < row.ema50)))
       .sort((a, b) => {
         const av = sortValue(a, sortKey);
         const bv = sortValue(b, sortKey);
@@ -213,7 +221,7 @@ const ProfessionalScreener: React.FC = () => {
           : Number(av) - Number(bv);
         return sortDesc ? -comparison : comparison;
       });
-  }, [sourceRows, search, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, minRealMoneyFlow, minTradeValue, minRealBuyers, maxRealSellers, minFreeFloat, minVolumeToBaseRatio, sector, minRsi, maxRsi, minTechnicalScore, technicalTrend, macdCrossover, priceVsSma20, priceVsSma50, sortKey, sortDesc]);
+  }, [sourceRows, search, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, minRealMoneyFlow, minTradeValue, minRealBuyers, maxRealSellers, minFreeFloat, minVolumeToBaseRatio, sector, minRsi, maxRsi, minTechnicalScore, technicalTrend, macdCrossover, macdDirection, bollingerPosition, priceVsSma20, priceVsSma50, priceVsEma20, priceVsEma50, sortKey, sortDesc]);
 
   const selectedFilter = filters.find((item) => item.id === selectedFilterId) || null;
   const displayedRows = useMemo(() => {
@@ -243,7 +251,7 @@ const ProfessionalScreener: React.FC = () => {
     setMinVolumeToBaseRatio('');
     setSector('');
     setMinRsi(''); setMaxRsi(''); setMinTechnicalScore('');
-    setTechnicalTrend(''); setMacdCrossover(''); setPriceVsSma20(''); setPriceVsSma50('');
+    setTechnicalTrend(''); setMacdCrossover(''); setMacdDirection(''); setBollingerPosition(''); setPriceVsSma20(''); setPriceVsSma50(''); setPriceVsEma20(''); setPriceVsEma50('');
     setSelectedFilterId(null);
   };
 
@@ -252,7 +260,7 @@ const ProfessionalScreener: React.FC = () => {
     if (!label) return;
     const next: Preset[] = [
       ...presets.filter((item) => item.label !== label),
-      { id: `${Date.now()}`, label, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, minRealMoneyFlow, minTradeValue, minRealBuyers, maxRealSellers, minFreeFloat, minVolumeToBaseRatio, sector, search, minRsi, maxRsi, minTechnicalScore, technicalTrend, macdCrossover, priceVsSma20, priceVsSma50 },
+      { id: `${Date.now()}`, label, positiveOnly, minChange, minBuyPower, minVolumeRatio, maxPe, minRealMoneyFlow, minTradeValue, minRealBuyers, maxRealSellers, minFreeFloat, minVolumeToBaseRatio, sector, search, minRsi, maxRsi, minTechnicalScore, technicalTrend, macdCrossover, macdDirection, bollingerPosition, priceVsSma20, priceVsSma50, priceVsEma20, priceVsEma50 },
     ];
     setPresets(next);
     localStorage.setItem(PRESET_KEY, JSON.stringify(next));
@@ -273,7 +281,7 @@ const ProfessionalScreener: React.FC = () => {
     setMinVolumeToBaseRatio(preset.minVolumeToBaseRatio || '');
     setSector(preset.sector || '');
     setMinRsi(preset.minRsi || ''); setMaxRsi(preset.maxRsi || ''); setMinTechnicalScore(preset.minTechnicalScore || '');
-    setTechnicalTrend(preset.technicalTrend || ''); setMacdCrossover(preset.macdCrossover || ''); setPriceVsSma20(preset.priceVsSma20 || ''); setPriceVsSma50(preset.priceVsSma50 || '');
+    setTechnicalTrend(preset.technicalTrend || ''); setMacdCrossover(preset.macdCrossover || ''); setMacdDirection(preset.macdDirection || ''); setBollingerPosition(preset.bollingerPosition || ''); setPriceVsSma20(preset.priceVsSma20 || ''); setPriceVsSma50(preset.priceVsSma50 || ''); setPriceVsEma20(preset.priceVsEma20 || ''); setPriceVsEma50(preset.priceVsEma50 || '');
     setSearch(preset.search);
   };
 
@@ -333,6 +341,10 @@ const ProfessionalScreener: React.FC = () => {
               <label className="text-xs text-slate-400">روند تکنیکال<select value={technicalTrend} onChange={(e) => setTechnicalTrend(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">همه روندها</option><option value="صعودی">صعودی</option><option value="نزولی">نزولی</option><option value="خنثی">خنثی</option></select></label>
               <label className="text-xs text-slate-400">کراس MACD<select value={macdCrossover} onChange={(e) => setMacdCrossover(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">بدون محدودیت</option><option value="صعودی">کراس صعودی</option><option value="نزولی">کراس نزولی</option><option value="بدون کراس">بدون کراس</option></select></label>
               <label className="text-xs text-slate-400">قیمت نسبت به SMA20<select value={priceVsSma20} onChange={(e) => setPriceVsSma20(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">مهم نیست</option><option value="above">بالاتر از SMA20</option><option value="below">پایین‌تر از SMA20</option></select></label>
+              <label className="text-xs text-slate-400">قیمت نسبت به EMA20<select value={priceVsEma20} onChange={(e) => setPriceVsEma20(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">مهم نیست</option><option value="above">بالاتر از EMA20</option><option value="below">پایین‌تر از EMA20</option></select></label>
+              <label className="text-xs text-slate-400">قیمت نسبت به EMA50<select value={priceVsEma50} onChange={(e) => setPriceVsEma50(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">مهم نیست</option><option value="above">بالاتر از EMA50</option><option value="below">پایین‌تر از EMA50</option></select></label>
+              <label className="text-xs text-slate-400">جهت MACD<select value={macdDirection} onChange={(e) => setMacdDirection(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">مهم نیست</option><option value="positive">بالاتر از صفر</option><option value="negative">پایین‌تر از صفر</option></select></label>
+              <label className="text-xs text-slate-400">موقعیت بولینگر<select value={bollingerPosition} onChange={(e) => setBollingerPosition(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">همه وضعیت‌ها</option><option value="بالاتر از باند بالایی">بالاتر از باند بالایی</option><option value="پایین‌تر از باند پایینی">پایین‌تر از باند پایینی</option><option value="نیمه بالایی">نیمه بالایی</option><option value="نیمه پایینی">نیمه پایینی</option></select></label>
               <label className="text-xs text-slate-400">قیمت نسبت به SMA50<select value={priceVsSma50} onChange={(e) => setPriceVsSma50(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--color-surface)] px-3 py-2 text-sm text-slate-200"><option value="">مهم نیست</option><option value="above">بالاتر از SMA50</option><option value="below">پایین‌تر از SMA50</option></select></label>
             </div>
           </div>
