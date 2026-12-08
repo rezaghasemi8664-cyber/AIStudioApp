@@ -388,27 +388,78 @@ async function getActiveTechnicalCacheMeta(prisma) {
   });
 }
 
-async function getActiveTechnicalSnapshot(prisma, symbol) {
-  const active = await prisma.marketTechnicalCacheVersion.findFirst({
+async function getActiveTechnicalSnapshots(prisma, symbols) {
+  const requestedSymbols = Array.from(new Set(
+    (Array.isArray(symbols) ? symbols : [symbols])
+      .map(symbol => String(symbol || '').trim())
+      .filter(Boolean)
+  ));
+
+  if (!requestedSymbols.length) {
+    return { version: null, snapshots: {}, missingSymbols: [] };
+  }
+
+  const version = await prisma.marketTechnicalCacheVersion.findFirst({
     where: { status: 'ACTIVE' },
     orderBy: { publishedAt: 'desc' },
-    select: { id: true }
+    select: {
+      id: true,
+      marketDate: true,
+      expectedSymbols: true,
+      processedSymbols: true,
+      limitedHistorySymbols: true,
+      insufficientHistorySymbols: true,
+      publishedAt: true,
+      source: true
+    }
   });
-  if (!active) return null;
-  const row = await prisma.marketTechnicalCacheSymbol.findUnique({
-    where: { versionId_symbol: { versionId: active.id, symbol: String(symbol || '').trim() } },
-    select: { symbol: true, candleCount: true, payloadJson: true, calculatedAt: true }
+
+  if (!version) {
+    return { version: null, snapshots: {}, missingSymbols: requestedSymbols };
+  }
+
+  const rows = await prisma.marketTechnicalCacheSymbol.findMany({
+    where: {
+      versionId: version.id,
+      symbol: { in: requestedSymbols }
+    },
+    select: {
+      symbol: true,
+      candleCount: true,
+      payloadJson: true,
+      calculatedAt: true
+    }
   });
-  if (!row) return null;
-  let payload;
-  try { payload = JSON.parse(row.payloadJson); } catch (_) { return null; }
+
+  const snapshots = {};
+  for (const row of rows) {
+    let analysis;
+    try {
+      analysis = JSON.parse(row.payloadJson);
+    } catch (_) {
+      continue;
+    }
+    snapshots[row.symbol] = {
+      symbol: row.symbol,
+      candleCount: row.candleCount,
+      calculatedAt: row.calculatedAt,
+      versionId: version.id,
+      analysis
+    };
+  }
+
   return {
-    symbol: row.symbol,
-    candleCount: row.candleCount,
-    calculatedAt: row.calculatedAt,
-    versionId: active.id,
-    analysis: payload
+    version,
+    snapshots,
+    missingSymbols: requestedSymbols.filter(symbol => !snapshots[symbol])
   };
+}
+
+async function getActiveTechnicalSnapshot(prisma, symbol) {
+  const normalizedSymbol = String(symbol || '').trim();
+  if (!normalizedSymbol) return null;
+  const result = await getActiveTechnicalSnapshots(prisma, [normalizedSymbol]);
+  return result.snapshots[normalizedSymbol] || null;
 }
 
 module.exports = {
@@ -418,5 +469,6 @@ module.exports = {
   mapWithConcurrency,
   buildAndPublishTechnicalCache,
   getActiveTechnicalCacheMeta,
+  getActiveTechnicalSnapshots,
   getActiveTechnicalSnapshot
 };
