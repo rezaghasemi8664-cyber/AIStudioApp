@@ -1,0 +1,93 @@
+'use strict';
+
+const {
+  normalizeAdjustedCandle,
+  isOneYearCovered,
+  syncPortfolioAdjustedSymbol,
+  getPortfolioAdjustedHistory
+} = require('../services/portfolio-adjusted-history.service.cjs');
+
+function candle(date, close = 100) {
+  return { date, open: close - 1, high: close + 2, low: close - 2, close };
+}
+
+function createPrisma({ rows = [], state = null } = {}) {
+  const calls = { upserts: [], stateUpserts: [], stateReads: 0 };
+  const prisma = {
+    marketDailyAdjusted: {
+      findMany: async () => rows,
+      upsert: async args => calls.upserts.push(args)
+    },
+    marketDailyAdjustedSync: {
+      findUnique: async () => { calls.stateReads += 1; return state; },
+      upsert: async args => calls.stateUpserts.push(args)
+    }
+  };
+  return { prisma, calls };
+}
+
+describe('portfolio adjusted history service', () => {
+  const marketDate = new Date('2026-12-08T00:00:00.000Z');
+  const startDate = new Date('2025-12-08T00:00:00.000Z');
+
+  test('normalizes Jalali adjusted candles and validates OHLC', () => {
+    const mapped = normalizeAdjustedCandle(candle('1405-09-15'), 'AAA', startDate, marketDate);
+    expect(mapped.date.toISOString()).toBe('2026-12-06T00:00:00.000Z');
+    expect(normalizeAdjustedCandle({ ...candle('1405-09-15'), high: 1 }, 'AAA', startDate, marketDate)).toBeNull();
+  });
+
+  test('requires a one-year date span and recent last candle', () => {
+    expect(isOneYearCovered([
+      { date: new Date('2025-12-09T00:00:00.000Z') },
+      { date: new Date('2026-12-07T00:00:00.000Z') }
+    ], startDate, marketDate)).toBe(true);
+    expect(isOneYearCovered([{ date: new Date('2026-01-01T00:00:00.000Z') }], startDate, marketDate)).toBe(false);
+  });
+
+  test('does not request BRS when one-year adjusted history exists', async () => {
+    const { prisma, calls } = createPrisma({ rows: [
+      { date: new Date('2025-12-09T00:00:00.000Z'), close: 100 },
+      { date: new Date('2026-12-07T00:00:00.000Z'), close: 120 }
+    ] });
+    const brsService = { getAdjustedDailyCandlestick: jest.fn() };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
+    expect(result.status).toBe('ALREADY_COMPLETE');
+    expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
+    expect(calls.upserts).toHaveLength(0);
+  });
+
+  test('uses strict adjusted endpoint and stores normalized dates separately', async () => {
+    const { prisma, calls } = createPrisma();
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
+      data: [candle('1405-09-15'), candle('1405-09-16'), candle('1405-09-17')]
+    }) };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
+    expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledWith('AAA', 5000, { strict: true });
+    expect(calls.upserts).toHaveLength(2);
+    expect(calls.upserts[0].create.date.toISOString()).toBe('2026-12-06T00:00:00.000Z');
+    expect(result.status).toBe('PARTIAL');
+  });
+
+  test('does not retry a partial or failed symbol twice in the same Tehran day', async () => {
+    const { prisma } = createPrisma({ state: {
+      status: 'PARTIAL',
+      lastAttemptMarketDate: marketDate
+    } });
+    const brsService = { getAdjustedDailyCandlestick: jest.fn() };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
+    expect(result.status).toBe('PARTIAL');
+    expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
+  });
+
+  test('portfolio reader fetches adjusted data once for a missing symbol', async () => {
+    const { prisma } = createPrisma();
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
+      data: [candle('1405-09-15'), candle('1405-09-16')]
+    }) };
+    const result = await getPortfolioAdjustedHistory({
+      prisma, brsService, symbol: 'AAA', now: new Date('2026-12-08T08:00:00.000Z')
+    });
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({ date: '2026-12-06', close: 100 });
+  });
+});
