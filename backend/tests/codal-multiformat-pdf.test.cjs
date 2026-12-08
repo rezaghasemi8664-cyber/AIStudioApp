@@ -8,7 +8,8 @@ const {
   extractPdfRows,
   findMetricValues,
   isPdfDocument,
-  validateDocumentUrl
+  validateDocumentUrl,
+  hasUsableFinancialMetrics
 } = require('../services/codal-document.service.cjs');
 
 describe('Codal multi-format document handling', () => {
@@ -42,4 +43,19 @@ describe('Codal multi-format document handling', () => {
     expect(parsed.searchParams.get('url')).toBe('https://excel.codal.ir/service/Excel/GetAll/123');
     expect(validateDocumentUrl(relayUrl)).toBe(relayUrl);
   });
+
+  test('rejects implausible PDF values and does not treat sparse extraction as usable fundamentals', () => {
+    const metrics = findMetricValues([{
+      name: 'pdf-text',
+      rows: [
+        ['درآمدهای عملیاتی', 4.463869472456491e28],
+        ['سود خالص', 545303205453032],
+        ['جمع دارایی ها', 0]
+      ]
+    }]);
+    expect(metrics.revenue).toBeUndefined();
+    expect(metrics.assets).toBeUndefined();
+    expect(hasUsableFinancialMetrics(metrics)).toBe(false);
+  });
+
 });
