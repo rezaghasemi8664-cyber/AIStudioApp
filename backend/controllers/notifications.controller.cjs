@@ -5,6 +5,7 @@
 'use strict';
 
 var prisma;
+const pushService = require('../services/webPush.service.cjs');
 try {
   prisma = require('../config/prisma.cjs');
 } catch (e) {
@@ -150,6 +151,7 @@ async function createNotification(req, res) {
     });
 
     await prisma.notification.createMany({ data: rows });
+    void pushService.sendPushNotifications(rows).catch((error) => console.warn('[WEB PUSH] Bulk notification dispatch failed:', error.message));
 
     return res.status(201).json({
       success: true,

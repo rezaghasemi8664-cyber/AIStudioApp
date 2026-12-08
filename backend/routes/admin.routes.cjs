@@ -6,6 +6,7 @@ const express = require('express');
 const router = express.Router();
 const prismaModule = require('../config/prisma.cjs');
 const prisma = prismaModule.prisma || prismaModule;
+const pushService = require('../services/webPush.service.cjs');
 const path = require('path');
 const fs = require('fs');
 const authMiddleware = require('../middlewares/auth.middleware.cjs');
@@ -55,8 +56,8 @@ router.post('/subscriptions/gift',authMiddleware,requireAdmin,async function(req
     var byUser={};
     for(var i=0;i<activeSubs.length;i++){var sub=activeSubs[i];if(!byUser[sub.userId])byUser[sub.userId]=sub;}
     var affected=0;
+    var notificationRows=[];
     await prisma.$transaction(async function(tx){
-      var notificationRows=[];
       for(var j=0;j<users.length;j++){
         var u=users[j], current=byUser[u.id], start=current?new Date(current.startsAt):(u.subscriptionStart&&new Date(u.subscriptionStart)>now?new Date(u.subscriptionStart):now);
         var currentEnd=current?new Date(current.expiresAt):(u.subscriptionEnd?new Date(u.subscriptionEnd):null);
@@ -79,6 +80,7 @@ router.post('/subscriptions/gift',authMiddleware,requireAdmin,async function(req
       }
       if(notificationRows.length) await tx.notification.createMany({data:notificationRows});
     });
+    if(notificationRows.length) void pushService.sendPushNotifications(notificationRows).catch(error=>console.warn('[WEB PUSH] Subscription gift dispatch failed:',error.message));
     return res.json({success:true,message:'اشتراک هدیه برای کاربران با موفقیت اعمال شد.',data:{days,affectedUsers:affected}});
   } catch(e) {
     console.error('[Admin] Gift subscription error:',e.message);

@@ -729,6 +729,8 @@ mountRoute('/api/watchlist-alerts', './routes/watchlistAlert.routes.cjs', 'Watch
 mountRoute('/api/v1/watchlist-alerts', './routes/watchlistAlert.routes.cjs', 'Watchlist Alerts v1 alias');
 mountRoute('/api/v1/watchlist', './routes/watchlist.routes.cjs',       'Watchlist v1 alias');
 
+mountRoute('/api/push',             './routes/push.routes.cjs',          'Mobile Push Notifications');
+mountRoute('/api/v1/push',          './routes/push.routes.cjs',          'Mobile Push Notifications v1 alias');
 mountRoute('/api/notifications',    './routes/notification.routes.cjs',  'Notifications');
 mountRoute('/api/v1/notifications', './routes/notification.routes.cjs',  'Notifications v1 alias');
 mountRoute('/api/messages',         './routes/message.routes.cjs',       'Messages');

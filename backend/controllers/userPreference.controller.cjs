@@ -1,6 +1,7 @@
 ﻿'use strict';
 
 const db = require('../services/db.service.cjs');
+const PUSH_PRIVATE_KEYS = new Set(['mobilePushEnabled', 'mobilePushSubscriptions']);
 
 function getUserId(req) {
   return req.user?.id || req.user?.userId || null;
@@ -24,10 +25,11 @@ exports.getUserPreferences = async (req, res) => {
       where: { userId },
       orderBy: { key: 'asc' },
     });
+    const visiblePreferences = preferences.filter(item => !PUSH_PRIVATE_KEYS.has(item.key));
 
     return res.json({
       success: true,
-      data: preferences,
+      data: visiblePreferences,
     });
   } catch (error) {
     console.error('getUserPreferences error:', error);
@@ -59,6 +61,7 @@ exports.getUserPreference = async (req, res) => {
         message: 'کلید تنظیمات الزامی است',
       });
     }
+    if (PUSH_PRIVATE_KEYS.has(key)) return res.status(404).json({ success: false, message: 'تنظیم موردنظر یافت نشد' });
 
     const preference = await db.prisma.userPreference.findFirst({
       where: { userId, key },
@@ -99,6 +102,7 @@ exports.upsertUserPreference = async (req, res) => {
         message: 'کلید تنظیمات الزامی است',
       });
     }
+    if (PUSH_PRIVATE_KEYS.has(key)) return res.status(403).json({ success: false, message: 'این تنظیم فقط از طریق سرویس اعلان قابل تغییر است' });
 
     const preference = await db.prisma.userPreference.upsert({
       where: {
@@ -153,7 +157,7 @@ exports.bulkUpsertUserPreferences = async (req, res) => {
       });
     }
 
-    const validItems = items.filter(item => item && typeof item.key === 'string' && item.key.trim() !== '');
+    const validItems = items.filter(item => item && typeof item.key === 'string' && item.key.trim() !== '' && !PUSH_PRIVATE_KEYS.has(item.key));
 
     if (validItems.length === 0) {
       return res.status(400).json({
@@ -220,6 +224,7 @@ exports.deleteUserPreference = async (req, res) => {
         message: 'کلید تنظیمات الزامی است',
       });
     }
+    if (PUSH_PRIVATE_KEYS.has(key)) return res.status(403).json({ success: false, message: 'این تنظیم فقط از طریق سرویس اعلان قابل تغییر است' });
 
     const existing = await db.prisma.userPreference.findFirst({
       where: { userId, key },
