@@ -284,6 +284,16 @@ async function buildAndPublishTechnicalCache({
       const historyStatus = validCandles.length >= MIN_CANDLES && !hasDataGap
         ? 'READY'
         : 'LIMITED_HISTORY';
+      const scalpingHistoryCandles = validCandles.slice(-60).reverse().map(candle => ({
+        date: new Date(candle.date).toISOString(),
+        open: Number(candle.open),
+        high: Number(candle.high),
+        low: Number(candle.low),
+        close: Number(candle.close),
+        volume: Number(candle.volume),
+        value: Number(candle.value || 0),
+        trades: Number(candle.trades || 0)
+      }));
       const valuableHistoryCandles = validCandles.slice(-40).reverse().map(candle => ({
         date: new Date(candle.date).toISOString(),
         open: Number(candle.open),
@@ -295,6 +305,7 @@ async function buildAndPublishTechnicalCache({
       const enrichedAnalysis = {
         ...analysis,
         valuableHistoryCandles,
+        scalpingHistoryCandles,
         historySignature,
         historyQuality: {
           status: historyStatus,
