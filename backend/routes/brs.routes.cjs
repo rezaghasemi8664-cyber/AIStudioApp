@@ -194,8 +194,16 @@ router.get('/symbol/:symbol/candles', userAuth, async function (req, res) {
     const symbol = String(req.params.symbol || '').trim();
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 10), 5000);
     if (!symbol) return res.status(400).json({ success: false, message: 'نام نماد الزامی است.' });
-    const result = await sharedBrsService.getAdjustedDailyCandlestick(symbol, limit);
-    return res.json({ success: true, data: Array.isArray(result && result.data) ? result.data : [], meta: result && result._meta ? result._meta : null, cached: !!(result && result._cached), source: 'brs-candlestick' });
+    // Adjusted candles are served only from the dedicated adjusted-history table.
+    // No raw-history fallback and no per-symbol BRS request are allowed here.
+    const data = await sharedMarketService.getAdjustedSymbolHistory(symbol, limit);
+    return res.json({
+      success: true,
+      data,
+      meta: { source: 'MarketDailyAdjusted', stored: true },
+      cached: true,
+      source: 'MarketDailyAdjusted'
+    });
   } catch (error) {
     console.error('[BRS] GET /symbol/:symbol/candles error:', error.message);
     return res.status(502).json({ success: false, message: `خطا در دریافت کندل نماد «${req.params.symbol || ''}».` });
