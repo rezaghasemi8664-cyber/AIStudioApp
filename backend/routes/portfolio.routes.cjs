@@ -10,6 +10,12 @@ const portfolioCache = require('../services/portfolioCache.service.cjs');
 const portfolioHistoryLoads = new Map();
 const { getTehranDateOnly } = require('../services/portfolio-history-backfill.service.cjs');
 
+function isAfterTehranMarketClose(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return Number(values.hour || 0) * 60 + Number(values.minute || 0) >= 19 * 60;
+}
+
 function getUserId(req) {
   const raw = req.user && (req.user.id ?? req.user.userId);
   const id = Number(raw);
@@ -174,8 +180,9 @@ async function loadSharedPortfolioHistory(symbol) {
 
   const load = (async () => {
     const marketDate = getTehranDateOnly();
+    const dateFilter = isAfterTehranMarketClose() ? { lte: marketDate } : { lt: marketDate };
     const rows = await prisma.marketDaily.findMany({
-      where: { symbol: key, date: { lt: marketDate } },
+      where: { symbol: key, date: dateFilter },
       orderBy: { date: 'asc' },
       take: 5000,
       select: { date: true, close: true }
