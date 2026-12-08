@@ -75,10 +75,10 @@ function toBigInt(value) {
   return Number.isFinite(number) && number > 0 ? BigInt(Math.trunc(number)) : BigInt(0);
 }
 
-function mapCandle(candle, symbol, marketDate) {
+function mapCandle(candle, symbol, marketDate, startDate) {
   if (!isValidDailyCandle(candle)) return null;
   const date = parseMarketHistoryDate(candle.date ?? candle.d ?? candle.tradeDate);
-  if (!date || date >= marketDate) return null;
+  if (!date || date < startDate || date >= marketDate) return null;
   return {
     symbol,
     date,
@@ -125,7 +125,7 @@ async function backfillPortfolioSymbol({ prisma, brsService, symbol, marketDate,
 
   const mappedByDate = new Map();
   for (const source of response.data) {
-    const candle = mapCandle(source, symbol, marketDate);
+    const candle = mapCandle(source, symbol, marketDate, startDate);
     if (candle) mappedByDate.set(candle.date.toISOString(), candle);
   }
   const candles = Array.from(mappedByDate.values()).sort((a, b) => a.date - b.date);
