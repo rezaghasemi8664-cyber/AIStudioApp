@@ -242,15 +242,19 @@ async function updateIntradayScalpingOpportunities({
     }
   }
 
-  // Expire only this engine after a complete scan; leave Swing and legacy rows alone.
-  const writes = [
-    prisma.marketScalpingOpportunity.updateMany({
-      where: buildEngineActiveWhere('INTRADAY', marketDate),
-      data: { status: 'EXPIRED', updatedAt: new Date() }
-    }),
-    ...opportunities.map(row => prisma.marketScalpingOpportunity.upsert(row))
-  ];
-  await prisma.$transaction(writes);
+  // A zero-result scan is not evidence that previously confirmed opportunities
+  // have expired. Keep active Intraday rows until a replacement set is found;
+  // when at least one valid opportunity exists, refresh this engine atomically.
+  if (opportunities.length > 0) {
+    const writes = [
+      prisma.marketScalpingOpportunity.updateMany({
+        where: buildEngineActiveWhere('INTRADAY', marketDate),
+        data: { status: 'EXPIRED', updatedAt: new Date() }
+      }),
+      ...opportunities.map(row => prisma.marketScalpingOpportunity.upsert(row))
+    ];
+    await prisma.$transaction(writes);
+  }
   console.log('[SCALPING INTRADAY ENGINE]', JSON.stringify({ count: opportunities.length, ...diagnostics }));
 
   return { count: opportunities.length, diagnostics };
