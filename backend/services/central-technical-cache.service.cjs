@@ -12,6 +12,7 @@ const MIN_CANDLES = 50;
 const CACHE_HISTORY_CANDLES = 120;
 const MIN_ANALYSIS_CANDLES = 2;
 const INSERT_BATCH_SIZE = 200;
+const TECHNICAL_CACHE_READ_BATCH_SIZE = 1000;
 
 function normalizeMarketDate(value) {
   if (value instanceof Date && Number.isFinite(value.getTime())) {
@@ -444,18 +445,25 @@ async function getActiveTechnicalSnapshots(prisma, symbols) {
     return { version: null, snapshots: {}, missingSymbols: requestedSymbols };
   }
 
-  const rows = await prisma.marketTechnicalCacheSymbol.findMany({
-    where: {
-      versionId: version.id,
-      symbol: { in: requestedSymbols }
-    },
-    select: {
-      symbol: true,
-      candleCount: true,
-      payloadJson: true,
-      calculatedAt: true
-    }
-  });
+  const rows = [];
+  // SQL Server limits a statement to 2,100 parameters. Keep each IN query
+  // comfortably below that limit for full-market screener universes.
+  for (let offset = 0; offset < requestedSymbols.length; offset += TECHNICAL_CACHE_READ_BATCH_SIZE) {
+    const symbolBatch = requestedSymbols.slice(offset, offset + TECHNICAL_CACHE_READ_BATCH_SIZE);
+    const batchRows = await prisma.marketTechnicalCacheSymbol.findMany({
+      where: {
+        versionId: version.id,
+        symbol: { in: symbolBatch }
+      },
+      select: {
+        symbol: true,
+        candleCount: true,
+        payloadJson: true,
+        calculatedAt: true
+      }
+    });
+    rows.push(...batchRows);
+  }
 
   const snapshots = {};
   for (const row of rows) {
