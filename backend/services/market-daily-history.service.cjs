@@ -87,7 +87,7 @@ function julianDayToGregorian(julianDay) {
   return { year, month, day };
 }
 
-function jalaliToGregorian(year, month, day, calendar) {
+function jalaliToGregorian(month, day, calendar) {
   const julianDay = gregorianToJulianDay(calendar.gregorianYear, 3, calendar.marchDay) +
     (month - 1) * 31 - integerDivision(month, 7) * (month - 7) + day - 1;
   return julianDayToGregorian(julianDay);
@@ -113,7 +113,7 @@ function parseMarketHistoryDate(value) {
     }
     const lastDay = month <= 6 ? 31 : month <= 11 ? 30 : (calendar.leap === 0 ? 30 : 29);
     if (day < 1 || day > lastDay) return null;
-    const gregorian = jalaliToGregorian(year, month, day, calendar);
+    const gregorian = jalaliToGregorian(month, day, calendar);
     return new Date(Date.UTC(gregorian.year, gregorian.month - 1, gregorian.day));
   }
 
