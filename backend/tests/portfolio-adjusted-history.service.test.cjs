@@ -16,11 +16,20 @@ function createPrisma({ rows = [], state = null } = {}) {
   const prisma = {
     marketDailyAdjusted: {
       findMany: async () => rows,
-      upsert: async args => calls.upserts.push(args)
+      upsert: async args => {
+        calls.upserts.push(args);
+        const row = args.create;
+        const index = rows.findIndex(item => item.symbol === row.symbol && new Date(item.date).getTime() === new Date(row.date).getTime());
+        if (index >= 0) rows[index] = { ...rows[index], ...row };
+        else rows.push(row);
+      }
     },
     marketDailyAdjustedSync: {
       findUnique: async () => { calls.stateReads += 1; return state; },
-      upsert: async args => calls.stateUpserts.push(args)
+      upsert: async args => {
+        calls.stateUpserts.push(args);
+        state = { ...(args.create || {}), ...(args.update || {}) };
+      }
     }
   };
   return { prisma, calls };
