@@ -238,7 +238,7 @@ const ProfessionalScreener: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <article className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 lg:col-span-3">
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="font-black text-[var(--color-text-primary)]">معیارهای غربال</h2><p className="text-xs text-slate-500">ترکیب معیارها روی تمام نمادهای snapshot مرکزی ALL SYMBOLS</p></div>
             <button onClick={reset} className="text-xs font-bold text-sky-300">پاک‌سازی فیلترها</button>
           </div>
@@ -249,6 +249,11 @@ const ProfessionalScreener: React.FC = () => {
             <label className="text-xs text-slate-500">حداقل نسبت حجم به ماه<input value={minVolumeRatio} onChange={(e) => setMinVolumeRatio(e.target.value)} type="number" step="0.1" placeholder="مثلاً ۲" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
             <label className="text-xs text-slate-500">حداکثر P/E<input value={maxPe} onChange={(e) => setMaxPe(e.target.value)} type="number" step="0.1" placeholder="مثلاً ۱۲" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
             <label className="flex items-end"><span className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-bold text-slate-300"><input type="checkbox" checked={positiveOnly} onChange={(e) => setPositiveOnly(e.target.checked)} className="h-4 w-4 accent-emerald-500" /> فقط نمادهای مثبت</span></label>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <button type="button" onClick={() => setSelectedFilterId(null)} disabled={!universeAvailable} className="rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-extrabold text-white shadow-lg shadow-sky-500/20 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50">
+              اعمال فیلتر معیارهای غربال
+            </button>
           </div>
         </article>
 
@@ -266,7 +271,7 @@ const ProfessionalScreener: React.FC = () => {
       <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای آماده بازار</h2><p className="text-xs text-slate-500">این فهرست‌ها مستقل‌اند؛ فیلترساز اختصاصی روی کل نمادهای کش ALL SYMBOLS اجرا می‌شود.</p></div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; const active = selectedFilterId === item.id; return <button type="button" key={item.id} onClick={() => setSelectedFilterId(active ? null : item.id)} aria-pressed={active} style={{ backgroundColor: palette, borderColor: active ? '#0f172a' : 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: active ? '0 0 0 3px rgba(56,189,248,0.35)' : '0 2px 7px rgba(15,23,42,0.12)' }} className="w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold transition hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-sky-400">{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></button>; })}</div></div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; const active = selectedFilterId === item.id; return <button type="button" key={item.id} onClick={() => setSelectedFilterId(item.id)} aria-pressed={active} style={{ backgroundColor: palette, borderColor: active ? '#0f172a' : 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: active ? '0 0 0 3px rgba(56,189,248,0.35)' : '0 2px 7px rgba(15,23,42,0.12)' }} className="w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold transition hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-sky-400">{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></button>; })}</div></div>
 
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
           <div className="rounded-2xl bg-white/[0.03] p-3"><div className="text-xs text-slate-500">کل نمادهای کش</div><div className="mt-1 text-xl font-black text-slate-200">{fmt(universeCount)}</div></div>
