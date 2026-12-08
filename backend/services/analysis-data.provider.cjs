@@ -9,6 +9,8 @@
  */
 
 var brs = require('./brs.service.cjs');
+var prisma = require('../config/prisma.cjs');
+var marketHistoryDates = require('./market-daily-history.service.cjs');
 var sharedMarket = require('./sharedMarket.service.cjs');
 var allSymbolsSnapshot = require('./allSymbolsSnapshot.service.cjs');
 var codal = require('./codal.provider.cjs');
@@ -343,6 +345,141 @@ async function getMarketResult(symbolClean) {
   return brs.getSymbolData(symbolClean);
 }
 
+const MIN_VALID_ANALYSIS_CANDLES = 50;
+
+function toNonNegativeBigInt(value) {
+  var number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return BigInt(0);
+  return BigInt(Math.trunc(number));
+}
+
+async function persistMarketDailyHistory(symbol, records) {
+  for (const record of records) {
+    await prisma.marketDaily.upsert({
+      where: { symbol_date: { symbol: symbol, date: record.date } },
+      create: {
+        symbol: symbol,
+        date: record.date,
+        open: record.open,
+        high: record.high,
+        low: record.low,
+        close: record.close,
+        volume: toNonNegativeBigInt(record.volume),
+        value: toNonNegativeBigInt(record.value),
+        trades: Math.max(0, Math.trunc(Number(record.tradeCount) || 0))
+      },
+      update: {
+        open: record.open,
+        high: record.high,
+        low: record.low,
+        close: record.close,
+        volume: toNonNegativeBigInt(record.volume),
+        value: toNonNegativeBigInt(record.value),
+        trades: Math.max(0, Math.trunc(Number(record.tradeCount) || 0))
+      }
+    });
+  }
+}
+
+/**
+ * Repair only symbols whose stored raw history has fewer than 50 valid candles.
+ * BRS history is normalized and date-converted before it is upserted into
+ * MarketDaily. The current Tehran session is left to the live market snapshot.
+ */
+async function recoverIncompleteHistory({
+  symbol,
+  historyRows,
+  historyCount,
+  brsService = brs,
+  readStoredHistory = () => sharedMarket.getSymbolHistory(symbol, historyCount),
+  persistHistory = records => persistMarketDailyHistory(symbol, records),
+  today = tehranDateKey(new Date())
+}) {
+  const storedRows = asArray(historyRows);
+  const storedValidCount = normalizeCandles(storedRows).length;
+  if (storedValidCount >= MIN_VALID_ANALYSIS_CANDLES) {
+    return {
+      rows: storedRows,
+      meta: { source: 'MarketDaily', stored: true, count: storedRows.length, fallback: { used: false } }
+    };
+  }
+
+  try {
+    const response = await brsService.getSymbolHistory(symbol, historyCount);
+    const providerRows = asArray(unwrap(response));
+    const normalized = normalizeCandles(providerRows);
+    const byDate = new Map();
+
+    for (const candle of normalized) {
+      const date = marketHistoryDates.parseMarketHistoryDate(candle.date);
+      if (!date) continue;
+      const dateKey = date.toISOString().slice(0, 10);
+      // The current trading session is maintained by the live snapshot path.
+      if (dateKey >= today) continue;
+      byDate.set(dateKey, {
+        date,
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        volume: candle.volume,
+        value: candle.value,
+        tradeCount: candle.tradeCount
+      });
+    }
+
+    const records = Array.from(byDate.values()).sort((a, b) => a.date - b.date);
+    if (!records.length) {
+      return {
+        rows: storedRows,
+        meta: {
+          source: 'MarketDaily',
+          stored: true,
+          count: storedRows.length,
+          fallback: { used: false, attempted: true, recoveredCandles: 0 }
+        }
+      };
+    }
+
+    await persistHistory(records);
+    const refreshedRows = asArray(await readStoredHistory());
+    const refreshedValidCount = normalizeCandles(refreshedRows).length;
+    const rows = refreshedValidCount > storedValidCount ? refreshedRows : records.slice().reverse().map(record => ({
+      ...record,
+      source: 'BRS-backfill'
+    }));
+
+    console.log('[ANALYSIS DATA] Recovered incomplete MarketDaily history', JSON.stringify({
+      symbol,
+      storedValidCount,
+      recoveredCandles: records.length,
+      refreshedValidCount
+    }));
+
+    return {
+      rows,
+      meta: {
+        source: refreshedValidCount > storedValidCount ? 'MarketDaily+BRS-backfill' : 'BRS-backfill',
+        stored: refreshedValidCount > storedValidCount,
+        count: rows.length,
+        fallback: { used: true, source: 'BRS', recoveredCandles: records.length }
+      }
+    };
+  } catch (error) {
+    console.warn('[ANALYSIS DATA] BRS history recovery failed for ' + symbol + ': ' +
+      (error && error.message ? error.message : String(error)));
+    return {
+      rows: storedRows,
+      meta: {
+        source: 'MarketDaily',
+        stored: true,
+        count: storedRows.length,
+        fallback: { used: false, attempted: true, error: error && error.message ? error.message : String(error) }
+      }
+    };
+  }
+}
+
 async function getMarketData(symbol, options) {
   var opts = options || {};
   var symbolClean = String(symbol || '').trim();
@@ -363,8 +500,8 @@ async function getMarketData(symbol, options) {
       }
     : null;
 
-  // Raw daily history is served from the central MarketDaily table. The
-  // scheduled history/cache jobs own BRS ingestion; opening a tab is read-only.
+  // Read central raw history first. Only an insufficient symbol triggers a
+  // one-off BRS recovery; healthy symbols remain fully cache/DB-only.
   var results = await Promise.all([
     getMarketResult(symbolClean),
     sharedMarket.getSymbolHistory(symbolClean, historyCount),
@@ -373,10 +510,16 @@ async function getMarketData(symbol, options) {
   ]);
 
   var marketResult = results[0];
-  var historyRows = Array.isArray(results[1]) ? results[1] : [];
+  var initialHistoryRows = Array.isArray(results[1]) ? results[1] : [];
+  var recoveredHistory = await recoverIncompleteHistory({
+    symbol: symbolClean,
+    historyCount: historyCount,
+    historyRows: initialHistoryRows
+  });
+  var historyRows = recoveredHistory.rows;
   var historyResult = {
     data: historyRows.slice().reverse(),
-    _meta: { source: 'MarketDaily', stored: true, count: historyRows.length }
+    _meta: recoveredHistory.meta
   };
   var adjustedHistoryRows = Array.isArray(results[2]) ? results[2] : [];
   var adjustedHistoryResult = {
@@ -438,5 +581,7 @@ function getProviderStatus() {
 module.exports = {
   getMarketData: getMarketData,
   getFundamentalData: getFundamentalData,
-  getProviderStatus: getProviderStatus
+  getProviderStatus: getProviderStatus,
+  normalizeCandles: normalizeCandles,
+  recoverIncompleteHistory: recoverIncompleteHistory
 };
