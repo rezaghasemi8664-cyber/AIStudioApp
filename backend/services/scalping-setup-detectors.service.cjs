@@ -1,7 +1,7 @@
 'use strict';
 
 // Fail-closed setup detection. Four cumulative snapshots produce three validated
-// intervals; at least two must be positive and aggregate net real flow must be positive.
+// intervals; at least two must contain trades and aggregate net real flow must be positive.
 const MIN_INTRADAY_SNAPSHOTS = 4;
 // The worker runs shortly after the latest 2-minute snapshot. Four snapshots
 // span 6 minutes; allow up to 2 minutes of scheduling delay while keeping
@@ -79,8 +79,8 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
     recent[i].intervalBuyVolume = buyDelta;
     recent[i].intervalSellVolume = sellDelta;
     // Unchanged cumulative counters mean no trades in this interval, not a
-    // counter reset. Keep it neutral while still requiring two positive
-    // traded intervals and positive aggregate flow across the window.
+    // counter reset. Keep it neutral; confirmation is based on at least two
+    // traded intervals plus positive aggregate flow across the complete window.
     if (intervalVolume === 0) {
       recent[i].flow = 0;
       recent[i].neutralFlowInterval = true;
@@ -90,18 +90,21 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
   }
   const intervals = recent.slice(1);
   const positiveFlowIntervals = intervals.filter(row => row.flow > 0).length;
+  const tradedFlowIntervals = intervals.filter(row => row.intervalBuyVolume + row.intervalSellVolume > 0).length;
   const totalBuy = intervals.reduce((sum, row) => sum + row.intervalBuyVolume, 0);
   const totalSell = intervals.reduce((sum, row) => sum + row.intervalSellVolume, 0);
   const totalFlowVolume = totalBuy + totalSell;
   const aggregateRealFlowRatio = totalFlowVolume > 0 ? (totalBuy - totalSell) / totalFlowVolume : null;
 
-  // Tolerate one neutral/negative interval only when the complete window is
-  // net-positive. Counter resets/decreases and zero-volume intervals above
-  // remain hard failures; a single positive spike cannot confirm the setup.
-  if (positiveFlowIntervals < 2 || !(aggregateRealFlowRatio > 0)) {
+  // Require actual trading in at least two of the three intervals and a
+  // positive volume-weighted net flow across the full window. This allows a
+  // positive + negative + neutral sequence when its aggregate remains positive,
+  // without accepting a lone traded interval or net selling pressure.
+  if (tradedFlowIntervals < 2 || !(aggregateRealFlowRatio > 0)) {
     onReject('NON_POSITIVE_REAL_FLOW'); return null;
   }
   recent.positiveFlowIntervals = positiveFlowIntervals;
+  recent.tradedFlowIntervals = tradedFlowIntervals;
   recent.neutralFlowIntervals = intervals.filter(row => row.neutralFlowInterval === true).length;
   recent.aggregateRealFlowRatio = aggregateRealFlowRatio;
   return recent;
@@ -121,7 +124,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   // A pullback must be followed by a reclaim across sequential fresh snapshots.
   if (middle.price < first.price && last.price > middle.price && last.price > first.price) {
     const setup = confirmedSetup('PULLBACK_REVERSAL', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'pullback-reclaim', support
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'pullback-reclaim', support
     }, deferPriceLevels);
     if (setup) return setup;
   }
@@ -129,7 +132,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   // Breakout confirmation requires two snapshots above the prior resistance.
   if (first.price <= resistance && middle.price > resistance && last.price > resistance && last.price >= middle.price) {
     const setup = confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'two-snapshot-resistance-break'
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'two-snapshot-resistance-break'
     }, deferPriceLevels);
     if (setup) return setup;
   }
@@ -137,7 +140,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   // Support rebound requires a touch/near-touch followed by a two-step recovery.
   if (first.price <= support * 1.005 && middle.price > first.price && last.price > middle.price && last.price > support) {
     const setup = confirmedSetup('SUPPORT_REBOUND', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'support-touch-recovery', support
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'support-touch-recovery', support
     }, deferPriceLevels);
     if (setup) return setup;
   }

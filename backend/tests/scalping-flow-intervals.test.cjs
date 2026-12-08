@@ -79,6 +79,40 @@ describe('intraday real-flow interval confirmation', () => {
     expect(setup.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
   });
 
+  test('accepts positive, negative and neutral intervals when two intervals traded and aggregate flow is positive', () => {
+    const mixed = snapshots.map(row => ({ ...row }));
+    // Interval 1: positive; interval 2: negative; interval 3: neutral.
+    mixed[2].realBuyVolume = 150;
+    mixed[2].realSellVolume = 160;
+    mixed[3].realBuyVolume = mixed[2].realBuyVolume;
+    mixed[3].realSellVolume = mixed[2].realSellVolume;
+    const setup = detectIntradaySetup({
+      snapshots: mixed, candles, now: NOW, deferPriceLevels: true
+    });
+    expect(setup).not.toBeNull();
+    expect(setup.confirmation.positiveFlowIntervals).toBe(1);
+    expect(setup.confirmation.tradedFlowIntervals).toBe(2);
+    expect(setup.confirmation.neutralFlowIntervals).toBe(1);
+    expect(setup.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
+  });
+
+  test('rejects a window with only one traded interval even if its aggregate flow is positive', () => {
+    const sparse = snapshots.map(row => ({ ...row }));
+    sparse[1].realBuyVolume = sparse[0].realBuyVolume;
+    sparse[1].realSellVolume = sparse[0].realSellVolume;
+    sparse[2].realBuyVolume = sparse[0].realBuyVolume;
+    sparse[2].realSellVolume = sparse[0].realSellVolume;
+    sparse[3].realBuyVolume = sparse[3 - 1].realBuyVolume + 30;
+    sparse[3].realSellVolume = sparse[3 - 1].realSellVolume + 10;
+    const rejected = [];
+    const setup = detectIntradaySetup({
+      snapshots: sparse, candles, now: NOW, deferPriceLevels: true,
+      onReject: reason => rejected.push(reason)
+    });
+    expect(setup).toBeNull();
+    expect(rejected).toContain('NON_POSITIVE_REAL_FLOW');
+  });
+
   test('treats one unchanged cumulative-counter interval as neutral rather than invalid', () => {
     const neutral = snapshots.map(row => ({ ...row }));
     neutral[1].realBuyVolume = neutral[0].realBuyVolume;
