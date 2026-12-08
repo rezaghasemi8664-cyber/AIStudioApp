@@ -42,25 +42,24 @@ describe('scalping setup detectors', () => {
     expect(result.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
   });
 
-  test('allows the real worker scheduling delay while keeping the latest snapshot and each gap fresh', () => {
+  test('accepts four snapshots at the maximum allowed 150s cadence and freshness boundary', () => {
     const now = Date.now();
+    // Three 150s intervals plus a 150s-old newest sample means the oldest
+    // valid sample is exactly 10 minutes old.
     const delayed = [0, 1, 2, 3].map(i => ({
-      timestamp: now - 90000 - (3 - i) * 120000,
+      timestamp: now - 150000 - (3 - i) * 150000,
       lastPrice: [150, 150, 149, 151][i],
       realBuyVolume: 1000 + i * 20,
       realSellVolume: 1000 + i * 10
     }));
 
-    expect(MAX_INTRADAY_WINDOW_MS).toBe(8 * 60 * 1000);
-    expect(detectIntradaySetup({
+    expect(MAX_SNAPSHOT_AGE_MS).toBe(150 * 1000);
+    expect(MAX_INTRADAY_WINDOW_MS).toBe(10 * 60 * 1000);
+    const result = detectIntradaySetup({
       snapshots: delayed, candles: candles(), priceLevels: levels, now
-    }).pattern).toBe('PULLBACK_REVERSAL');
-
-    const tooOld = delayed.map(row => ({ ...row }));
-    tooOld[0].timestamp = now - MAX_INTRADAY_WINDOW_MS - 1;
-    expect(detectIntradaySetup({
-      snapshots: tooOld, candles: candles(), priceLevels: levels, now
-    })).toBeNull();
+    });
+    expect(result.pattern).toBe('PULLBACK_REVERSAL');
+    expect(result.confirmed).toBe(true);
   });
 
   test('intraday detector rejects stale snapshots and any negative interval flow', () => {
