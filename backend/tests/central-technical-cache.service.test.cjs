@@ -139,12 +139,13 @@ describe('buildAndPublishTechnicalCache', () => {
     const { prisma, calls } = createPrismaMock({
       AAA: candles(49, marketDate)
     }, [currentSymbol]);
-    const result = await buildAndPublishTechnicalCache({ prisma, brsService, marketDate, concurrency: 1 });
+    const noHistoryBRS = { getSymbolHistory: jest.fn().mockResolvedValue({ data: [] }) };
+    const result = await buildAndPublishTechnicalCache({ prisma, brsService: noHistoryBRS, marketDate, concurrency: 1 });
     expect(result.published).toBe(true);
     expect(result.processedSymbols).toBe(1);
     expect(result.limitedHistorySymbols).toBe(0);
     expect(result.insufficientHistorySymbols).toBe(0);
-    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+    expect(noHistoryBRS.getSymbolHistory).not.toHaveBeenCalled();
     expect(prisma.marketDaily.upsert).toHaveBeenCalledTimes(1);
     expect(calls.createMany.flat()[0].candleCount).toBe(50);
   });
