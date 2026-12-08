@@ -120,15 +120,29 @@ describe('portfolio adjusted history service', () => {
     expect(calls.upserts.every(call => call.create.date > new Date('2026-12-07T00:00:00.000Z') || call.create.symbol !== 'AAA')).toBe(true);
   });
 
-  test('portfolio reader fetches adjusted data once for a missing symbol', async () => {
+  test('portfolio reader is DB-only and never triggers BRS when adjusted history is missing', async () => {
     const { prisma } = createPrisma();
-    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
-      data: [candle('1405-09-15'), candle('1405-09-16')]
-    }) };
+    const brsService = { getAdjustedDailyCandlestick: jest.fn() };
     const result = await getPortfolioAdjustedHistory({
       prisma, brsService, symbol: 'AAA', now: new Date('2026-12-08T08:00:00.000Z')
     });
-    expect(result).toHaveLength(2);
-    expect(result[0]).toEqual({ date: '2026-12-06', close: 100 });
+    expect(result).toEqual([]);
+    expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
+  });
+
+  test('portfolio reader returns stored adjusted closes without a provider request', async () => {
+    const { prisma } = createPrisma({ rows: [
+      { symbol: 'AAA', date: new Date('2026-12-06T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 },
+      { symbol: 'AAA', date: new Date('2026-12-07T00:00:00.000Z'), open: 109, high: 112, low: 108, close: 110 }
+    ] });
+    const brsService = { getAdjustedDailyCandlestick: jest.fn() };
+    const result = await getPortfolioAdjustedHistory({
+      prisma, brsService, symbol: 'AAA', now: new Date('2026-12-08T08:00:00.000Z')
+    });
+    expect(result).toEqual([
+      { date: '2026-12-06', close: 100 },
+      { date: '2026-12-07', close: 110 }
+    ]);
+    expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
   });
 });
