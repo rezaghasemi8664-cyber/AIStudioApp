@@ -8,6 +8,7 @@ const {
 
 const DEFAULT_CONCURRENCY = 5;
 const MIN_CANDLES = 50;
+const CACHE_HISTORY_CANDLES = 120;
 const MIN_ANALYSIS_CANDLES = 2;
 const INSERT_BATCH_SIZE = 200;
 
@@ -43,7 +44,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   let rows = await prisma.marketDaily.findMany({
     where: { symbol, date: { lt: cutoff } },
     orderBy: { date: 'desc' },
-    take: 60,
+    take: CACHE_HISTORY_CANDLES,
     select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
   });
   let currentCandle = rows.find(row =>
@@ -93,7 +94,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     }
   }
 
-  const needsHistory = rows.filter(isValidDailyCandle).length < MIN_CANDLES;
+  const needsHistory = rows.filter(isValidDailyCandle).length < CACHE_HISTORY_CANDLES;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
   let historyProviderStatus = 'OK';
@@ -104,7 +105,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   if (needsHistory || needsCurrentCandle) {
     let history = null;
     try {
-      const response = await brsService.getSymbolHistory(symbol, 60);
+      const response = await brsService.getSymbolHistory(symbol, CACHE_HISTORY_CANDLES);
       history = response && Array.isArray(response.data) ? response.data : null;
       if (!history) throw new Error('INVALID_BRS_HISTORY_RESPONSE:' + symbol);
     } catch (error) {
@@ -163,7 +164,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
       rows = await prisma.marketDaily.findMany({
         where: { symbol, date: { lt: cutoff } },
         orderBy: { date: 'desc' },
-        take: 60,
+        take: CACHE_HISTORY_CANDLES,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
     }
@@ -465,6 +466,7 @@ async function getActiveTechnicalSnapshot(prisma, symbol) {
 module.exports = {
   DEFAULT_CONCURRENCY,
   MIN_CANDLES,
+  CACHE_HISTORY_CANDLES,
   normalizeMarketDate,
   mapWithConcurrency,
   buildAndPublishTechnicalCache,
