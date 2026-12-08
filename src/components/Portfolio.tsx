@@ -9,11 +9,12 @@ import { useNotification } from './NotificationSystem';
 import { PlusIcon, TrashIcon, SparklesIcon, ChevronDownIcon, CheckCircleIcon, XCircleIcon, XMarkIcon } from './Icons';
 import SoldPortfolioSection from './SoldPortfolioSection';
 import JalaliDatePicker from './JalaliDatePicker';
+import { formatPortfolioDate, formatPortfolioDateTime } from '../utils/portfolioDate';
 
 interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
 interface PortfolioOptimizationView extends PortfolioOptimizationResult { totalCurrentValue: number; totalCost: number; totalPnl: number; totalPnlPercent: number; symbolCount: number; realizedPnl: number; realizedPnlPercent: number; realizedCostBasis: number; realizedTradeCount: number; }
 const formatNumber = (num: number) => Number(num || 0).toLocaleString('fa-IR');
-const formatJalaliDate = (value: string) => String(value || '').replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+const formatJalaliDate = (value: string) => formatPortfolioDate(value);
 const formatPercent = (value: number) => Number(value).toLocaleString('fa-IR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const todayJalali = () => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/-/g, '/');
 function normalizeJalaliDate(value: string) { return value.replace(/[^0-9۰-۹/]/g, '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[\/]+/g, '/').replace(/^\/+|\/+$/g, ''); }
@@ -81,7 +82,7 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
   return <section className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700" dir="rtl">
     <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 px-4 py-3 dark:bg-gray-800">
       <div><h3 className="font-bold text-lg">پایش سبد سهام</h3><p className="mt-1 text-xs text-gray-500">تجمیع نمادهای تکراری · قیمت‌ها از کش مرکزی All Symbols</p></div>
-      <div className="text-xs text-gray-500">{snapshot?.snapshotUpdatedAt ? `آخرین به‌روزرسانی: ${new Date(snapshot.snapshotUpdatedAt).toLocaleString('fa-IR')}` : ''}</div>
+      <div className="text-xs text-gray-500">{snapshot?.snapshotUpdatedAt ? `آخرین به‌روزرسانی: ${formatPortfolioDateTime(snapshot.snapshotUpdatedAt)}` : ''}</div>
     </div>
     {loading && !snapshot ? <div className="p-5 text-center text-sm text-gray-500">در حال دریافت اطلاعات بازار…</div> : error && !snapshot ? <div className="p-5 text-center text-sm text-amber-600">{error}</div> : holdings.length === 0 ? <div className="p-5 text-center text-sm text-gray-500">سبد سهام برای پایش خالی است.</div> :
       <div className="overflow-x-auto"><table className="min-w-[1450px] w-full border-collapse text-xs">
