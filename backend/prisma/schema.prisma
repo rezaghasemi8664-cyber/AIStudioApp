@@ -268,6 +268,41 @@ model MarketSummary {
   @@schema("dbo")
 }
 
+model MarketTechnicalCacheVersion {
+  id               Int                        @id(map: "PK_MarketTechnicalCacheVersion") @default(autoincrement())
+  marketDate       DateTime                   @db.Date
+  status           String                     @db.NVarChar(20)
+  expectedSymbols  Int                        @default(0)
+  processedSymbols Int                        @default(0)
+  failedSymbols    Int                        @default(0)
+  source           String?                    @db.NVarChar(50)
+  startedAt        DateTime                   @default(now()) @db.DateTime2
+  completedAt      DateTime?                  @db.DateTime2
+  publishedAt      DateTime?                  @db.DateTime2
+  errorMessage     String?                    @db.NVarChar(2000)
+  symbols          MarketTechnicalCacheSymbol[]
+
+  @@index([status, marketDate], map: "IX_MarketTechnicalCacheVersion_status_marketDate")
+  @@index([marketDate, startedAt], map: "IX_MarketTechnicalCacheVersion_marketDate_startedAt")
+  @@map("MarketTechnicalCacheVersion")
+  @@schema("dbo")
+}
+
+model MarketTechnicalCacheSymbol {
+  id          Int                       @id(map: "PK_MarketTechnicalCacheSymbol") @default(autoincrement())
+  versionId   Int
+  symbol      String                    @db.NVarChar(100)
+  candleCount Int
+  payloadJson String                    @db.NVarChar(Max)
+  calculatedAt DateTime                 @default(now()) @db.DateTime2
+  version     MarketTechnicalCacheVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, symbol], map: "UQ_MarketTechnicalCacheSymbol_version_symbol")
+  @@index([symbol, versionId], map: "IX_MarketTechnicalCacheSymbol_symbol_versionId")
+  @@map("MarketTechnicalCacheSymbol")
+  @@schema("dbo")
+}
+
 model MarketTechnicalDaily {
   id            Int      @id @default(autoincrement())
   marketDate    DateTime @unique @db.Date
