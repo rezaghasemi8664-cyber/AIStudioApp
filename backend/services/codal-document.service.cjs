@@ -274,6 +274,16 @@ function embeddedNumber(label){
   const match=text.match(/(?:^|\s)([-+]?\(?\s*[۰-۹٠-٩0-9][۰-۹٠-٩0-9٬،,.]*\s*\)?)(?:\s*(?:ریال|میلیون|هزار|درصد|%))?\s*$/);
   return match?parseNumber(match[1]):null;
 }
+function isPlausibleMetricValue(metric, value) {
+  if (!Number.isFinite(Number(value)) || Math.abs(Number(value)) > 1e18) return false;
+  if (['revenue', 'assets', 'liabilities'].includes(metric) && Number(value) <= 0) return false;
+  return true;
+}
+function hasUsableFinancialMetrics(metrics) {
+  if (!metrics || typeof metrics !== 'object') return false;
+  const core = ['revenue', 'operatingProfit', 'netProfit', 'assets', 'liabilities', 'equity', 'eps'];
+  return core.filter(key => metrics[key] && isPlausibleMetricValue(key, metrics[key].value)).length >= 2;
+}
 function findMetricValues(sheets){
   const best={};
   const currentPeriodHints=['دوره جاری','سال مالی جاری','جاری','current period','current year'];
@@ -312,14 +322,14 @@ function findMetricValues(sheets){
           // numbers are strongly penalized, while header-aware scoring below
           // selects the intended current-period column when several numeric
           // periods are present.
-          candidates=candidates.filter(candidate=>!candidate.isYear);
+          candidates=candidates.filter(candidate=>!candidate.isYear&&isPlausibleMetricValue(metric,candidate.value));
           candidates=candidates.map(candidate=>({
             ...candidate,
             score:candidate.score+columnHintScore(rows,rowIndex,candidate.index)
           })).sort((a,b)=>b.score-a.score);
           if(!candidates.length){
             const embedded=embeddedNumber(label);
-            if(embedded!==null)candidates=[{value:embedded,distance:0,score:72,isYear:false,isSmallPeriod:false,index:i}];
+            if(embedded!==null&&isPlausibleMetricValue(metric,embedded))candidates=[{value:embedded,distance:0,score:72,isYear:false,isSmallPeriod:false,index:i}];
           }
           if(!candidates.length)continue;
           const chosen=candidates[0];
@@ -361,7 +371,7 @@ async function extractFinancialDataFromAnnouncementLive(announcement){
         throw new Error('Document response contains no extractable worksheet rows; it must not be cached as successful.');
       }
       const metrics=findMetricValues(sheets);
-      if(Object.keys(metrics).length>0){
+      if(hasUsableFinancialMetrics(metrics)){
         results.push({ok:true,item:{
           sourceType:isPdf?'pdf-text':(isHtml?'codal-html-report':'excel'),
           url:downloaded.finalUrl,
@@ -387,7 +397,7 @@ async function extractFinancialDataFromAnnouncementLive(announcement){
     const merged={};
     extracted.forEach((item, sourceIndex)=>{
       for(const [metric,value] of Object.entries(item.metrics||{})){
-        if(!value||!Number.isFinite(Number(value.value)))continue;
+        if(!value||!isPlausibleMetricValue(metric,value.value))continue;
         const confidence=Number(value.confidence);
         const rank=(Number.isFinite(confidence)?confidence:0)+Math.max(0,10-sourceIndex);
         const current=merged[metric];
@@ -452,7 +462,7 @@ async function extractFinancialDataFromAnnouncement(announcement) {
   // and must be replaced from that structured source instead of being treated as complete.
   const hasExcelDocument = Boolean(announcement && String(announcement.link_excel || announcement.linkExcel || '').trim());
   const cachedPdfNeedsExcelRefresh = Boolean(row && String(row.SourceType || '').toLowerCase() === 'pdf-text' && hasExcelDocument);
-  const cachedAvailable = row && String(row.Status) === 'AVAILABLE' && Object.keys(metrics).length > 0 && !cachedPdfNeedsExcelRefresh;
+  const cachedAvailable = row && String(row.Status) === 'AVAILABLE' && hasUsableFinancialMetrics(metrics) && !cachedPdfNeedsExcelRefresh;
   if (cachedAvailable) {
     return {
       available: true, cached: true, pending: false,
@@ -470,7 +480,7 @@ async function extractFinancialDataFromAnnouncement(announcement) {
   // CODAL when the same document is temporarily unavailable.
   const extractedAt = row && row.ExtractedAt ? new Date(row.ExtractedAt).getTime() : 0;
   const retryAfterMs = Math.max(5, Number(process.env.CODAL_DOCUMENT_FALLBACK_RETRY_MINUTES) || 30) * 60 * 1000;
-  if (!cachedPdfNeedsExcelRefresh && row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
+  const cachedMetricsInvalid = Boolean(row && String(row.Status) === 'AVAILABLE' && !hasUsableFinancialMetrics(metrics));\n  if (!cachedPdfNeedsExcelRefresh && !cachedMetricsInvalid && row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
     return {
       available: false, cached: true, pending: false,
       sourceType: row.SourceType || null,
@@ -606,4 +616,4 @@ function stopFinancialDocumentCacheCron() {
   cacheRefreshTimer = null;
 }
 
-module.exports={normalizeDigits,normalizeText,normalizeMetricLabel,parseNumber,validateDocumentUrl,downloadDocument,extractZipEntries,parseHtmlWorkbook,extractExcelRows,isPdfDocument,extractPdfRows,findMetricValues,extractFinancialDataFromExcel,extractFinancialDataFromAnnouncement,refreshFinancialDocumentCache,startFinancialDocumentCacheCron,stopFinancialDocumentCacheCron};
+module.exports={normalizeDigits,normalizeText,normalizeMetricLabel,parseNumber,validateDocumentUrl,downloadDocument,extractZipEntries,parseHtmlWorkbook,extractExcelRows,isPdfDocument,extractPdfRows,findMetricValues,isPlausibleMetricValue,hasUsableFinancialMetrics,extractFinancialDataFromExcel,extractFinancialDataFromAnnouncement,refreshFinancialDocumentCache,startFinancialDocumentCacheCron,stopFinancialDocumentCacheCron};
