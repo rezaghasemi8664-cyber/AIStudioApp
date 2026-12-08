@@ -151,6 +151,17 @@ describe('buildAndPublishTechnicalCache', () => {
   });
 
 
+  test('stores the latest 60 raw candles in descending order for shared strategy engines', async () => {
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(65, marketDate)
+    }, [{ symbol: 'AAA', volume: BigInt(0) }]);
+    await buildAndPublishTechnicalCache({ prisma, brsService, marketDate, concurrency: 1 });
+    const payload = JSON.parse(calls.createMany.flat()[0].payloadJson);
+    expect(payload.scalpingHistoryCandles).toHaveLength(60);
+    expect(new Date(payload.scalpingHistoryCandles[0].date).getTime())
+      .toBeGreaterThan(new Date(payload.scalpingHistoryCandles[59].date).getTime());
+  });
+
   test('requests 120 candles from BRS when stored history is incomplete', async () => {
     const { prisma } = createPrismaMock({ AAA: candles(119, marketDate) }, [
       { symbol: 'AAA', volume: BigInt(0) }
