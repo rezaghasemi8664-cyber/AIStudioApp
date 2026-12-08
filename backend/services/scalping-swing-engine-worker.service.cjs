@@ -44,7 +44,7 @@ async function updateSwingScalpingOpportunities({
   calculateLevels = calculateSwingScalpingPriceLevels,
   detectSetups = detectSwingSetups,
   evaluate = evaluateSwing,
-  getTechnicalSnapshot
+  getTechnicalSnapshot,
   now = new Date()
 } = {}) {
   if (!prisma || !prisma.marketDaily || !prisma.marketScalpingOpportunity) {
