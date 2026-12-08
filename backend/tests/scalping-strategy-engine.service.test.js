@@ -90,6 +90,28 @@ describe('scalping strategy engine policy', () => {
     expect(outperforming.signal).toBe('BUY');
   });
 
+  test('uses the worker-provided session-normalized relative volume for Swing scoring', () => {
+    const dailyCandles = Array.from({ length: 60 }, (_, index) => {
+      const close = 100 + index * 0.8 + Math.sin(index * 1.7) * 2;
+      return { open: close - 0.3, high: close + 1, low: close - 1, close, volume: 1000000 };
+    });
+    const item = {
+      lastPrice: dailyCandles[59].close + 1, closePrice: dailyCandles[59].close + 1,
+      value: 500000000, volume: 100000, realBuyVolume: 800000, realSellVolume: 200000
+    };
+    const setup = { confirmed: true, pattern: 'TREND_FOLLOWING', entryPrice: item.lastPrice, targetPrice: item.lastPrice + 12, stopLossPrice: item.lastPrice - 7 };
+    const lowElapsedVolume = evaluateSwing(item, {
+      dailyCandles, averageVolume20d: 1000000, relativeVolume: 0.5,
+      relativeStrengthPct: 2, setup
+    });
+    const strongElapsedVolume = evaluateSwing(item, {
+      dailyCandles, averageVolume20d: 1000000, relativeVolume: 1.5,
+      relativeStrengthPct: 2, setup
+    });
+    expect(strongElapsedVolume.components.volume).toBeGreaterThan(lowElapsedVolume.components.volume);
+    expect(strongElapsedVolume.relativeVolume).toBe(1.5);
+  });
+
   test('requires positive, available broad-market relative strength for Swing BUY', () => {
     const dailyCandles = Array.from({ length: 60 }, (_, index) => {
       const close = 100 + index * 0.8 + Math.sin(index * 1.7) * 2;
