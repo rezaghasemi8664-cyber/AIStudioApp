@@ -4,6 +4,7 @@ import { userPreferences } from '../services/settingsService';
 import { passkeyService, type PasskeyState } from '../services/passkeyService';
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import { useNotification } from './NotificationSystem';
+import { pushNotificationService, supportsPushNotifications, isIosHomeScreenApp, type PushState } from '../services/pushNotificationService';
 import { SunIcon, MoonIcon, ArrowDownOnSquareIcon } from './Icons';
 
 interface SettingsProps { currentUser: StoredUser; }
@@ -30,6 +31,60 @@ const Settings: React.FC<SettingsProps> = ({ currentUser }) => {
   const [passkeyLoading, setPasskeyLoading] = useState(true);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState('');
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const [pushLoading, setPushLoading] = useState(true);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [currentDeviceRegistered, setCurrentDeviceRegistered] = useState(false);
+
+  const loadPushState = async () => {
+    setPushLoading(true);
+    try {
+      let endpoint: string | undefined;
+      if (supportsPushNotifications()) {
+        const registration = await navigator.serviceWorker.getRegistration('/');
+        const subscription = await registration?.pushManager.getSubscription();
+        endpoint = subscription?.endpoint;
+      }
+      const state = await pushNotificationService.getState(endpoint);
+      setPushState(state);
+      setCurrentDeviceRegistered(Boolean(state.currentDeviceRegistered));
+    } catch (error: any) {
+      console.warn('[Settings] Failed to load mobile push state:', error);
+      setPushState(null);
+    } finally { setPushLoading(false); }
+  };
+
+  const toggleMobilePush = async () => {
+    if (!pushState) return;
+    setPushBusy(true);
+    try {
+      if (pushState.enabled) {
+        setPushState(await pushNotificationService.disableForAccount());
+        addNotification('دریافت تمام اعلان‌های رونیا روی موبایل غیرفعال شد؛ اعلان‌های زنگوله همچنان فعال هستند.', 'success');
+      } else {
+        if (!pushState.configured || !pushState.publicKey) throw new Error('سرویس اعلان موبایل هنوز روی سرور پیکربندی نشده است.');
+        const state = await pushNotificationService.enableOnThisDevice(pushState.publicKey);
+        setPushState(state);
+        setCurrentDeviceRegistered(true);
+        addNotification('دریافت اعلان‌های رونیا روی موبایل فعال شد.', 'success');
+      }
+    } catch (error: any) {
+      addNotification(error?.message || 'تغییر تنظیم دریافت اعلان موبایل ناموفق بود.', 'error');
+    } finally { setPushBusy(false); }
+  };
+
+  const registerPushDevice = async () => {
+    if (!pushState?.configured || !pushState.publicKey) return;
+    setPushBusy(true);
+    try {
+      const state = await pushNotificationService.enableOnThisDevice(pushState.publicKey);
+      setPushState(state);
+      setCurrentDeviceRegistered(true);
+      addNotification('این دستگاه برای دریافت اعلان‌های رونیا ثبت شد.', 'success');
+    } catch (error: any) {
+      addNotification(error?.message || 'ثبت این دستگاه ناموفق بود.', 'error');
+    } finally { setPushBusy(false); }
+  };
 
   const loadPasskeys = async () => {
     setPasskeyLoading(true);
@@ -59,6 +114,7 @@ const Settings: React.FC<SettingsProps> = ({ currentUser }) => {
   }, [currentUser.id]);
 
   useEffect(() => { void loadPasskeys(); }, [currentUser.id]);
+  useEffect(() => { void loadPushState(); }, [currentUser.id]);
 
   const selectTheme = (next: ThemeMode) => { setTheme(next); applyTheme(next); };
   const saveTheme = async () => {
@@ -147,6 +203,33 @@ const Settings: React.FC<SettingsProps> = ({ currentUser }) => {
         </div>
         <div className="mt-6 flex justify-start"><button type="button" onClick={() => void saveTheme()} disabled={saving} className="flex items-center gap-2 rounded-lg bg-green-600 px-6 py-2.5 font-semibold text-white hover:bg-green-700 disabled:opacity-50">{saving ? <div className="h-4 w-4 border-2 border-t-transparent border-white rounded-full animate-spin" /> : <ArrowDownOnSquareIcon className="h-5 w-5" />}{saving ? 'در حال ذخیره...' : 'ذخیره تنظیمات'}</button></div>
       </div>
+    </div>
+
+    <div className="rounded-xl border border-[var(--card-border-color)] shadow-sm p-6" style={{ backgroundColor: 'var(--card-bg)', color: 'var(--card-color)' }}>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">اعلان‌های موبایل</h3>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">تمام اعلان‌های زنگوله رونیا روی موبایل شما نیز ارسال می‌شوند؛ حتی وقتی نرم‌افزار بسته است.</p>
+        </div>
+        <span className={'inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ' + (pushState?.enabled ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>
+          {pushLoading ? 'در حال بررسی...' : pushState?.enabled ? 'دریافت فعال' : 'دریافت غیرفعال'}
+        </span>
+      </div>
+      <div className="mt-5 rounded-lg border border-[var(--card-border-color)] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="font-semibold">دریافت اعلان روی موبایل</div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">این گزینه فقط ارسال به موبایل را کنترل می‌کند و زنگوله داخل رونیا را تغییر نمی‌دهد.</p>
+          {pushState && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">دستگاه‌های ثبت‌شده: {pushState.subscriptionsCount}</p>}
+        </div>
+        <button type="button" onClick={() => void toggleMobilePush()} disabled={pushLoading || pushBusy || (!pushState?.enabled && (!pushState?.configured || !supportsPushNotifications()))} className={'rounded-lg px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50 ' + (pushState?.enabled ? 'bg-gray-600 hover:bg-gray-700' : 'bg-emerald-600 hover:bg-emerald-700')}>
+          {pushBusy ? 'لطفاً صبر کنید...' : pushState?.enabled ? 'عدم دریافت اعلان موبایل' : 'فعال‌سازی دریافت اعلان موبایل'}
+        </button>
+      </div>
+      {pushState?.enabled && !currentDeviceRegistered && <div className="mt-3 flex justify-start"><button type="button" onClick={() => void registerPushDevice()} disabled={pushBusy || !supportsPushNotifications()} className="rounded-lg border border-cyan-600 px-4 py-2 text-sm font-semibold text-cyan-700 dark:text-cyan-300 disabled:opacity-50">ثبت این دستگاه برای دریافت اعلان‌ها</button></div>}
+      {!supportsPushNotifications() && <p className="mt-3 text-sm text-amber-600 dark:text-amber-400">این مرورگر از اعلان وب پشتیبانی نمی‌کند یا اتصال امن HTTPS در دسترس نیست.</p>}
+      {isIosHomeScreenApp() && <p className="mt-3 text-sm text-amber-600 dark:text-amber-400">برای دریافت اعلان در آیفون، رونیا را از گزینه Share و سپس Add to Home Screen به صفحه اصلی اضافه کنید و از آیکون آن اجرا کنید.</p>}
+      {pushState && !pushState.configured && <p className="mt-3 text-sm text-amber-600 dark:text-amber-400">برای فعال شدن این قابلیت، کلیدهای امن Web Push باید در تنظیمات محیطی سرور تعریف شوند.</p>}
+      {!pushState && !pushLoading && <div className="mt-3 text-sm text-amber-600 dark:text-amber-400">وضعیت اعلان موبایل دریافت نشد. <button type="button" onClick={() => void loadPushState()} className="font-bold underline">تلاش مجدد</button></div>}
     </div>
 
     <div className="rounded-xl border border-[var(--card-border-color)] shadow-sm p-6" style={{ backgroundColor: 'var(--card-bg)', color: 'var(--card-color)' }}>

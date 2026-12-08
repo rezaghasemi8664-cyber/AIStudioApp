@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { prisma } = require('../config/prisma.cjs');
+const pushService = require('../services/webPush.service.cjs');
 const authMiddleware = require('../middlewares/auth.middleware.cjs');
 const { hasPermission } = require('../services/rbac.service.cjs');
 const fs = require('fs');
@@ -36,7 +37,7 @@ router.post('/:moduleKey/:action',async(req,res)=>{const {moduleKey,action}=req.
 case 'users:activate-user':case 'users:deactivate-user':{const id=Number(body.userId);if(!id)return fail(res,400,'شناسه کاربر الزامی است.');data=await prisma.user.update({where:{id},data:{isActive:action==='activate-user',isDeleted:false}});break;}
 case 'subscriptions:set-subscription':{const id=Number(body.userId);if(!id)return fail(res,400,'شناسه کاربر الزامی است.');const months=Math.max(0,Number(body.subscriptionMonths??0)||0);const end=body.subscriptionEnd?new Date(body.subscriptionEnd):null;if(end&&Number.isNaN(end.getTime()))return fail(res,400,'تاریخ پایان اشتراک نامعتبر است.');data=await prisma.user.update({where:{id},data:{subscriptionType:body.subscriptionType==null?undefined:String(body.subscriptionType).slice(0,50),subscriptionMonths:months,subscriptionStart:body.subscriptionStart?new Date(body.subscriptionStart):undefined,subscriptionEnd:end,analysisLimit:Math.max(0,Number(body.analysisLimit??0)||0)}});break;}
 case 'analysis:delete-analysis':case 'history:delete-history-item':{const id=Number(body.id);if(!id)return fail(res,400,'شناسه تحلیل الزامی است.');data=await prisma.analysisHistory.delete({where:{id}});break;}
-case 'notifications:broadcast':{const title=String(body.title||'').trim(),message=String(body.message||'').trim();if(!title||!message)return fail(res,400,'عنوان و متن اعلان الزامی است.');const users=await prisma.user.findMany({where:{isDeleted:false,isActive:true},select:{id:true}});if(users.length)await prisma.notification.createMany({data:users.map(u=>({userId:u.id,title,message,type:String(body.type||'info').slice(0,50)}))});data={recipients:users.length};break;}
+case 'notifications:broadcast':{const title=String(body.title||'').trim(),message=String(body.message||'').trim();if(!title||!message)return fail(res,400,'عنوان و متن اعلان الزامی است.');const users=await prisma.user.findMany({where:{isDeleted:false,isActive:true},select:{id:true}});if(users.length){const rows=users.map(u=>({userId:u.id,title,message,type:String(body.type||'info').slice(0,50),isRead:false}));await prisma.notification.createMany({data:rows});void pushService.sendPushNotifications(rows).catch(error=>console.warn('[WEB PUSH] Broadcast dispatch failed:',error.message));}data={recipients:users.length};break;}
 case 'sessions:list-sessions':{data=await prisma.$queryRawUnsafe(`SELECT TOP 50 s.id,s.userId,u.username,u.email,s.createdAt FROM dbo.Session s LEFT JOIN dbo.[User] u ON u.id=s.userId ORDER BY s.createdAt DESC`);break;}
 case 'sessions:revoke-session':{const id=Number(body.sessionId);if(!id)return fail(res,400,'شناسه نشست الزامی است.');await prisma.session.delete({where:{id}});data={revoked:true,sessionId:id};break;}
 case 'sessions:revoke-all-user-sessions':{const id=Number(body.userId);if(!id)return fail(res,400,'شناسه کاربر الزامی است.');const result=await prisma.session.deleteMany({where:{userId:id}});data={revoked:result.count,userId:id};break;}
