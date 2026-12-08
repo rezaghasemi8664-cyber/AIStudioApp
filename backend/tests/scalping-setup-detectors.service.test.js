@@ -32,13 +32,14 @@ describe('scalping setup detectors', () => {
     })).toBeNull();
   });
 
-  test('intraday pullback-reversal requires sequential recovery and three positive interval flows', () => {
+  test('intraday pullback-reversal requires sequential recovery and aggregate positive flow', () => {
     const now = Date.now();
     const snapshots = positiveFlowSnapshots(now);
     const result = detectIntradaySetup({ snapshots, candles: candles(), priceLevels: levels, now });
     expect(result.pattern).toBe('PULLBACK_REVERSAL');
     expect(result.confirmed).toBe(true);
     expect(result.confirmation.positiveFlowIntervals).toBe(3);
+    expect(result.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
   });
 
   test('allows the real worker scheduling delay while keeping the latest snapshot and each gap fresh', () => {

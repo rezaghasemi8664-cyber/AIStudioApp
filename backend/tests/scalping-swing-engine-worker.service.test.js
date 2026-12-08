@@ -59,7 +59,7 @@ describe('Swing engine worker integration', () => {
     const history = dailyCandles();
     const { prisma, calls } = makePrisma(history);
     const result = await updateSwingScalpingOpportunities({
-      prisma, symbols: [symbol], marketDate,
+      prisma, symbols: [symbol], marketDate, now: new Date('2026-12-08T07:45:00.000Z'),
       marketIndexSnapshots: dailyCandles().slice(-21).map((candle, index) => ({
         marketDate: candle.date,
         capturedAt: new Date(candle.date.getTime() + 2000),
@@ -69,6 +69,8 @@ describe('Swing engine worker integration', () => {
       detectSetups: () => ({ pattern: 'TREND_FOLLOWING', confirmed: true, confirmation: { test: true } }),
       evaluate: (_item, options) => {
         expect(options.relativeStrengthPct).toBeGreaterThan(0);
+        expect(options.relativeVolume).toBeGreaterThan(0);
+        expect(options.volumeElapsedFraction).toBeCloseTo(135 / 210, 2);
         return {
         engine: 'SWING', signal: 'BUY', score: 82, rewardRiskRatio: 1.5,
         components: { momentum: 20 }, ema20: 125, ema50: 118, rsi14: 60, atr14: 3, momentumPct: 4

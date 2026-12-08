@@ -167,6 +167,9 @@ function evaluateSwing(item, options = {}) {
   const current = number(item && (item.closePrice ?? item.lastPrice));
   const currentVolume = number(item && item.volume, 0);
   const avgVolume = number(options.averageVolume20d);
+  const relativeVolume = Object.prototype.hasOwnProperty.call(options, 'relativeVolume')
+    ? number(options.relativeVolume)
+    : (avgVolume > 0 ? currentVolume / avgVolume : null);
   const realBuy = Math.max(0, number(item && item.realBuyVolume, 0));
   const realSell = Math.max(0, number(item && item.realSellVolume, 0));
   const realTotal = realBuy + realSell;
@@ -179,7 +182,7 @@ function evaluateSwing(item, options = {}) {
   const uptrend = ema20 !== null && ema50 !== null && ema20 > ema50 && current > ema20;
   const factors = {
     momentum: uptrend && momentumPct > 0 ? clamp(momentumPct / 8) : 0,
-    volume: avgVolume > 0 ? clamp((currentVolume / avgVolume - 0.8) / 1.2) : 0,
+    volume: relativeVolume === null ? 0 : clamp((relativeVolume - 0.8) / 1.2),
     realFlow: realFlow === null ? 0 : clamp((realFlow + 0.1) / 0.45),
     relativeStrength: relativeStrength === null ? 0 : clamp(relativeStrength / 2),
     technical: uptrend && rsi14 !== null && rsi14 >= 45 && rsi14 <= 75 ? 1 : 0,
@@ -192,7 +195,7 @@ function evaluateSwing(item, options = {}) {
   return {
     engine: 'SWING', signal, score: result.score, components: result.components,
     reason: signal === 'BUY' ? 'CONFIRMED_SWING_SETUP' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || (uptrend ? 'CONSERVATIVE_FILTERS_NOT_MET' : 'UPTREND_NOT_CONFIRMED'))),
-    rewardRiskRatio: rr.rewardRiskRatio || null, ema20, ema50, rsi14, atr14: currentAtr, momentumPct
+    rewardRiskRatio: rr.rewardRiskRatio || null, ema20, ema50, rsi14, atr14: currentAtr, momentumPct, relativeVolume
   };
 }
 

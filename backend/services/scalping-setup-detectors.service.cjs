@@ -1,7 +1,7 @@
 'use strict';
 
-// Fail-closed setup detection. A valid intraday confirmation requires four
-// cumulative snapshots, which produce three independently positive flow intervals.
+// Fail-closed setup detection. Four cumulative snapshots produce three validated
+// intervals; at least two must be positive and aggregate net real flow must be positive.
 const MIN_INTRADAY_SNAPSHOTS = 4;
 // The worker runs shortly after the latest 2-minute snapshot. Four snapshots
 // span 6 minutes; allow up to 2 minutes of scheduling delay while keeping
@@ -80,9 +80,21 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
     recent[i].intervalSellVolume = sellDelta;
     recent[i].flow = (buyDelta - sellDelta) / intervalVolume;
   }
-  if (recent.slice(1).some(row => !(row.flow > 0))) {
+  const intervals = recent.slice(1);
+  const positiveFlowIntervals = intervals.filter(row => row.flow > 0).length;
+  const totalBuy = intervals.reduce((sum, row) => sum + row.intervalBuyVolume, 0);
+  const totalSell = intervals.reduce((sum, row) => sum + row.intervalSellVolume, 0);
+  const totalFlowVolume = totalBuy + totalSell;
+  const aggregateRealFlowRatio = totalFlowVolume > 0 ? (totalBuy - totalSell) / totalFlowVolume : null;
+
+  // Tolerate one neutral/negative interval only when the complete window is
+  // net-positive. Counter resets/decreases and zero-volume intervals above
+  // remain hard failures; a single positive spike cannot confirm the setup.
+  if (positiveFlowIntervals < 2 || !(aggregateRealFlowRatio > 0)) {
     onReject('NON_POSITIVE_REAL_FLOW'); return null;
   }
+  recent.positiveFlowIntervals = positiveFlowIntervals;
+  recent.aggregateRealFlowRatio = aggregateRealFlowRatio;
   return recent;
 }
 
@@ -100,7 +112,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   // A pullback must be followed by a reclaim across sequential fresh snapshots.
   if (middle.price < first.price && last.price > middle.price && last.price > first.price) {
     const setup = confirmedSetup('PULLBACK_REVERSAL', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.length - 1, pattern: 'pullback-reclaim', support
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'pullback-reclaim', support
     }, deferPriceLevels);
     if (setup) return setup;
   }
@@ -108,7 +120,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   // Breakout confirmation requires two snapshots above the prior resistance.
   if (first.price <= resistance && middle.price > resistance && last.price > resistance && last.price >= middle.price) {
     const setup = confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.length - 1, pattern: 'two-snapshot-resistance-break'
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'two-snapshot-resistance-break'
     }, deferPriceLevels);
     if (setup) return setup;
   }
@@ -116,7 +128,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   // Support rebound requires a touch/near-touch followed by a two-step recovery.
   if (first.price <= support * 1.005 && middle.price > first.price && last.price > middle.price && last.price > support) {
     const setup = confirmedSetup('SUPPORT_REBOUND', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.length - 1, pattern: 'support-touch-recovery', support
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'support-touch-recovery', support
     }, deferPriceLevels);
     if (setup) return setup;
   }

@@ -67,16 +67,25 @@ describe('intraday real-flow interval confirmation', () => {
     expect(rejected).toContain('INVALID_REAL_FLOW_COUNTER_DELTA');
   });
 
-  test('fails closed when one of the three interval net flows is not positive', () => {
-    const invalid = snapshots.map(row => ({ ...row }));
-    invalid[2].realSellVolume = 170;
-    invalid[3].realSellVolume = 180;
+  test('accepts one non-positive interval when two intervals and aggregate window flow are positive', () => {
+    const mixed = snapshots.map(row => ({ ...row }));
+    mixed[2].realSellVolume = 160;
+    mixed[3].realSellVolume = 180;
+    const setup = detectIntradaySetup({
+      snapshots: mixed, candles, now: NOW, deferPriceLevels: true
+    });
+    expect(setup).not.toBeNull();
+    expect(setup.confirmation.positiveFlowIntervals).toBe(2);
+    expect(setup.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
+  });
+
+  test('fails closed when aggregate real flow is not positive', () => {
+    const negative = snapshots.map(row => ({ ...row }));
+    negative[2].realSellVolume = 170;
+    negative[3].realSellVolume = 200;
     const rejected = [];
     const setup = detectIntradaySetup({
-      snapshots: invalid,
-      candles,
-      now: NOW,
-      deferPriceLevels: true,
+      snapshots: negative, candles, now: NOW, deferPriceLevels: true,
       onReject: reason => rejected.push(reason)
     });
     expect(setup).toBeNull();

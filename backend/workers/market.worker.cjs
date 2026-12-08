@@ -15,52 +15,16 @@ const { updateSwingScalpingOpportunities } = require('../services/scalping-swing
 const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
 const { loadMarketIndexSnapshots } = require('../services/scalping-relative-strength.service.cjs');
 
-const MARKET_TZ = 'Asia/Tehran';
-// Balanced filters: preserve liquidity/data-quality safeguards while allowing more genuine intraday setups.
-const SCALPING_THRESHOLD = 50;
-const SCALPING_LIMIT = 20;
-const SCALPING_MIN_CHANGE_PCT = 0.35;
-const SCALPING_MIN_VALUE = 100000000;
-const SCALPING_MIN_TRADES = 30;
-const SCALPING_MIN_REAL_FLOW_RATIO = 0.05;
-const SCALPING_MIN_POSITION = 0.05;
-const SCALPING_MAX_POSITION = 0.95;
-const SCALPING_MIN_RANGE_PCT = 0.5;
-const SCALPING_MIN_REAL_PARTICIPATION = 0.10;
+const {
+  tehranDateKey,
+  isTradingCalendarDay,
+  isMarketSessionOpenNow,
+  isAllSymbolsRefreshWindowNow
+} = require('../services/market-session-clock.service.cjs');
 
-function tehranDateKey(date = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: MARKET_TZ, calendar: 'gregory' }).format(date);
-}
 function sqlDate(key) {
   const [y, m, d] = String(key).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
-}
-function isTradingCalendarDay(date = new Date()) {
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: MARKET_TZ, weekday: 'short' }).format(date);
-  return ['Sat', 'Sun', 'Mon', 'Tue', 'Wed'].includes(weekday);
-}
-function getTehranMinuteOfDay(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: MARKET_TZ,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  }).formatToParts(date);
-  return Object.fromEntries(parts.map(part => [part.type, part.value]));
-}
-function isTradingDayAndWithinWindow(date, endMinute) {
-  const values = getTehranMinuteOfDay(date);
-  const minutesOfDay = Number(values.hour) * 60 + Number(values.minute);
-  return ['Sat', 'Sun', 'Mon', 'Tue', 'Wed'].includes(values.weekday) &&
-    minutesOfDay >= 9 * 60 && minutesOfDay < endMinute;
-}
-function isMarketSessionOpenNow(date = new Date()) {
-  return isTradingDayAndWithinWindow(date, 12 * 60 + 30);
-}
-function isAllSymbolsRefreshWindowNow(date = new Date()) {
-  // Include the 18:30 cron tick; minute precision means 18:31 is excluded.
-  return isTradingDayAndWithinWindow(date, 18 * 60 + 31);
 }
 function num(v, fallback = null) {
   if (v === null || v === undefined || v === '') return fallback;
