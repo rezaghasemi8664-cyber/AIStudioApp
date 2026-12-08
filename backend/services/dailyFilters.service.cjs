@@ -1,5 +1,5 @@
 'use strict';
-const prisma=require('../config/prisma.cjs'); const brs=require('./brs.service.cjs'); const allSymbolsSnapshot=require('./allSymbolsSnapshot.service.cjs'); const centralCache=require('./centralMarketCache.service.cjs');
+const prisma=require('../config/prisma.cjs'); const centralTechnicalCache=require('./central-technical-cache.service.cjs'); const brs=require('./brs.service.cjs'); const allSymbolsSnapshot=require('./allSymbolsSnapshot.service.cjs'); const centralCache=require('./centralMarketCache.service.cjs');
 const DAILY_FILTERS_CACHE_KEY='daily-filters:current';
 const DAILY_FILTERS_CACHE_TTL_MS=60_000;
 const defs=[['high-buy-power','قدرت خرید بالا'],['highest-volume','بالاترین حجم'],['positive','سهم‌های مثبت'],['negative','سهم‌های منفی'],['highest-value','بالاترین ارزش معاملات'],['real-buy-volume','بالاترین حجم خرید حقیقی'],['real-sell-volume','بالاترین حجم فروش حقیقی'],['legal-buy-volume','بالاترین حجم خرید حقوقی'],['legal-sell-volume','بالاترین حجم فروش حقوقی'],['highest-buy-power','بالاترین قدرت خرید'],['growth-candidates','مستعد رشد'],['momentum','مومنتوم قوی'],['real-money-inflow','ورود پول حقیقی'],['value-candidates','ارزش‌گذاری و قدرت خرید'],['high-liquidity','نقدشوندگی بالا'],['buy-queue','صف‌های خرید'],['sell-queue','صف‌های فروش'],['suspicious-volume','حجم معاملات مشکوک'],['buy-queue-contracting','جمع شدن صف خرید'],['sell-queue-contracting','جمع شدن صف فروش'],['queue-balance','تعادل صف خرید و فروش']];
@@ -132,6 +132,39 @@ async function getScreenerUniverse(){
  if(rows.length<1000||rows.length!==central.symbols.length){
   return{success:false,status:'UNAVAILABLE',message:'اعتبارسنجی نمادهای snapshot کامل نشد.',rows:[],meta:{source:'central-all-symbols-db',symbolCount:central.symbols.length,snapshotDate:central.snapshotDate,snapshotUpdatedAt:central.snapshotUpdatedAt}};
  }
- return{success:true,status:'AVAILABLE',rows,meta:{source:'central-all-symbols-db',symbolCount:central.symbolCount||rows.length,snapshotDate:central.snapshotDate,snapshotUpdatedAt:central.snapshotUpdatedAt}};
+ // One batch read from the active technical cache; never fetch per-symbol history here.
+ let technicalCache={version:null,snapshots:{},missingSymbols:rows.map(item=>item.symbol)};
+ try {
+  technicalCache=await centralTechnicalCache.getActiveTechnicalSnapshots(prisma,rows.map(item=>item.symbol));
+ } catch(error) {
+  console.warn('[DAILY-FILTERS] Central technical-cache read failed.',error&&error.message||error);
+ }
+ const technicalRows=rows.map(item=>{
+  const snapshot=technicalCache.snapshots&&technicalCache.snapshots[item.symbol];
+  const analysis=snapshot&&snapshot.analysis;
+  const indicators=analysis&&analysis.indicators||{};
+  const ready=Boolean(analysis&&analysis.success===true&&analysis.historyQuality&&analysis.historyQuality.status==='READY');
+  const macd=indicators.macd||{};
+  const numberOrNull=value=>value!==null&&value!==undefined&&Number.isFinite(Number(value))?Number(value):null;
+  return {
+   ...item,
+   technicalCacheAvailable:ready,
+   technicalTrend:ready?(analysis.trend||null):null,
+   technicalScore:ready?numberOrNull(analysis.score):null,
+   rsi:ready?numberOrNull(indicators.rsi):null,
+   sma20:ready?numberOrNull(indicators.sma20):null,
+   sma50:ready?numberOrNull(indicators.sma50):null,
+   ema20:ready?numberOrNull(indicators.ema20):null,
+   ema50:ready?numberOrNull(indicators.ema50):null,
+   macdLine:ready?numberOrNull(macd.line):null,
+   macdSignal:ready?numberOrNull(macd.signal):null,
+   macdHistogram:ready?numberOrNull(macd.histogram):null,
+   macdCrossover:ready?(macd.crossover||null):null,
+   atr14:ready?numberOrNull(indicators.atr14):null,
+   bollingerPosition:ready?(indicators.bollingerPosition||null):null
+  };
+ });
+ const technicalReadyCount=technicalRows.filter(item=>item.technicalCacheAvailable).length;
+ return{success:true,status:'AVAILABLE',rows:technicalRows,meta:{source:'central-all-symbols-db+central-technical-cache',symbolCount:central.symbolCount||rows.length,snapshotDate:central.snapshotDate,snapshotUpdatedAt:central.snapshotUpdatedAt,technicalCache:{versionId:technicalCache.version&&technicalCache.version.id||null,marketDate:technicalCache.version&&technicalCache.version.marketDate||null,publishedAt:technicalCache.version&&technicalCache.version.publishedAt||null,expectedSymbols:technicalCache.version&&technicalCache.version.expectedSymbols||0,technicalReadyCount,missingCount:rows.length-technicalReadyCount}}};
 }
 module.exports={getFilters,getScreenerUniverse,refresh,ensureTable};
