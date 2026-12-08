@@ -86,6 +86,21 @@ describe('Swing engine worker integration', () => {
     expect(calls[1].args.create.signal).toBe('BUY');
   });
 
+  test('uses a completed central-cache history without querying MarketDaily', async () => {
+    const history = dailyCandles(55);
+    const { prisma } = makePrisma(history);
+    const result = await updateSwingScalpingOpportunities({
+      prisma, symbols: [symbol], marketDate,
+      getTechnicalSnapshot: jest.fn().mockResolvedValue({
+        marketDate: new Date(Date.UTC(2026, 11, 5)),
+        analysis: { scalpingHistoryCandles: history.slice().reverse() }
+      }),
+      detectSetups: () => null
+    });
+    expect(result.diagnostics.cachedHistoryHits).toBe(1);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+  });
+
   test('skips isolated invalid candles and still evaluates the remaining valid history', async () => {
     const history = dailyCandles();
     history.splice(20, 0, { date: new Date(Date.UTC(2026, 0, 21)), open: 100, high: 0, low: 0, close: 100, volume: 1000 });

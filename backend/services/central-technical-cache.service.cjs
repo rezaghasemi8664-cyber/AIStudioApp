@@ -1,6 +1,7 @@
 'use strict';
 
 const technicalAnalysis = require('./technical-analysis.v11.service.cjs');
+const { createTechnicalHistorySignature } = require('./technical-history-signature.service.cjs');
 const {
   isValidDailyCandle,
   parseMarketHistoryDate
@@ -8,6 +9,7 @@ const {
 
 const DEFAULT_CONCURRENCY = 5;
 const MIN_CANDLES = 50;
+const CACHE_HISTORY_CANDLES = 120;
 const MIN_ANALYSIS_CANDLES = 2;
 const INSERT_BATCH_SIZE = 200;
 
@@ -43,7 +45,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   let rows = await prisma.marketDaily.findMany({
     where: { symbol, date: { lt: cutoff } },
     orderBy: { date: 'desc' },
-    take: 60,
+    take: CACHE_HISTORY_CANDLES,
     select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
   });
   let currentCandle = rows.find(row =>
@@ -93,7 +95,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     }
   }
 
-  const needsHistory = rows.filter(isValidDailyCandle).length < MIN_CANDLES;
+  const needsHistory = rows.filter(isValidDailyCandle).length < CACHE_HISTORY_CANDLES;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
   let historyProviderStatus = 'OK';
@@ -104,7 +106,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   if (needsHistory || needsCurrentCandle) {
     let history = null;
     try {
-      const response = await brsService.getSymbolHistory(symbol, 60);
+      const response = await brsService.getSymbolHistory(symbol, CACHE_HISTORY_CANDLES);
       history = response && Array.isArray(response.data) ? response.data : null;
       if (!history) throw new Error('INVALID_BRS_HISTORY_RESPONSE:' + symbol);
     } catch (error) {
@@ -163,7 +165,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
       rows = await prisma.marketDaily.findMany({
         where: { symbol, date: { lt: cutoff } },
         orderBy: { date: 'desc' },
-        take: 60,
+        take: CACHE_HISTORY_CANDLES,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
     }
@@ -248,6 +250,8 @@ async function buildAndPublishTechnicalCache({
         .filter(isValidDailyCandle)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
+      const historySignature = createTechnicalHistorySignature(validCandles);
+
       if (validCandles.length < MIN_ANALYSIS_CANDLES) {
         const analysis = {
           success: false,
@@ -255,6 +259,7 @@ async function buildAndPublishTechnicalCache({
           message: 'برای محاسبه شاخص‌های تکنیکال حداقل دو کندل معتبر لازم است.',
           indicatorQuality: 'ضعیف',
           indicators: {},
+          historySignature,
           historyQuality: {
             status: 'INSUFFICIENT_HISTORY',
             validCandleCount: validCandles.length,
@@ -279,8 +284,29 @@ async function buildAndPublishTechnicalCache({
       const historyStatus = validCandles.length >= MIN_CANDLES && !hasDataGap
         ? 'READY'
         : 'LIMITED_HISTORY';
+      const scalpingHistoryCandles = validCandles.slice(-60).reverse().map(candle => ({
+        date: new Date(candle.date).toISOString(),
+        open: Number(candle.open),
+        high: Number(candle.high),
+        low: Number(candle.low),
+        close: Number(candle.close),
+        volume: Number(candle.volume),
+        value: Number(candle.value || 0),
+        trades: Number(candle.trades || 0)
+      }));
+      const valuableHistoryCandles = validCandles.slice(-40).reverse().map(candle => ({
+        date: new Date(candle.date).toISOString(),
+        open: Number(candle.open),
+        high: Number(candle.high),
+        low: Number(candle.low),
+        close: Number(candle.close),
+        volume: Number(candle.volume)
+      }));
       const enrichedAnalysis = {
         ...analysis,
+        valuableHistoryCandles,
+        scalpingHistoryCandles,
+        historySignature,
         historyQuality: {
           status: historyStatus,
           validCandleCount: validCandles.length,
@@ -444,6 +470,7 @@ async function getActiveTechnicalSnapshots(prisma, symbols) {
       candleCount: row.candleCount,
       calculatedAt: row.calculatedAt,
       versionId: version.id,
+      marketDate: version.marketDate,
       analysis
     };
   }
@@ -465,6 +492,7 @@ async function getActiveTechnicalSnapshot(prisma, symbol) {
 module.exports = {
   DEFAULT_CONCURRENCY,
   MIN_CANDLES,
+  CACHE_HISTORY_CANDLES,
   normalizeMarketDate,
   mapWithConcurrency,
   buildAndPublishTechnicalCache,

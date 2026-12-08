@@ -3,6 +3,8 @@
 var express = require('express');
 var provider = require('../services/analysis-data.provider.cjs');
 var technical = require('../services/technical-analysis.v11.service.cjs');
+var sharedMarket = require('../services/sharedMarket.service.cjs');
+var cacheReader = require('../services/technical-analysis-cache-reader.service.cjs');
 
 var router = express.Router();
 
@@ -30,7 +32,15 @@ router.get('/symbol/:symbol', async function (req, res) {
       });
     }
 
-    var result = technical.analyze(data.candles, {
+    var cacheResult = await cacheReader.getCachedTechnicalAnalysis({
+      symbol: data.symbol,
+      candles: data.candles,
+      historyCount: historyCount === undefined ? 120 : Number(historyCount),
+      lookback: lookback === undefined ? undefined : Number(lookback),
+      rsiPeriod: rsiPeriod === undefined ? undefined : Number(rsiPeriod),
+      getSnapshot: sharedMarket.getActiveTechnicalSnapshot
+    });
+    var result = cacheResult.analysis || technical.analyze(data.candles, {
       lookback: lookback,
       rsiPeriod: rsiPeriod
     });
@@ -40,6 +50,12 @@ router.get('/symbol/:symbol', async function (req, res) {
       data: {
         symbol: data.symbol,
         analysis: result,
+        technicalCache: {
+          used: !!cacheResult.analysis,
+          reason: cacheResult.reason,
+          versionId: cacheResult.versionId || null,
+          calculatedAt: cacheResult.calculatedAt || null
+        },
         dataQuality: quality,
         source: data.sources,
         fetchedAt: data.fetchedAt,

@@ -2,13 +2,33 @@
 
 const {
   normalizeMarketDate,
+  CACHE_HISTORY_CANDLES,
   mapWithConcurrency,
   buildAndPublishTechnicalCache,
   getActiveTechnicalSnapshots
 } = require('../services/central-technical-cache.service.cjs');
 const { parseMarketHistoryDate } = require('../services/market-daily-history.service.cjs');
+const { createTechnicalHistorySignature } = require('../services/technical-history-signature.service.cjs');
 
 describe('central technical cache helpers', () => {
+  test('creates a stable signature across Date and numeric/BigInt storage representations', () => {
+    const date = new Date('2026-12-08T00:00:00.000Z');
+    const fromCache = createTechnicalHistorySignature([{
+      date, open: 100, high: 110, low: 90, close: 105, volume: BigInt(123456)
+    }]);
+    const fromProvider = createTechnicalHistorySignature([{
+      date: '2026-12-08', open: 100, high: 110, low: 90, close: 105, volume: 123456
+    }]);
+    expect(fromCache).toBe(fromProvider);
+    expect(createTechnicalHistorySignature([{
+      date: '2026-12-08', open: 100, high: 110, low: 90, close: 106, volume: 123456
+    }])).not.toBe(fromProvider);
+  });
+
+  test('rejects candles without a canonical date or numeric OHLCV', () => {
+    expect(createTechnicalHistorySignature([{ open: 1, high: 2, low: 1, close: 2, volume: 3 }])).toBeNull();
+  });
+
   test('converts Jalali BRS history dates to Gregorian MarketDaily dates', () => {
     expect(parseMarketHistoryDate('1405-09-15').toISOString()).toBe('2026-12-06T00:00:00.000Z');
     expect(parseMarketHistoryDate('1405-09-17').toISOString()).toBe('2026-12-08T00:00:00.000Z');
@@ -24,6 +44,10 @@ describe('central technical cache helpers', () => {
   test('normalizes Tehran market date keys as UTC date-only values', () => {
     expect(normalizeMarketDate('2026-12-08').toISOString()).toBe('2026-12-08T00:00:00.000Z');
     expect(() => normalizeMarketDate('2026-02-31')).toThrow('not a valid calendar date');
+  });
+
+  test('uses a 120-candle cache history depth', () => {
+    expect(CACHE_HISTORY_CANDLES).toBe(120);
   });
 
   test('respects the configured concurrency ceiling', async () => {
@@ -120,8 +144,33 @@ describe('buildAndPublishTechnicalCache', () => {
     expect(calls.transactions).toBe(1);
     expect(calls.versionUpdates.some(update => update.status === 'READY')).toBe(true);
     expect(calls.createMany.flat().length).toBe(2);
+    const cachedPayload = JSON.parse(calls.createMany.flat().find(row => row.symbol === 'AAA').payloadJson);
+    expect(cachedPayload.valuableHistoryCandles).toHaveLength(40);
+    expect(new Date(cachedPayload.valuableHistoryCandles[0].date).getTime())
+      .toBeGreaterThan(new Date(cachedPayload.valuableHistoryCandles[39].date).getTime());
   });
 
+
+  test('stores the latest 60 raw candles in descending order for shared strategy engines', async () => {
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(65, marketDate)
+    }, [{ symbol: 'AAA', volume: BigInt(0) }]);
+    await buildAndPublishTechnicalCache({ prisma, brsService, marketDate, concurrency: 1 });
+    const payload = JSON.parse(calls.createMany.flat()[0].payloadJson);
+    expect(payload.scalpingHistoryCandles).toHaveLength(60);
+    expect(new Date(payload.scalpingHistoryCandles[0].date).getTime())
+      .toBeGreaterThan(new Date(payload.scalpingHistoryCandles[59].date).getTime());
+  });
+
+  test('requests 120 candles from BRS when stored history is incomplete', async () => {
+    const { prisma } = createPrismaMock({ AAA: candles(119, marketDate) }, [
+      { symbol: 'AAA', volume: BigInt(0) }
+    ]);
+    const historyBRS = { getSymbolHistory: jest.fn().mockResolvedValue({ data: [] }) };
+    await buildAndPublishTechnicalCache({ prisma, brsService: historyBRS, marketDate, concurrency: 1 });
+    expect(historyBRS.getSymbolHistory).toHaveBeenCalledWith('AAA', 120);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 120 }));
+  });
 
   test('uses the verified ALL SYMBOLS snapshot to complete the current-session candle', async () => {
     const currentSymbol = {

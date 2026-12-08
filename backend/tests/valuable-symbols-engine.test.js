@@ -15,7 +15,8 @@ jest.mock('../services/marketSnapshot.service.cjs', () => ({
 }));
 jest.mock('../services/sharedMarket.service.cjs', () => ({
   getSymbols: jest.fn(),
-  getSymbolHistory: jest.fn()
+  getSymbolHistory: jest.fn(),
+  getActiveTechnicalSnapshot: jest.fn()
 }));
 jest.mock('../services/codalIntelligence.service.cjs', () => ({
   getReports: jest.fn()
@@ -103,6 +104,26 @@ describe('valuable symbols freshness guards', () => {
     }));
     expect(engine.isFreshHistory(oldHistory, now)).toBe(false);
     expect(engine.isFreshHistory(oldHistory.map(row => ({ ...row, date: null })), now)).toBe(false);
+  });
+
+  test('uses the central 40-candle technical history snapshot after market close', async () => {
+    const now = new Date('2026-10-12T16:00:00.000Z');
+    const history = Array.from({ length: 40 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 9, 12 - index)).toISOString(),
+      open: 100, high: 102, low: 98, close: 100, volume: 1000
+    }));
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
+      symbol: 'CACHE', name: 'Cache test', lastPrice: 100, closePrice: 100,
+      updatedAt: '2026-10-12T15:00:00.000Z', isStale: false
+    }]);
+    market.getActiveTechnicalSnapshot.mockResolvedValue({
+      analysis: { valuableHistoryCandles: history, historyQuality: { status: 'READY' } }
+    });
+
+    await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
+    expect(market.getActiveTechnicalSnapshot).toHaveBeenCalledWith('CACHE');
+    expect(market.getSymbolHistory).not.toHaveBeenCalled();
+    expect(codal.getReports).not.toHaveBeenCalled();
   });
 
   test('requires a dated, positive Codal financial report and rejects expired reports', () => {
