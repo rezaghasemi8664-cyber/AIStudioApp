@@ -131,7 +131,11 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
       const date = row.date instanceof Date ? row.date : new Date(row.date);
       return !latest || date > latest ? date : latest;
     }, null);
-    if (newestStored) candles = candles.filter(candle => candle.date > newestStored);
+    // BRS currently exposes the full adjusted-candlestick series without a
+    // documented from-date parameter. Keep writes bounded to a short overlap
+    // so recent gaps/corrections are repaired without rewriting old history.
+    const overlapStart = newestStored ? subtractDays(newestStored, 10) : startDate;
+    candles = candles.filter(candle => candle.date >= overlapStart);
   }
   if (!candles.length && incremental) {
     await writeSyncState(prisma, normalizedSymbol, marketDate, hasFullCoverage ? 'COMPLETE' : 'PARTIAL', existingRows, true);
