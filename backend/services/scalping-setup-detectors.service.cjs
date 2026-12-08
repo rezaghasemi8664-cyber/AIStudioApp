@@ -73,11 +73,19 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
     const buyDelta = recent[i].buy - recent[i - 1].buy;
     const sellDelta = recent[i].sell - recent[i - 1].sell;
     const intervalVolume = buyDelta + sellDelta;
-    if (buyDelta < 0 || sellDelta < 0 || !(intervalVolume > 0)) {
+    if (buyDelta < 0 || sellDelta < 0 || intervalVolume < 0) {
       onReject('INVALID_REAL_FLOW_COUNTER_DELTA'); return null;
     }
     recent[i].intervalBuyVolume = buyDelta;
     recent[i].intervalSellVolume = sellDelta;
+    // Unchanged cumulative counters mean no trades in this interval, not a
+    // counter reset. Keep it neutral while still requiring two positive
+    // traded intervals and positive aggregate flow across the window.
+    if (intervalVolume === 0) {
+      recent[i].flow = 0;
+      recent[i].neutralFlowInterval = true;
+      continue;
+    }
     recent[i].flow = (buyDelta - sellDelta) / intervalVolume;
   }
   const intervals = recent.slice(1);
@@ -94,6 +102,7 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
     onReject('NON_POSITIVE_REAL_FLOW'); return null;
   }
   recent.positiveFlowIntervals = positiveFlowIntervals;
+  recent.neutralFlowIntervals = intervals.filter(row => row.neutralFlowInterval === true).length;
   recent.aggregateRealFlowRatio = aggregateRealFlowRatio;
   return recent;
 }
