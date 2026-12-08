@@ -267,6 +267,30 @@ async function getSymbolHistory(symbol, limit = 60) {
   }));
 }
 
+async function getAdjustedSymbolHistory(symbol, limit = 60) {
+  const name = String(symbol || '').trim();
+  if (!name) return [];
+  const take = Math.max(1, Math.min(Number(limit) || 60, 365));
+  const key = 'market:adjusted-history:' + name + ':' + take;
+  return centralCache.getOrLoad(key, 30000, async () => {
+    const rows = await prisma.marketDailyAdjusted.findMany({
+      where: { symbol: name },
+      orderBy: { date: 'desc' },
+      take
+    });
+    return rows.map(row => ({
+      id: row.id,
+      symbol: row.symbol,
+      date: row.date,
+      open: Number(row.open),
+      high: Number(row.high),
+      low: Number(row.low),
+      close: Number(row.close),
+      source: 'shared-adjusted-db'
+    }));
+  });
+}
+
 function getBreadthChangePercent(row) {
   const raw = row?.dataJson ? (() => { try { return JSON.parse(row.dataJson); } catch { return null; } })() : null;
   const last = Number(row?.lastPrice);
@@ -323,6 +347,7 @@ module.exports = {
   getMovers,
   getBreadth,
   getSymbolHistory,
+  getAdjustedSymbolHistory,
   getIndustries,
   getScalpingOpportunities,
   isMarketAnalyticsEligible,
