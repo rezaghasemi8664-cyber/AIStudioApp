@@ -37,7 +37,8 @@ function createPrisma({ rows = [], state = null } = {}) {
       findUnique: async args => { calls.stateReads += 1; return syncStates.get(args?.where?.symbol) || state || null; },
       upsert: async args => {
         calls.stateUpserts.push(args);
-        const nextState = { ...(args.create || {}), ...(args.update || {}) };\n        syncStates.set(args.where.symbol, nextState);
+        const nextState = { ...(args.create || {}), ...(args.update || {}) };
+        syncStates.set(args.where.symbol, nextState);
       }
     }
   };
