@@ -17,12 +17,20 @@ function subtractDays(date, days) {
   return result;
 }
 
-function normalizeAdjustedCandle(source, symbol, startDate, marketDate) {
+function isAfterTehranMarketClose(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return Number(values.hour || 0) * 60 + Number(values.minute || 0) >= 19 * 60;
+}
+
+function normalizeAdjustedCandle(source, symbol, startDate, marketDate, includeMarketDate = false) {
   if (!source) return null;
   const date = parseMarketHistoryDate(
     source.date ?? source.d ?? source.tradeDate ?? source.jalaliDate ?? source.timestamp
   );
-  if (!date || date < startDate || date >= marketDate) return null;
+  if (!date || date < startDate || (includeMarketDate ? date > marketDate : date >= marketDate)) return null;
 
   const candle = {
     open: Number(source.open ?? source.pf),
@@ -45,9 +53,9 @@ function isOneYearCovered(rows, startDate, marketDate) {
     dates[dates.length - 1].getTime() >= marketDate.getTime() - RECENT_TOLERANCE_DAYS * 86400000;
 }
 
-async function readAdjustedRows(prisma, symbol, startDate, marketDate) {
+async function readAdjustedRows(prisma, symbol, startDate, marketDate, includeMarketDate = false) {
   return prisma.marketDailyAdjusted.findMany({
-    where: { symbol, date: { gte: startDate, lt: marketDate } },
+    where: { symbol, date: { gte: startDate, ...(includeMarketDate ? { lte: marketDate } : { lt: marketDate }) } },
     orderBy: { date: 'asc' },
     select: { date: true, open: true, high: true, low: true, close: true }
   });
@@ -74,7 +82,7 @@ async function writeSyncState(prisma, symbol, marketDate, status, rows, successf
   });
 }
 
-async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS, incremental = false }) {
+async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS, incremental = false, includeMarketDate = false }) {
   const normalizedSymbol = String(symbol || '').trim().toUpperCase();
   if (!isUsableMarketSymbol(normalizedSymbol)) return { symbol: normalizedSymbol, status: 'INVALID_SYMBOL', rows: [] };
   if (!brsService || typeof brsService.getAdjustedDailyCandlestick !== 'function') {
@@ -82,7 +90,7 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
   }
 
   const startDate = subtractDays(marketDate, lookbackDays);
-  const existingRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate);
+  const existingRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate, includeMarketDate);
   const state = await prisma.marketDailyAdjustedSync.findUnique({ where: { symbol: normalizedSymbol } });
 
   const hasFullCoverage = isOneYearCovered(existingRows, startDate, marketDate);
@@ -114,7 +122,7 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
 
   const byDate = new Map();
   for (const source of response.data) {
-    const candle = normalizeAdjustedCandle(source, normalizedSymbol, startDate, marketDate);
+    const candle = normalizeAdjustedCandle(source, normalizedSymbol, startDate, marketDate, includeMarketDate);
     if (candle) byDate.set(candle.date.toISOString(), candle);
   }
   let candles = Array.from(byDate.values()).sort((a, b) => a.date - b.date);
@@ -147,7 +155,7 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
     });
   }
 
-  const finalRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate);
+  const finalRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate, includeMarketDate);
   const complete = isOneYearCovered(finalRows, startDate, marketDate);
   await writeSyncState(prisma, normalizedSymbol, marketDate, complete ? 'COMPLETE' : 'PARTIAL', finalRows, true);
   return { symbol: normalizedSymbol, status: complete ? 'COMPLETE' : 'PARTIAL', rows: finalRows, receivedCandles: response.data.length };
@@ -164,7 +172,8 @@ async function getPortfolioAdjustedHistory({ prisma, symbol, now = new Date() })
   const load = (async () => {
     const marketDate = getTehranDateOnly(now);
     const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
-    const rows = await readAdjustedRows(prisma, key, startDate, marketDate);
+    const includeMarketDate = isAfterTehranMarketClose(now);
+    const rows = await readAdjustedRows(prisma, key, startDate, marketDate, includeMarketDate);
     return rows.map(row => ({
       date: (row.date instanceof Date ? row.date : new Date(row.date)).toISOString().slice(0, 10),
       close: Number(row.close)
@@ -186,9 +195,10 @@ async function runPortfolioAdjustedHistoryBackfill({ prisma, brsService, now = n
     ? Array.from(new Set(suppliedSymbols.map(value => String(value || '').trim().toUpperCase()).filter(isUsableMarketSymbol))).sort()
     : require('./portfolio-history-backfill.service.cjs').extractPortfolioSymbols(users);
   const marketDate = getTehranDateOnly(now);
+  const includeMarketDate = isAfterTehranMarketClose(now);
   const results = [];
   for (const symbol of symbols) {
-    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate });
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, includeMarketDate });
     results.push({ symbol, status: result.status, reason: result.reason || null, candles: result.rows?.length || 0 });
     if (typeof onProgress === 'function') {
       try { onProgress({ completed: results.length, total: symbols.length, result: results[results.length - 1] }); } catch (_) {}
@@ -211,12 +221,13 @@ async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = ne
   });
   const symbols = require('./portfolio-history-backfill.service.cjs').extractPortfolioSymbols(users);
   const marketDate = getTehranDateOnly(now);
+  const includeMarketDate = isAfterTehranMarketClose(now);
   const results = [];
   for (const symbol of symbols) {
     const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
-    const existingRows = await readAdjustedRows(prisma, symbol, startDate, marketDate);
+    const existingRows = await readAdjustedRows(prisma, symbol, startDate, marketDate, includeMarketDate);
     const incremental = isOneYearCovered(existingRows, startDate, marketDate);
-    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, incremental });
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, incremental, includeMarketDate });
     const summary = {
       symbol,
       status: result.status,
@@ -244,6 +255,7 @@ async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = ne
 
 module.exports = {
   normalizeAdjustedCandle,
+  isAfterTehranMarketClose,
   isOneYearCovered,
   syncPortfolioAdjustedSymbol,
   getPortfolioAdjustedHistory,
