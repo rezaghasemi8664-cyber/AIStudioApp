@@ -1,6 +1,7 @@
 'use strict';
 
 const technicalAnalysis = require('./technical-analysis.v11.service.cjs');
+const { createTechnicalHistorySignature } = require('./technical-history-signature.service.cjs');
 const {
   isValidDailyCandle,
   parseMarketHistoryDate
@@ -249,6 +250,8 @@ async function buildAndPublishTechnicalCache({
         .filter(isValidDailyCandle)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
+      const historySignature = createTechnicalHistorySignature(validCandles);
+
       if (validCandles.length < MIN_ANALYSIS_CANDLES) {
         const analysis = {
           success: false,
@@ -256,6 +259,7 @@ async function buildAndPublishTechnicalCache({
           message: 'برای محاسبه شاخص‌های تکنیکال حداقل دو کندل معتبر لازم است.',
           indicatorQuality: 'ضعیف',
           indicators: {},
+          historySignature,
           historyQuality: {
             status: 'INSUFFICIENT_HISTORY',
             validCandleCount: validCandles.length,
@@ -282,6 +286,7 @@ async function buildAndPublishTechnicalCache({
         : 'LIMITED_HISTORY';
       const enrichedAnalysis = {
         ...analysis,
+        historySignature,
         historyQuality: {
           status: historyStatus,
           validCandleCount: validCandles.length,
