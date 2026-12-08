@@ -2,7 +2,7 @@
 
 const { calculateSwingScalpingPriceLevels } = require('./scalping-engine-price-levels.service.cjs');
 const { detectSwingSetups } = require('./scalping-setup-detectors.service.cjs');
-const { evaluateSwing, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
+const { evaluateSwing, MIN_SWING_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateSwingRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 const { ensureMarketDailyHistory, isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
@@ -63,7 +63,7 @@ async function updateSwingScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : symbols.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, relativeStrengthUnavailable: 0, relativeStrengthTooWeak: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
@@ -120,12 +120,15 @@ async function updateSwingScalpingOpportunities({
     if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
     const result = evaluate(item, { setup: confirmedSetup, dailyCandles: candles, averageVolume20d, relativeVolume, volumeElapsedFraction, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
     if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
-    if (result.reason === 'RELATIVE_STRENGTH_NOT_CONFIRMED') {
+    if (result.reason === 'RELATIVE_STRENGTH_UNAVAILABLE' ||
+        result.reason === 'RELATIVE_STRENGTH_TOO_WEAK') {
       diagnostics.relativeStrengthRejected += 1;
+      if (result.reason === 'RELATIVE_STRENGTH_UNAVAILABLE') diagnostics.relativeStrengthUnavailable += 1;
+      else diagnostics.relativeStrengthTooWeak += 1;
       reject(result.reason);
       continue;
     }
-    if (result.score < MIN_SCORE) {
+    if (result.score < MIN_SWING_SCORE) {
       diagnostics.scoreRejected += 1;
       reject('SCORE_BELOW_MINIMUM');
       continue;

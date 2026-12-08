@@ -79,6 +79,21 @@ describe('intraday real-flow interval confirmation', () => {
     expect(setup.confirmation.aggregateRealFlowRatio).toBeGreaterThan(0);
   });
 
+  test('treats one unchanged cumulative-counter interval as neutral rather than invalid', () => {
+    const neutral = snapshots.map(row => ({ ...row }));
+    neutral[1].realBuyVolume = neutral[0].realBuyVolume;
+    neutral[1].realSellVolume = neutral[0].realSellVolume;
+    const rejected = [];
+    const setup = detectIntradaySetup({
+      snapshots: neutral, candles, now: NOW, deferPriceLevels: true,
+      onReject: reason => rejected.push(reason)
+    });
+    expect(setup).not.toBeNull();
+    expect(setup.confirmation.positiveFlowIntervals).toBe(2);
+    expect(setup.confirmation.neutralFlowIntervals).toBe(1);
+    expect(rejected).toEqual([]);
+  });
+
   test('fails closed when aggregate real flow is not positive', () => {
     const negative = snapshots.map(row => ({ ...row }));
     negative[2].realSellVolume = 170;
