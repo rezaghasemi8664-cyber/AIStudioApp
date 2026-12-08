@@ -59,19 +59,28 @@ function candles(count, marketDate) {
   });
 }
 
-function createPrismaMock(historyBySymbol) {
+function createPrismaMock(historyBySymbol, symbolRows = [
+  { symbol: 'AAA', volume: BigInt(0) },
+  { symbol: 'BBB', volume: BigInt(0) }
+]) {
   const calls = { versionUpdates: [], createMany: [], transactions: 0 };
   const prisma = {
     marketSymbolCurrent: {
-      findMany: jest.fn().mockResolvedValue([
-        { symbol: 'AAA', volume: BigInt(0) },
-        { symbol: 'BBB', volume: BigInt(0) }
-      ])
+      findMany: jest.fn().mockResolvedValue(symbolRows)
     },
     marketDaily: {
       findMany: jest.fn(async args => historyBySymbol[args.where.symbol] || []),
       findUnique: jest.fn().mockResolvedValue(null),
-      upsert: jest.fn()
+      upsert: jest.fn(async args => {
+        const symbol = args.where.symbol_date.symbol;
+        const date = args.create.date.getTime();
+        const rows = historyBySymbol[symbol] || [];
+        const index = rows.findIndex(row => new Date(row.date).getTime() === date);
+        if (index >= 0) rows[index] = { ...rows[index], ...args.update };
+        else rows.push(args.create);
+        historyBySymbol[symbol] = rows;
+        return { count: 1 };
+      })
     },
     marketTechnicalCacheVersion: {
       create: jest.fn().mockResolvedValue({ id: 77 }),
@@ -98,7 +107,7 @@ describe('buildAndPublishTechnicalCache', () => {
   const marketDate = new Date('2026-12-08T00:00:00.000Z');
   const brsService = { getSymbolHistory: jest.fn().mockResolvedValue({ data: [] }) };
 
-  test('publishes when every symbol is processed, including limited-history and insufficient-history markers', async () => {
+  test('publishes full-quality symbols after processing all 50+ candles', async () => {
     const { prisma, calls } = createPrismaMock({
       AAA: candles(50, marketDate),
       BBB: candles(50, marketDate)
@@ -110,6 +119,34 @@ describe('buildAndPublishTechnicalCache', () => {
     expect(calls.transactions).toBe(1);
     expect(calls.versionUpdates.some(update => update.status === 'READY')).toBe(true);
     expect(calls.createMany.flat().length).toBe(2);
+  });
+
+
+  test('uses the verified ALL SYMBOLS snapshot to complete the current-session candle', async () => {
+    const currentSymbol = {
+      symbol: 'AAA',
+      volume: BigInt(5000),
+      dataJson: JSON.stringify({
+        open: 148,
+        high: 152,
+        low: 146,
+        closePrice: 150,
+        volume: 5000,
+        value: 750000,
+        tradeCount: 25
+      })
+    };
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(49, marketDate)
+    }, [currentSymbol]);
+    const result = await buildAndPublishTechnicalCache({ prisma, brsService, marketDate, concurrency: 1 });
+    expect(result.published).toBe(true);
+    expect(result.processedSymbols).toBe(1);
+    expect(result.limitedHistorySymbols).toBe(0);
+    expect(result.insufficientHistorySymbols).toBe(0);
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+    expect(prisma.marketDaily.upsert).toHaveBeenCalledTimes(1);
+    expect(calls.createMany.flat()[0].candleCount).toBe(50);
   });
 
   test('publishes limited and insufficient history with explicit quality statuses', async () => {
