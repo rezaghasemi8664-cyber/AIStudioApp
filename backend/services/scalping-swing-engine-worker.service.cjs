@@ -70,15 +70,35 @@ async function updateSwingScalpingOpportunities({
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
     const batch = ranked.slice(batchOffset, batchOffset + SCAN_BATCH_SIZE);
     for (const item of batch) {
-    const descending = await ensureMarketDailyHistory({
-      prisma, brsService, symbol: item.symbol, marketDate,
-      onHistoryError: ({ stage, error }) => {
-        diagnostics.historyFetchFailures += 1;
-        reject(stage === 'invalid-symbol' ? 'INVALID_MARKET_SYMBOL' : 'DAILY_HISTORY_BACKFILL_FAILED');
-        console.warn('[SCALPING SWING ENGINE] History backfill skipped for one symbol (' + stage + '): ' +
-          (error && error.message ? error.message : 'unknown error'));
+    let descending = null;
+    if (typeof getTechnicalSnapshot === 'function') {
+      try {
+        const cached = await getTechnicalSnapshot(item.symbol);
+        const cacheDate = cached?.marketDate ? new Date(cached.marketDate) : null;
+        const cachedRows = cached?.analysis?.scalpingHistoryCandles;
+        const validCacheRows = Array.isArray(cachedRows) ? cachedRows.filter(isValidDailyCandle) : [];
+        const latestCachedDate = validCacheRows.length ? new Date(validCacheRows[0].date) : null;
+        if (cacheDate && Number.isFinite(cacheDate.getTime()) && cacheDate < marketDate &&
+            validCacheRows.length >= MIN_DAILY_CANDLES &&
+            latestCachedDate && Number.isFinite(latestCachedDate.getTime()) && latestCachedDate < marketDate) {
+          descending = validCacheRows;
+          diagnostics.cachedHistoryHits += 1;
+        }
+      } catch (_) {
+        // Cache is an optimization; preserve the established DB/BRS path.
       }
-    });
+    }
+    if (!descending) {
+      descending = await ensureMarketDailyHistory({
+        prisma, brsService, symbol: item.symbol, marketDate,
+        onHistoryError: ({ stage, error }) => {
+          diagnostics.historyFetchFailures += 1;
+          reject(stage === 'invalid-symbol' ? 'INVALID_MARKET_SYMBOL' : 'DAILY_HISTORY_BACKFILL_FAILED');
+          console.warn('[SCALPING SWING ENGINE] History backfill skipped for one symbol (' + stage + '): ' +
+            (error && error.message ? error.message : 'unknown error'));
+        }
+      });
+    }
     const sourceRows = Array.isArray(descending) ? descending : [];
     const validDescending = sourceRows.filter(isValidDailyCandle);
     diagnostics.invalidCandlesSkipped += sourceRows.length - validDescending.length;
