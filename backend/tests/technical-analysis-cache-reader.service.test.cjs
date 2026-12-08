@@ -72,6 +72,16 @@ describe('technical analysis cache compatibility', () => {
     expect(getSnapshot).not.toHaveBeenCalled();
   });
 
+  test('falls back to direct calculation when the cache database read fails', async () => {
+    const result = await getCachedTechnicalAnalysis({
+      symbol: 'AAA',
+      candles: history(),
+      historyCount: 120,
+      getSnapshot: jest.fn().mockRejectedValue(new Error('database unavailable'))
+    });
+    expect(result).toEqual({ analysis: null, reason: 'CACHE_READ_ERROR' });
+  });
+
   test('falls back when there is no active cache entry', async () => {
     const result = await getCachedTechnicalAnalysis({
       symbol: 'AAA',
