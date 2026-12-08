@@ -127,7 +127,8 @@ async function buildAndPublishTechnicalCache({
     select: { symbol: true, volume: true },
     orderBy: { symbol: 'asc' }
   });
-  const uniqueSymbols = [...new Set(symbols.map(row => String(row.symbol || '').trim()).filter(Boolean))];
+  const symbolRowsByName = new Map(symbols.map(row => [String(row.symbol || '').trim(), row]));
+  const uniqueSymbols = [...new Set([...symbolRowsByName.keys()].filter(Boolean))];
 
   if (!uniqueSymbols.length) throw new Error('No active symbols found; refusing to publish an empty cache');
 
@@ -151,7 +152,7 @@ async function buildAndPublishTechnicalCache({
         symbol,
         marketDate: nextUtcDate(date)
       });
-      const currentSymbol = symbols.find(row => String(row.symbol || '').trim() === symbol);
+      const currentSymbol = symbolRowsByName.get(symbol);
       await ensureCurrentSessionCandle({
         prisma,
         brsService,
