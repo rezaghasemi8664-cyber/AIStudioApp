@@ -112,7 +112,8 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     );
 
     const selected = normalized.filter(item =>
-      needsHistory || item.date.getTime() === marketDate.getTime()
+      item.date.getTime() < marketDate.getTime() ||
+      (!currentCandle && item.date.getTime() === marketDate.getTime())
     );
     for (const item of selected) {
       const candle = item.candle;
@@ -356,6 +357,8 @@ async function getActiveTechnicalCacheMeta(prisma) {
       marketDate: true,
       expectedSymbols: true,
       processedSymbols: true,
+      limitedHistorySymbols: true,
+      insufficientHistorySymbols: true,
       publishedAt: true,
       source: true
     }
