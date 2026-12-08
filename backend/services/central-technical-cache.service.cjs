@@ -46,7 +46,6 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     take: 60,
     select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
   });
-  const validRows = rows.filter(isValidDailyCandle);
   let currentCandle = rows.find(row =>
     new Date(row.date).getTime() === marketDate.getTime() && isValidDailyCandle(row)
   );
@@ -94,7 +93,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     }
   }
 
-  const needsHistory = validRows.length < MIN_CANDLES;
+  const needsHistory = rows.filter(isValidDailyCandle).length < MIN_CANDLES;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
   if (needsHistory || needsCurrentCandle) {
