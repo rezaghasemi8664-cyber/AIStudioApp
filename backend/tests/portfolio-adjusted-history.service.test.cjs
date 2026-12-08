@@ -63,8 +63,8 @@ describe('portfolio adjusted history service', () => {
 
   test('does not request BRS when one-year adjusted history exists', async () => {
     const { prisma, calls } = createPrisma({ rows: [
-      { date: new Date('2025-12-09T00:00:00.000Z'), close: 100 },
-      { date: new Date('2026-12-07T00:00:00.000Z'), close: 120 }
+      { symbol: 'AAA', date: new Date('2025-12-09T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 },
+      { symbol: 'AAA', date: new Date('2026-12-07T00:00:00.000Z'), open: 119, high: 122, low: 118, close: 120 }
     ] });
     const brsService = { getAdjustedDailyCandlestick: jest.fn() };
     const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
