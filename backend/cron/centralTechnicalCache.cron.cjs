@@ -29,15 +29,15 @@ async function runCentralTechnicalCache(now = new Date()) {
   }
 
   const marketDate = dateOnly(marketDateKey);
-  // A MarketCurrent row is written only when the market session is observed.
-  // Its absence is the holiday/session-closed guard: never call BRS on holidays.
+  // Match the market worker's canonical trading-session guard. Weekday alone
+  // is insufficient because official exchange holidays vary.
   const marketSession = await prisma.marketCurrent.findUnique({
     where: { marketDate },
-    select: { marketDate: true, marketStatus: true }
+    select: { marketDate: true, marketStatus: true, isStale: true }
   });
-  if (!marketSession) {
-    console.log('[CENTRAL TECHNICAL CACHE] Skipped: no market session record for ' + marketDateKey);
-    return { skipped: true, reason: 'NO_MARKET_SESSION_RECORD', marketDate: marketDateKey };
+  if (!marketSession || marketSession.marketStatus !== 'OPEN' || marketSession.isStale === true) {
+    console.log('[CENTRAL TECHNICAL CACHE] Skipped: no confirmed trading session for ' + marketDateKey);
+    return { skipped: true, reason: 'NO_CONFIRMED_TRADING_SESSION', marketDate: marketDateKey };
   }
 
   const active = await getActiveTechnicalCacheMeta(prisma);
