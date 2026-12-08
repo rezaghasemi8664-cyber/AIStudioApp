@@ -3,7 +3,8 @@
 const technicalAnalysis = require('./technical-analysis.v11.service.cjs');
 const {
   ensureMarketDailyHistory,
-  isValidDailyCandle
+  isValidDailyCandle,
+  parseMarketHistoryDate
 } = require('./market-daily-history.service.cjs');
 
 const DEFAULT_CONCURRENCY = 5;
@@ -29,6 +30,54 @@ function nextUtcDate(date) {
   const next = new Date(date.getTime());
   next.setUTCDate(next.getUTCDate() + 1);
   return next;
+}
+
+function toNonNegativeBigInt(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? BigInt(Math.trunc(number)) : BigInt(0);
+}
+
+async function ensureCurrentSessionCandle({ prisma, brsService, symbol, marketDate, currentVolume }) {
+  if (!(Number(currentVolume) > 0)) return;
+  const existing = await prisma.marketDaily.findUnique({
+    where: { symbol_date: { symbol, date: marketDate } },
+    select: { open: true, high: true, low: true, close: true }
+  });
+  if (isValidDailyCandle(existing)) return;
+
+  const response = await brsService.getSymbolHistory(symbol, 60);
+  const history = response && Array.isArray(response.data) ? response.data : null;
+  if (!history) throw new Error('INVALID_BRS_HISTORY_RESPONSE:' + symbol);
+
+  const candle = history.find(item => {
+    const candleDate = parseMarketHistoryDate(item && item.date);
+    return candleDate && candleDate.getTime() === marketDate.getTime() && isValidDailyCandle(item);
+  });
+  if (!candle) throw new Error('MISSING_CURRENT_SESSION_CANDLE:' + symbol);
+
+  await prisma.marketDaily.upsert({
+    where: { symbol_date: { symbol, date: marketDate } },
+    create: {
+      symbol,
+      date: marketDate,
+      open: Number(candle.open),
+      high: Number(candle.high),
+      low: Number(candle.low),
+      close: Number(candle.close),
+      volume: toNonNegativeBigInt(candle.volume),
+      value: toNonNegativeBigInt(candle.value),
+      trades: Math.max(0, Math.trunc(Number(candle.count ?? candle.tradeCount) || 0))
+    },
+    update: {
+      open: Number(candle.open),
+      high: Number(candle.high),
+      low: Number(candle.low),
+      close: Number(candle.close),
+      volume: toNonNegativeBigInt(candle.volume),
+      value: toNonNegativeBigInt(candle.value),
+      trades: Math.max(0, Math.trunc(Number(candle.count ?? candle.tradeCount) || 0))
+    }
+  });
 }
 
 async function mapWithConcurrency(items, concurrency, mapper) {
@@ -75,7 +124,7 @@ async function buildAndPublishTechnicalCache({
   const date = normalizeMarketDate(marketDate);
   const symbols = await prisma.marketSymbolCurrent.findMany({
     where: { isStale: false },
-    select: { symbol: true },
+    select: { symbol: true, volume: true },
     orderBy: { symbol: 'asc' }
   });
   const uniqueSymbols = [...new Set(symbols.map(row => String(row.symbol || '').trim()).filter(Boolean))];
@@ -102,7 +151,21 @@ async function buildAndPublishTechnicalCache({
         symbol,
         marketDate: nextUtcDate(date)
       });
-      const validCandles = (Array.isArray(candles) ? candles : [])
+      const currentSymbol = symbols.find(row => String(row.symbol || '').trim() === symbol);
+      await ensureCurrentSessionCandle({
+        prisma,
+        brsService,
+        symbol,
+        marketDate: date,
+        currentVolume: currentSymbol && currentSymbol.volume
+      });
+      const completeCandles = await prisma.marketDaily.findMany({
+        where: { symbol, date: { lte: date } },
+        orderBy: { date: 'desc' },
+        take: 60,
+        select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
+      });
+      const validCandles = (Array.isArray(completeCandles) ? completeCandles : (Array.isArray(candles) ? candles : []))
         .filter(isValidDailyCandle)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
