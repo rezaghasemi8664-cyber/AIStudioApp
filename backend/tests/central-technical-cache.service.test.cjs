@@ -2,6 +2,7 @@
 
 const {
   normalizeMarketDate,
+  CACHE_HISTORY_CANDLES,
   mapWithConcurrency,
   buildAndPublishTechnicalCache,
   getActiveTechnicalSnapshots
@@ -24,6 +25,10 @@ describe('central technical cache helpers', () => {
   test('normalizes Tehran market date keys as UTC date-only values', () => {
     expect(normalizeMarketDate('2026-12-08').toISOString()).toBe('2026-12-08T00:00:00.000Z');
     expect(() => normalizeMarketDate('2026-02-31')).toThrow('not a valid calendar date');
+  });
+
+  test('uses a 120-candle cache history depth', () => {
+    expect(CACHE_HISTORY_CANDLES).toBe(120);
   });
 
   test('respects the configured concurrency ceiling', async () => {
@@ -122,6 +127,16 @@ describe('buildAndPublishTechnicalCache', () => {
     expect(calls.createMany.flat().length).toBe(2);
   });
 
+
+  test('requests 120 candles from BRS when stored history is incomplete', async () => {
+    const { prisma } = createPrismaMock({ AAA: candles(119, marketDate) }, [
+      { symbol: 'AAA', volume: BigInt(0) }
+    ]);
+    const historyBRS = { getSymbolHistory: jest.fn().mockResolvedValue({ data: [] }) };
+    await buildAndPublishTechnicalCache({ prisma, brsService: historyBRS, marketDate, concurrency: 1 });
+    expect(historyBRS.getSymbolHistory).toHaveBeenCalledWith('AAA', 120);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 120 }));
+  });
 
   test('uses the verified ALL SYMBOLS snapshot to complete the current-session candle', async () => {
     const currentSymbol = {
