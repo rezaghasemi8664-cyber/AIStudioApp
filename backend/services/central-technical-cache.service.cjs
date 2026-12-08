@@ -248,7 +248,7 @@ async function buildAndPublishTechnicalCache({
           versionId: version.id,
           symbol,
           candleCount: validCandles.length,
-          historyStatus: 'INSUFFICIENT_HISTORY',
+          cacheHistoryStatus: 'INSUFFICIENT_HISTORY',
           payloadJson: serializeTechnicalResult(analysis)
         };
       }
@@ -271,18 +271,18 @@ async function buildAndPublishTechnicalCache({
         versionId: version.id,
         symbol,
         candleCount: validCandles.length,
-        historyStatus,
+        cacheHistoryStatus: historyStatus,
         payloadJson: serializeTechnicalResult(enrichedAnalysis)
       };
     });
 
     const successfulRows = outcomes.filter(item => item && item.ok).map(item => item.value);
-    const limitedHistorySymbols = successfulRows.filter(row => row.historyStatus === 'LIMITED_HISTORY').length;
-    const insufficientHistorySymbols = successfulRows.filter(row => row.historyStatus === 'INSUFFICIENT_HISTORY').length;
+    const limitedHistorySymbols = successfulRows.filter(row => row.cacheHistoryStatus === 'LIMITED_HISTORY').length;
+    const insufficientHistorySymbols = successfulRows.filter(row => row.cacheHistoryStatus === 'INSUFFICIENT_HISTORY').length;
     const failedRows = outcomes.filter(item => !item || !item.ok);
     for (let offset = 0; offset < successfulRows.length; offset += INSERT_BATCH_SIZE) {
       await prisma.marketTechnicalCacheSymbol.createMany({
-        data: successfulRows.slice(offset, offset + INSERT_BATCH_SIZE)
+        data: successfulRows.slice(offset, offset + INSERT_BATCH_SIZE).map(({ cacheHistoryStatus, ...row }) => row)
       });
     }
 
