@@ -32,9 +32,19 @@ function row(x,raw={}){
  const sqc=n(first(x,['sellQueueCount']))||n(sellLevel&&[sellLevel.count])||n(first(raw,['zo1','Sell_Q_Count','sellQueueCount']));
  const isB=max>0&&last>=max&&bqv>0,isS=min>0&&last<=min&&sqv>0;
  const bp=rc>0&&sc>0&&rs>0?(rb/rc)/(rs/sc):0;
- const realFlow=n(first(x,['realMoneyFlow']))||rb-rs;
+ const realBuyValue=n(first(x,['realBuyValue','buyRealValue','Buy_I_Value']))||n(first(raw,['Buy_I_Value','realBuyValue']));
+ const realSellValue=n(first(x,['realSellValue','sellRealValue','Sell_I_Value']))||n(first(raw,['Sell_I_Value','realSellValue']));
+ const legalBuyValue=n(first(x,['legalBuyValue','instBuyValue','Buy_N_Value']))||n(first(raw,['Buy_N_Value','legalBuyValue']));
+ const legalSellValue=n(first(x,['legalSellValue','instSellValue','Sell_N_Value']))||n(first(raw,['Sell_N_Value','legalSellValue']));
+ const realMoneyFlow=(realBuyValue>0||realSellValue>0)?realBuyValue-realSellValue:0;
+ const realVolumeFlow=rb-rs;
+ const openPrice=n(first(x,['open','openPrice'])),highPrice=n(first(x,['high','highPrice'])),lowPrice=n(first(x,['low','lowPrice']));
+ const freeFloatPercent=n(first(x,['freeFloatPercent','freeFloat']));
+ const baseVolume=n(first(x,['baseVolume']));
+ const marketCap=n(first(x,['marketCap']));
+ const sector=first(x,['sector','industry','groupName']);
  const queueTotal=bqv+sqv,queueBalance=queueTotal>0?(bqv-sqv)/queueTotal:0;
- return{symbol:x.symbol||'',name:x.name||'',buyPower:Number(bp.toFixed(2)),lastPrice:last,closingPrice:n(first(x,['closingPrice','lastClosePrice','closePrice'])),lastChangePercent:n(first(x,['lastChangePercent','changePercent'])),volume:v,value:n(first(x,['tradeValue','value','tradedValue'])),realBuyVolume:rb,realSellVolume:rs,legalBuyVolume:lb,legalSellVolume:ls,realBuyCount:rc,realSellCount:sc,legalBuyCount:lc,legalSellCount:lsc,pe:n(first(x,['pe','PE']))||n(first(raw,['pe','PE','p_e'])),eps:n(first(x,['eps','EPS']))||n(first(raw,['eps','EPS'])),volumeAvg1m:avg,volumeRatio1m:avg>0?Number((v/avg).toFixed(2)):0,buyQueueVolume:isB?bqv:0,buyQueueCount:isB?bqc:0,sellQueueVolume:isS?sqv:0,sellQueueCount:isS?sqc:0,realMoneyFlow:realFlow,queueBalance:Number(queueBalance.toFixed(4))};
+ return{symbol:x.symbol||'',name:x.name||'',buyPower:Number(bp.toFixed(2)),lastPrice:last,closingPrice:n(first(x,['closingPrice','lastClosePrice','closePrice'])),openPrice,highPrice,lowPrice,lastChangePercent:n(first(x,['lastChangePercent','changePercent'])),volume:v,value:n(first(x,['tradeValue','value','tradedValue'])),realBuyVolume:rb,realSellVolume:rs,realBuyValue,realSellValue,legalBuyVolume:lb,legalSellVolume:ls,legalBuyValue,legalSellValue,realBuyCount:rc,realSellCount:sc,legalBuyCount:lc,legalSellCount:lsc,pe:n(first(x,['pe','PE']))||n(first(raw,['pe','PE','p_e'])),eps:n(first(x,['eps','EPS']))||n(first(raw,['eps','EPS'])),volumeAvg1m:avg,volumeRatio1m:avg>0?Number((v/avg).toFixed(2)):0,freeFloatPercent,baseVolume,volumeToBaseRatio:baseVolume>0?Number((v/baseVolume).toFixed(2)):0,marketCap,sector:sector||'',buyQueueVolume:isB?bqv:0,buyQueueCount:isB?bqc:0,sellQueueVolume:isS?sqv:0,sellQueueCount:isS?sqc:0,realMoneyFlow,realVolumeFlow,queueBalance:Number(queueBalance.toFixed(4))};
 }
 function desc(a,k){return a.slice().sort((x,y)=>n(y[k])-n(x[k]))}
 const MAX_FILTER_ROWS=30;
