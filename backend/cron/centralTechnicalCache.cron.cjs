@@ -44,14 +44,15 @@ async function runCentralTechnicalCache(now = new Date()) {
 
   try {
     const marketDate = dateOnly(marketDateKey);
-    // A fresh MarketCurrent row confirms this date had a market snapshot. Do not require
-    // marketStatus=OPEN here: by the 19:00 cache run, the exchange is normally CLOSED.
+    // An exact-date MarketCurrent row confirms that a market snapshot was recorded.
+    // Do not require OPEN or non-stale: after the session closes, those flags may
+    // change even though this was a valid trading day and its cache is still due.
     const marketSession = await prisma.marketCurrent.findUnique({
       where: { marketDate },
       select: { marketDate: true, marketStatus: true, isStale: true }
     });
-    if (!marketSession || marketSession.isStale === true) {
-      console.log('[CENTRAL TECHNICAL CACHE] Attempt deferred: no fresh market snapshot confirming a trading session for ' + marketDateKey + '; next retry in 5 minutes');
+    if (!marketSession) {
+      console.log('[CENTRAL TECHNICAL CACHE] Attempt deferred: no MarketCurrent snapshot for trading date ' + marketDateKey + '; next retry in 5 minutes');
       return { skipped: true, reason: 'NO_CONFIRMED_TRADING_SESSION', marketDate: marketDateKey };
     }
 
