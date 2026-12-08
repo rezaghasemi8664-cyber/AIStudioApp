@@ -128,14 +128,22 @@ describe('portfolio adjusted history service', () => {
       soldTrades: [{ symbol: 'CCC' }]
     } }) }]) };
     const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
-      data: [candle('1405-09-16', 121), candle('1405-09-17', 122)]
+      data: [
+        candle('2026-11-20', 110),
+        candle('1405-09-16', 121),
+        candle('1405-09-17', 122)
+      ]
     }) };
     const result = await runPortfolioAdjustedHistoryRefresh({
       prisma, brsService, now: new Date('2026-12-08T08:00:00.000Z')
     });
     expect(result.totalSymbols).toBe(3);
     expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledTimes(3);
-    expect(calls.upserts.every(call => call.create.date > new Date('2026-12-07T00:00:00.000Z') || call.create.symbol !== 'AAA')).toBe(true);
+    const aaaWrites = calls.upserts.filter(call => call.create.symbol === 'AAA');
+    expect(aaaWrites).toHaveLength(2);
+    expect(aaaWrites.every(call => call.create.date >= new Date('2026-11-27T00:00:00.000Z'))).toBe(true);
+    expect(aaaWrites.some(call => call.create.date.toISOString() === '2026-12-06T00:00:00.000Z')).toBe(true);
+    expect(aaaWrites.some(call => call.create.date.toISOString() === '2026-12-08T00:00:00.000Z')).toBe(true);
   });
 
   test('portfolio reader is DB-only and never triggers BRS when adjusted history is missing', async () => {
