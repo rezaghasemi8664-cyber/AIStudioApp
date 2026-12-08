@@ -462,6 +462,40 @@ async function getActiveTechnicalSnapshot(prisma, symbol) {
   return result.snapshots[normalizedSymbol] || null;
 }
 
+/**
+ * Returns only snapshots that satisfy a consumer's explicit cache contract.
+ * Consumers must specify the engine version and history threshold they were
+ * validated against; unknown/limited payloads are never treated as a hit.
+ */
+function getSnapshotForProfile(snapshot, profile = {}) {
+  if (!snapshot || !snapshot.analysis || snapshot.analysis.success !== true) return null;
+  const analysis = snapshot.analysis;
+  const expectedEngine = String(profile.engineVersion || '').trim();
+  const actualEngine = String(analysis.version || '').trim();
+  if (!expectedEngine || actualEngine !== expectedEngine) return null;
+  const minimumCandles = Math.max(2, Math.trunc(Number(profile.minimumCandles) || MIN_CANDLES));
+  const count = Math.trunc(Number(snapshot.candleCount) || 0);
+  const quality = analysis.historyQuality || {};
+  if (count < minimumCandles || quality.status !== 'READY') return null;
+  if (Number(quality.validCandleCount) !== count) return null;
+  if (quality.currentSessionCandleStatus === 'MISSING' ||
+      quality.historyProviderStatus === 'SYMBOL_UNAVAILABLE') return null;
+  return analysis;
+}
+
+async function getActiveTechnicalSnapshotsForProfile(prisma, symbols, profile = {}) {
+  const result = await getActiveTechnicalSnapshots(prisma, symbols);
+  const snapshots = {};
+  for (const [symbol, snapshot] of Object.entries(result.snapshots || {})) {
+    const analysis = getSnapshotForProfile(snapshot, profile);
+    if (analysis) snapshots[symbol] = { ...snapshot, analysis };
+  }
+  const requested = Array.from(new Set((Array.isArray(symbols) ? symbols : [symbols])
+    .map(value => String(value || '').trim()).filter(Boolean)));
+  const missingSymbols = requested.filter(symbol => !snapshots[symbol]);
+  return { version: result.version, snapshots, missingSymbols };
+}
+
 module.exports = {
   DEFAULT_CONCURRENCY,
   MIN_CANDLES,
@@ -470,5 +504,7 @@ module.exports = {
   buildAndPublishTechnicalCache,
   getActiveTechnicalCacheMeta,
   getActiveTechnicalSnapshots,
+  getActiveTechnicalSnapshotsForProfile,
+  getSnapshotForProfile,
   getActiveTechnicalSnapshot
 };
