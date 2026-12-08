@@ -96,62 +96,80 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   const needsHistory = rows.filter(isValidDailyCandle).length < MIN_CANDLES;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
+  let historyProviderStatus = 'OK';
+  let currentSessionCandleStatus = Number(currentVolume) > 0
+    ? (currentCandle ? 'AVAILABLE' : 'MISSING')
+    : 'NOT_REQUIRED';
+
   if (needsHistory || needsCurrentCandle) {
-    const response = await brsService.getSymbolHistory(symbol, 60);
-    const history = response && Array.isArray(response.data) ? response.data : null;
-    if (!history) throw new Error('INVALID_BRS_HISTORY_RESPONSE:' + symbol);
+    let history = null;
+    try {
+      const response = await brsService.getSymbolHistory(symbol, 60);
+      history = response && Array.isArray(response.data) ? response.data : null;
+      if (!history) throw new Error('INVALID_BRS_HISTORY_RESPONSE:' + symbol);
+    } catch (error) {
+      const message = String(error && error.message || error);
+      const isSymbolDataUnavailable = /BRS HTTP 400:/i.test(message) &&
+        /(invalid_param|incorrect or no data is available)/i.test(message);
+      if (!isSymbolDataUnavailable) throw error;
+      // BRS can reject delisted, renamed, or otherwise unavailable symbols.
+      // Keep using validated MarketDaily history, but mark its quality explicitly.
+      historyProviderStatus = 'SYMBOL_UNAVAILABLE';
+    }
 
-    const normalized = history.map(candle => ({
-      candle,
-      date: parseMarketHistoryDate(candle && candle.date)
-    })).filter(item =>
-      item.date &&
-      item.date.getTime() <= marketDate.getTime() &&
-      isValidDailyCandle(item.candle)
-    );
+    if (history) {
+      const normalized = history.map(candle => ({
+        candle,
+        date: parseMarketHistoryDate(candle && candle.date)
+      })).filter(item =>
+        item.date &&
+        item.date.getTime() <= marketDate.getTime() &&
+        isValidDailyCandle(item.candle)
+      );
 
-    const selected = normalized.filter(item =>
-      item.date.getTime() < marketDate.getTime() ||
-      (!currentCandle && item.date.getTime() === marketDate.getTime())
-    );
-    for (const item of selected) {
-      const candle = item.candle;
-      await prisma.marketDaily.upsert({
-        where: { symbol_date: { symbol, date: item.date } },
-        create: {
-          symbol,
-          date: item.date,
-          open: Number(candle.open),
-          high: Number(candle.high),
-          low: Number(candle.low),
-          close: Number(candle.close),
-          volume: toNonNegativeBigInt(candle.volume),
-          value: toNonNegativeBigInt(candle.value),
-          trades: Math.max(0, Math.trunc(Number(candle.count ?? candle.tradeCount) || 0))
-        },
-        update: {
-          open: Number(candle.open),
-          high: Number(candle.high),
-          low: Number(candle.low),
-          close: Number(candle.close),
-          volume: toNonNegativeBigInt(candle.volume),
-          value: toNonNegativeBigInt(candle.value),
-          trades: Math.max(0, Math.trunc(Number(candle.count ?? candle.tradeCount) || 0))
-        }
+      const selected = normalized.filter(item =>
+        item.date.getTime() < marketDate.getTime() ||
+        (!currentCandle && item.date.getTime() === marketDate.getTime())
+      );
+      for (const item of selected) {
+        const candle = item.candle;
+        await prisma.marketDaily.upsert({
+          where: { symbol_date: { symbol, date: item.date } },
+          create: {
+            symbol,
+            date: item.date,
+            open: Number(candle.open),
+            high: Number(candle.high),
+            low: Number(candle.low),
+            close: Number(candle.close),
+            volume: toNonNegativeBigInt(candle.volume),
+            value: toNonNegativeBigInt(candle.value),
+            trades: Math.max(0, Math.trunc(Number(candle.count ?? candle.tradeCount) || 0))
+          },
+          update: {
+            open: Number(candle.open),
+            high: Number(candle.high),
+            low: Number(candle.low),
+            close: Number(candle.close),
+            volume: toNonNegativeBigInt(candle.volume),
+            value: toNonNegativeBigInt(candle.value),
+            trades: Math.max(0, Math.trunc(Number(candle.count ?? candle.tradeCount) || 0))
+          }
+        });
+      }
+      if (normalized.some(item => item.date.getTime() === marketDate.getTime())) {
+        currentSessionCandleStatus = 'AVAILABLE';
+      }
+      rows = await prisma.marketDaily.findMany({
+        where: { symbol, date: { lt: cutoff } },
+        orderBy: { date: 'desc' },
+        take: 60,
+        select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
     }
-    if (needsCurrentCandle && !normalized.some(item => item.date.getTime() === marketDate.getTime())) {
-      throw new Error('MISSING_CURRENT_SESSION_CANDLE:' + symbol);
-    }
-    rows = await prisma.marketDaily.findMany({
-      where: { symbol, date: { lt: cutoff } },
-      orderBy: { date: 'desc' },
-      take: 60,
-      select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
-    });
   }
 
-  return rows;
+  return { candles: rows, currentSessionCandleStatus, historyProviderStatus };
 }
 
 async function mapWithConcurrency(items, concurrency, mapper) {
@@ -219,14 +237,14 @@ async function buildAndPublishTechnicalCache({
   try {
     const outcomes = await mapWithConcurrency(uniqueSymbols, concurrency, async symbol => {
       const currentSymbol = symbolRowsByName.get(symbol);
-      const completeCandles = await ensureSymbolHistory({
+      const historyResult = await ensureSymbolHistory({
         prisma,
         brsService,
         symbol,
         marketDate: date,
         currentSymbol
       });
-      const validCandles = (Array.isArray(completeCandles) ? completeCandles : [])
+      const validCandles = (Array.isArray(historyResult.candles) ? historyResult.candles : [])
         .filter(isValidDailyCandle)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
@@ -256,13 +274,19 @@ async function buildAndPublishTechnicalCache({
       if (!analysis || analysis.success !== true) {
         throw new Error('TECHNICAL_ANALYSIS_FAILED:' + (analysis && analysis.code || 'UNKNOWN'));
       }
-      const historyStatus = validCandles.length >= MIN_CANDLES ? 'READY' : 'LIMITED_HISTORY';
+      const hasDataGap = historyResult.currentSessionCandleStatus === 'MISSING' ||
+        historyResult.historyProviderStatus === 'SYMBOL_UNAVAILABLE';
+      const historyStatus = validCandles.length >= MIN_CANDLES && !hasDataGap
+        ? 'READY'
+        : 'LIMITED_HISTORY';
       const enrichedAnalysis = {
         ...analysis,
         historyQuality: {
           status: historyStatus,
           validCandleCount: validCandles.length,
-          fullQualityThreshold: MIN_CANDLES
+          fullQualityThreshold: MIN_CANDLES,
+          currentSessionCandleStatus: historyResult.currentSessionCandleStatus,
+          historyProviderStatus: historyResult.historyProviderStatus
         }
       };
 
