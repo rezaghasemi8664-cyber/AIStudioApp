@@ -15,7 +15,7 @@ function createPrisma({ rows = [], state = null } = {}) {
   const calls = { upserts: [], stateUpserts: [], stateReads: 0 };
   const prisma = {
     marketDailyAdjusted: {
-      findMany: async () => rows,
+      findMany: async args => rows.filter(item => {\n        const where = args && args.where || {};\n        if (where.symbol && item.symbol !== where.symbol) return false;\n        const date = new Date(item.date);\n        if (where.date?.gte && date < where.date.gte) return false;\n        if (where.date?.lt && date >= where.date.lt) return false;\n        return true;\n      }).sort((a, b) => new Date(a.date) - new Date(b.date)),
       upsert: async args => {
         calls.upserts.push(args);
         const row = args.create;
