@@ -249,5 +249,6 @@ module.exports = {
   isOneYearCovered,
   syncPortfolioAdjustedSymbol,
   getPortfolioAdjustedHistory,
-  runPortfolioAdjustedHistoryBackfill
+  runPortfolioAdjustedHistoryBackfill,
+  runPortfolioAdjustedHistoryRefresh
 };
