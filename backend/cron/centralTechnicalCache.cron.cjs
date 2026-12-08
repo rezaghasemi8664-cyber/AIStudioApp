@@ -11,7 +11,6 @@ const {
 
 let registered = false;
 let running = false;
-let lastAttemptedDate = null;
 
 function dateOnly(value) {
   const [year, month, day] = String(value).split('-').map(Number);
@@ -24,10 +23,6 @@ async function runCentralTechnicalCache(now = new Date()) {
     return { skipped: true, reason: 'NON_TRADING_WEEKDAY', marketDate: marketDateKey };
   }
   if (running) return { skipped: true, reason: 'BUILD_ALREADY_RUNNING', marketDate: marketDateKey };
-  if (lastAttemptedDate === marketDateKey) {
-    return { skipped: true, reason: 'ALREADY_ATTEMPTED_TODAY', marketDate: marketDateKey };
-  }
-
   const marketDate = dateOnly(marketDateKey);
   // Match the market worker's canonical trading-session guard. Weekday alone
   // is insufficient because official exchange holidays vary.
@@ -42,12 +37,10 @@ async function runCentralTechnicalCache(now = new Date()) {
 
   const active = await getActiveTechnicalCacheMeta(prisma);
   if (active && new Date(active.marketDate).getTime() === marketDate.getTime()) {
-    lastAttemptedDate = marketDateKey;
     return { skipped: true, reason: 'ALREADY_PUBLISHED_TODAY', marketDate: marketDateKey, versionId: active.id };
   }
 
   running = true;
-  lastAttemptedDate = marketDateKey;
   try {
     const result = await buildAndPublishTechnicalCache({
       prisma,
@@ -57,6 +50,9 @@ async function runCentralTechnicalCache(now = new Date()) {
       source: 'MarketDaily+BRS@19:00Asia/Tehran'
     });
     console.log('[CENTRAL TECHNICAL CACHE] Build result:', JSON.stringify(result));
+    if (!result || result.published !== true) {
+      console.error('[CENTRAL TECHNICAL CACHE] Build was not published; retry remains allowed for ' + marketDateKey);
+    }
     return result;
   } catch (error) {
     console.error('[CENTRAL TECHNICAL CACHE] Build failed; previous active version is retained:', error.message);
