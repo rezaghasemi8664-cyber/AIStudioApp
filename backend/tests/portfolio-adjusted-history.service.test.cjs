@@ -1,0 +1,134 @@
+'use strict';
+
+const {
+  normalizeAdjustedCandle,
+  isOneYearCovered,
+  syncPortfolioAdjustedSymbol,
+  getPortfolioAdjustedHistory,
+  runPortfolioAdjustedHistoryRefresh
+} = require('../services/portfolio-adjusted-history.service.cjs');
+
+function candle(date, close = 100) {
+  return { date, open: close - 1, high: close + 2, low: close - 2, close };
+}
+
+function createPrisma({ rows = [], state = null } = {}) {
+  const calls = { upserts: [], stateUpserts: [], stateReads: 0 };
+  const syncStates = new Map();
+  const prisma = {
+    marketDailyAdjusted: {
+      findMany: async args => rows.filter(item => {
+        const where = args && args.where || {};
+        if (where.symbol && item.symbol !== where.symbol) return false;
+        const date = new Date(item.date);
+        if (where.date?.gte && date < where.date.gte) return false;
+        if (where.date?.lt && date >= where.date.lt) return false;
+        return true;
+      }).sort((a, b) => new Date(a.date) - new Date(b.date)),
+      upsert: async args => {
+        calls.upserts.push(args);
+        const row = args.create;
+        const index = rows.findIndex(item => item.symbol === row.symbol && new Date(item.date).getTime() === new Date(row.date).getTime());
+        if (index >= 0) rows[index] = { ...rows[index], ...row };
+        else rows.push(row);
+      }
+    },
+    marketDailyAdjustedSync: {
+      findUnique: async args => { calls.stateReads += 1; return syncStates.get(args?.where?.symbol) || state || null; },
+      upsert: async args => {
+        calls.stateUpserts.push(args);
+        const nextState = { ...(args.create || {}), ...(args.update || {}) };
+        syncStates.set(args.where.symbol, nextState);
+      }
+    }
+  };
+  return { prisma, calls };
+}
+
+describe('portfolio adjusted history service', () => {
+  const marketDate = new Date('2026-12-08T00:00:00.000Z');
+  const startDate = new Date('2025-12-08T00:00:00.000Z');
+
+  test('normalizes Jalali adjusted candles and validates OHLC', () => {
+    const mapped = normalizeAdjustedCandle(candle('1405-09-15'), 'AAA', startDate, marketDate);
+    expect(mapped.date.toISOString()).toBe('2026-12-06T00:00:00.000Z');
+    expect(normalizeAdjustedCandle({ ...candle('1405-09-15'), high: 1 }, 'AAA', startDate, marketDate)).toBeNull();
+  });
+
+  test('requires a one-year date span and recent last candle', () => {
+    expect(isOneYearCovered([
+      { date: new Date('2025-12-09T00:00:00.000Z') },
+      { date: new Date('2026-12-07T00:00:00.000Z') }
+    ], startDate, marketDate)).toBe(true);
+    expect(isOneYearCovered([{ date: new Date('2026-01-01T00:00:00.000Z') }], startDate, marketDate)).toBe(false);
+  });
+
+  test('does not request BRS when one-year adjusted history exists', async () => {
+    const { prisma, calls } = createPrisma({ rows: [
+      { symbol: 'AAA', date: new Date('2025-12-09T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 },
+      { symbol: 'AAA', date: new Date('2026-12-07T00:00:00.000Z'), open: 119, high: 122, low: 118, close: 120 }
+    ] });
+    const brsService = { getAdjustedDailyCandlestick: jest.fn() };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
+    expect(result.status).toBe('ALREADY_COMPLETE');
+    expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
+    expect(calls.upserts).toHaveLength(0);
+  });
+
+  test('uses strict adjusted endpoint and stores normalized dates separately', async () => {
+    const { prisma, calls } = createPrisma();
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
+      data: [candle('1405-09-15'), candle('1405-09-16'), candle('1405-09-17')]
+    }) };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
+    expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledWith('AAA', 5000, { strict: true });
+    expect(calls.upserts).toHaveLength(2);
+    expect(calls.upserts[0].create.date.toISOString()).toBe('2026-12-06T00:00:00.000Z');
+    expect(result.status).toBe('PARTIAL');
+  });
+
+  test('does not retry a partial or failed symbol twice in the same Tehran day', async () => {
+    const { prisma } = createPrisma({ state: {
+      status: 'PARTIAL',
+      lastAttemptMarketDate: marketDate
+    } });
+    const brsService = { getAdjustedDailyCandlestick: jest.fn() };
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: 'AAA', marketDate });
+    expect(result.status).toBe('PARTIAL');
+    expect(brsService.getAdjustedDailyCandlestick).not.toHaveBeenCalled();
+  });
+
+
+  test('incremental refresh requests only the active portfolio symbol set and writes only newer candles', async () => {
+    const rows = [
+      { symbol: 'AAA', date: new Date('2025-12-09T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 },
+      { symbol: 'AAA', date: new Date('2026-12-07T00:00:00.000Z'), open: 119, high: 122, low: 118, close: 120 }
+    ];
+    const { prisma, calls } = createPrisma({ rows });
+    prisma.user = { findMany: jest.fn().mockResolvedValue([{ marketSummary: JSON.stringify({ portfolio: {
+      items: [{ symbol: 'AAA' }, { symbol: 'AAA' }, { symbol: 'BBB' }],
+      soldTrades: [{ symbol: 'CCC' }]
+    } }) }]) };
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
+      data: [candle('1405-09-16', 121), candle('1405-09-17', 122)]
+    }) };
+    const result = await runPortfolioAdjustedHistoryRefresh({
+      prisma, brsService, now: new Date('2026-12-08T08:00:00.000Z')
+    });
+    expect(result.totalSymbols).toBe(3);
+    expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledTimes(3);
+    expect(calls.upserts.every(call => call.create.date > new Date('2026-12-07T00:00:00.000Z') || call.create.symbol !== 'AAA')).toBe(true);
+  });
+
+  test('portfolio reader fetches adjusted data once for a missing symbol', async () => {
+    const { prisma } = createPrisma();
+    const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
+      data: [candle('1405-09-15'), candle('1405-09-16')]
+    }) };
+    const result = await getPortfolioAdjustedHistory({
+      prisma, brsService, symbol: 'AAA', now: new Date('2026-12-08T08:00:00.000Z')
+    });
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({ date: '2026-12-06', close: 100 });
+  });
+});

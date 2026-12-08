@@ -24,5 +24,13 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - name: Install backend dependencies
         run: npm ci
+      - name: Validate Prisma schema
+        run: npx prisma validate
+        env:
+          DATABASE_URL: "sqlserver://localhost:1433;database=roniya_db;user=sa;password=ValidationOnly123!;encrypt=true;trustServerCertificate=true"
+      - name: Generate Prisma Client
+        run: npx prisma generate
+        env:
+          DATABASE_URL: "sqlserver://localhost:1433;database=roniya_db;user=sa;password=ValidationOnly123!;encrypt=true;trustServerCertificate=true"
       - name: Run backend Jest tests
-        run: npm test -- --runInBand tests/market-history-date.test.js tests/market-history-backfill.worker.test.cjs tests/scalping-price-levels.test.js tests/scalping-setup-detectors.service.test.js tests/scalping-engine-price-levels.service.test.js tests/scalping-snapshot-history.service.test.js tests/scalping-flow-intervals.test.cjs tests/scalping-opportunity-lifecycle.service.test.js tests/scalping-opportunity-api.service.test.js tests/scalping-swing-engine-worker.service.test.js tests/scalping-intraday-engine-worker.service.test.js tests/scalping-strategy-engine.service.test.js tests/scalping-relative-strength.service.test.js tests/valuable-symbols-engine.test.js tests/valuable-symbols-price-refresh.test.js services/__tests__/fundamental-issuer-scope.test.cjs
+        run: npm test -- --runInBand tests/market-history-date.test.js tests/market-history-backfill.worker.test.cjs tests/scalping-price-levels.test.js tests/scalping-setup-detectors.service.test.js tests/scalping-engine-price-levels.service.test.js tests/scalping-snapshot-history.service.test.js tests/scalping-flow-intervals.test.cjs tests/scalping-opportunity-lifecycle.service.test.js tests/scalping-opportunity-api.service.test.js tests/scalping-swing-engine-worker.service.test.js tests/scalping-intraday-engine-worker.service.test.js tests/scalping-strategy-engine.service.test.js tests/scalping-relative-strength.service.test.js tests/valuable-symbols-engine.test.js tests/valuable-symbols-price-refresh.test.js tests/portfolio-history-backfill.service.test.cjs tests/portfolio-adjusted-history.service.test.cjs services/__tests__/fundamental-issuer-scope.test.cjs

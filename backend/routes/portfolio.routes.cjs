@@ -172,40 +172,45 @@ async function loadSharedPortfolioHistory(symbol) {
   const pending = portfolioHistoryLoads.get(key);
   if (pending) return pending;
 
-  const load = Promise.all([
-    sharedBrsService.getSymbolHistory(key, 5000).catch(error => {
-      console.warn('[PORTFOLIO ANALYTICS] History unavailable for ' + key + ':', error.message);
-      return null;
-    }),
-    sharedBrsService.getAdjustedDailyCandlestick(key, 5000).catch(error => {
-      console.warn('[PORTFOLIO ANALYTICS] Candles unavailable for ' + key + ':', error.message);
-      return null;
-    })
-  ]).then(([historyResult, candleResult]) => {
-    const historyRows = Array.isArray(historyResult?.data) ? historyResult.data : [];
-    const candleRows = Array.isArray(candleResult?.data) ? candleResult.data : [];
-    const merged = new Map();
-    const normalizePoint = row => {
-      const date = String(row?.date ?? row?.d ?? row?.tradeDate ?? row?.jalaliDate ?? row?.timestamp ?? '').trim();
-      const close = Number(row?.close ?? row?.lastClosePrice ?? row?.closePrice ?? row?.closingPrice ?? row?.lastPrice ?? row?.last);
+  const load = sharedBrsService.getSymbolHistory(key, 5000).then(result => {
+    const rows = Array.isArray(result?.data) ? result.data : [];
+    return rows.map(row => {
+      const date = String(row?.date ?? row?.d ?? row?.tradeDate ?? row?.jalaliDate ?? '').trim();
+      const close = Number(row?.close ?? row?.lastClosePrice ?? row?.closePrice ?? row?.closingPrice ?? row?.last);
       return date && Number.isFinite(close) && close > 0 ? { date, close } : null;
-    };
-
-    // Preserve the history endpoint's value when both sources contain a date.
-    historyRows.forEach(row => {
-      const point = normalizePoint(row);
-      if (point) merged.set(point.date, point);
-    });
-    candleRows.forEach(row => {
-      const point = normalizePoint(row);
-      if (point && !merged.has(point.date)) merged.set(point.date, point);
-    });
-    return Array.from(merged.values()).sort((a, b) => a.date.localeCompare(b.date));
+    }).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
+  }).catch(error => {
+    console.warn('[PORTFOLIO ANALYTICS] Raw history unavailable for ' + key + ':', error.message);
+    return [];
   }).finally(() => {
     if (portfolioHistoryLoads.get(key) === load) portfolioHistoryLoads.delete(key);
   });
 
   portfolioHistoryLoads.set(key, load);
+  return load;
+}
+
+const portfolioAdjustedHistoryLoads = new Map();
+
+async function loadSharedPortfolioAdjustedHistory(symbol) {
+  const key = String(symbol || '').trim().toUpperCase();
+  if (!key) return [];
+  const pending = portfolioAdjustedHistoryLoads.get(key);
+  if (pending) return pending;
+
+  const { getPortfolioAdjustedHistory } = require('../services/portfolio-adjusted-history.service.cjs');
+  const load = getPortfolioAdjustedHistory({
+    prisma,
+    brsService: sharedBrsService,
+    symbol: key
+  }).catch(error => {
+    console.warn('[PORTFOLIO ANALYTICS] Adjusted history unavailable for ' + key + ':', error.message);
+    return [];
+  }).finally(() => {
+    if (portfolioAdjustedHistoryLoads.get(key) === load) portfolioAdjustedHistoryLoads.delete(key);
+  });
+
+  portfolioAdjustedHistoryLoads.set(key, load);
   return load;
 }
 
@@ -255,10 +260,15 @@ router.get('/analytics', authMiddleware, async (req, res) => {
       symbol,
       await loadSharedPortfolioHistory(symbol)
     ]));
+    const adjustedHistoryEntries = await Promise.all((data.symbols || []).map(async symbol => [
+      symbol,
+      await loadSharedPortfolioAdjustedHistory(symbol)
+    ]));
     const { symbols, ...userAnalytics } = data;
     const responseData = {
       ...userAnalytics,
       historyBySymbol: Object.fromEntries(historyEntries),
+      adjustedHistoryBySymbol: Object.fromEntries(adjustedHistoryEntries),
       historyUpdatedAt: new Date().toISOString()
     };
     return res.json({ success: true, data: responseData, cached: true, cacheKey });

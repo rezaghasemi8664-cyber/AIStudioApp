@@ -240,6 +240,39 @@ model MarketDaily {
   @@schema("dbo")
 }
 
+model MarketDailyAdjusted {
+  id        Int      @id @default(autoincrement())
+  symbol    String   @db.NVarChar(64)
+  date      DateTime @db.Date
+  open      Float
+  high      Float
+  low       Float
+  close     Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, date], name: "symbol_date")
+  @@index([symbol, date])
+  @@map("MarketDailyAdjusted")
+  @@schema("dbo")
+}
+
+model MarketDailyAdjustedSync {
+  symbol               String    @id @db.NVarChar(64)
+  status               String    @db.NVarChar(20)
+  lastAttemptMarketDate DateTime? @db.Date
+  oldestDate           DateTime? @db.Date
+  newestDate           DateTime? @db.Date
+  candleCount          Int       @default(0)
+  lastAttemptAt        DateTime  @default(now())
+  lastSuccessfulAt     DateTime?
+  updatedAt            DateTime  @updatedAt
+
+  @@index([status, lastAttemptMarketDate])
+  @@map("MarketDailyAdjustedSync")
+  @@schema("dbo")
+}
+
 model MarketSummary {
   id             Int      @id(map: "PK__MarketSu__3213E83FFABFB5FF") @default(autoincrement())
   date           DateTime @default(dbgenerated("sysdatetime()"), map: "DF__MarketSumm__date__6CC31A31")
