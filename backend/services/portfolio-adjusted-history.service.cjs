@@ -153,20 +153,18 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
   return { symbol: normalizedSymbol, status: complete ? 'COMPLETE' : 'PARTIAL', rows: finalRows, receivedCandles: response.data.length };
 }
 
-async function getPortfolioAdjustedHistory({ prisma, brsService, symbol, now = new Date() }) {
+async function getPortfolioAdjustedHistory({ prisma, symbol, now = new Date() }) {
   const key = String(symbol || '').trim().toUpperCase();
   if (!isUsableMarketSymbol(key)) return [];
   const pending = inFlight.get(key);
   if (pending) return pending;
 
+  // Read-only request path: tab entry must never trigger a per-symbol BRS call.
+  // Bootstrap and daily refresh are handled only by the explicit backfill/cron jobs.
   const load = (async () => {
     const marketDate = getTehranDateOnly(now);
     const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
-    let rows = await readAdjustedRows(prisma, key, startDate, marketDate);
-    if (!isOneYearCovered(rows, startDate, marketDate)) {
-      const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol: key, marketDate });
-      rows = result.rows || rows;
-    }
+    const rows = await readAdjustedRows(prisma, key, startDate, marketDate);
     return rows.map(row => ({
       date: (row.date instanceof Date ? row.date : new Date(row.date)).toISOString().slice(0, 10),
       close: Number(row.close)
