@@ -49,7 +49,8 @@ async function updateIntradayScalpingOpportunities({
   maxSymbols = MAX_INTRADAY_SYMBOLS_PER_RUN,
   calculateLevels = calculateIntradayScalpingPriceLevels,
   detectSetup = detectIntradaySetup,
-  evaluate = evaluateIntraday
+  evaluate = evaluateIntraday,
+  getTechnicalSnapshot
 } = {}) {
   if (!prisma || !prisma.marketDaily || !prisma.marketScalpingOpportunity) {
     throw new TypeError('Prisma market models are required');
@@ -71,7 +72,7 @@ async function updateIntradayScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : snapshotCandidates.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], snapshotFlowSamples: [], levelRejects: {}, levelRejectSamples: [], relativeStrengthEvaluations: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, cachedHistoryHits: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], snapshotFlowSamples: [], levelRejects: {}, levelRejectSamples: [], relativeStrengthEvaluations: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
