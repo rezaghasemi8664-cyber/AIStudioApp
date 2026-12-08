@@ -85,7 +85,8 @@ export function buildPortfolioHistory(analytics: Awaited<ReturnType<typeof getPo
     });
   }));
 
-  const historyBySymbol = analytics.historyBySymbol || {};
+  // Portfolio valuation must use split/dividend-adjusted closes; raw closes distort long-term returns.
+  const historyBySymbol = analytics.adjustedHistoryBySymbol || {};
   const rows = Array.from(lotMap.values()).map(item => ({
     item,
     quotes: (historyBySymbol[item.symbol] || [])

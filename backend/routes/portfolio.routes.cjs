@@ -7,8 +7,8 @@ const prismaModule = require('../config/prisma.cjs');
 const prisma = prismaModule.prisma || prismaModule;
 const allSymbolsSnapshotService = require('../services/allSymbolsSnapshot.service.cjs');
 const portfolioCache = require('../services/portfolioCache.service.cjs');
-const sharedBrsService = require('../services/brs.service.cjs');
 const portfolioHistoryLoads = new Map();
+const { getTehranDateOnly } = require('../services/portfolio-history-backfill.service.cjs');
 
 function getUserId(req) {
   const raw = req.user && (req.user.id ?? req.user.userId);
@@ -172,15 +172,20 @@ async function loadSharedPortfolioHistory(symbol) {
   const pending = portfolioHistoryLoads.get(key);
   if (pending) return pending;
 
-  const load = sharedBrsService.getSymbolHistory(key, 5000).then(result => {
-    const rows = Array.isArray(result?.data) ? result.data : [];
-    return rows.map(row => {
-      const date = String(row?.date ?? row?.d ?? row?.tradeDate ?? row?.jalaliDate ?? '').trim();
-      const close = Number(row?.close ?? row?.lastClosePrice ?? row?.closePrice ?? row?.closingPrice ?? row?.last);
-      return date && Number.isFinite(close) && close > 0 ? { date, close } : null;
-    }).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
-  }).catch(error => {
-    console.warn('[PORTFOLIO ANALYTICS] Raw history unavailable for ' + key + ':', error.message);
+  const load = (async () => {
+    const marketDate = getTehranDateOnly();
+    const rows = await prisma.marketDaily.findMany({
+      where: { symbol: key, date: { lt: marketDate } },
+      orderBy: { date: 'asc' },
+      take: 5000,
+      select: { date: true, close: true }
+    });
+    return rows.map(row => ({
+      date: row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10),
+      close: Number(row.close)
+    })).filter(point => Number.isFinite(point.close) && point.close > 0);
+  })().catch(error => {
+    console.warn('[PORTFOLIO ANALYTICS] Stored raw history unavailable for ' + key + ':', error.message);
     return [];
   }).finally(() => {
     if (portfolioHistoryLoads.get(key) === load) portfolioHistoryLoads.delete(key);
@@ -201,7 +206,6 @@ async function loadSharedPortfolioAdjustedHistory(symbol) {
   const { getPortfolioAdjustedHistory } = require('../services/portfolio-adjusted-history.service.cjs');
   const load = getPortfolioAdjustedHistory({
     prisma,
-    brsService: sharedBrsService,
     symbol: key
   }).catch(error => {
     console.warn('[PORTFOLIO ANALYTICS] Adjusted history unavailable for ' + key + ':', error.message);
@@ -254,8 +258,7 @@ router.get('/analytics', authMiddleware, async (req, res) => {
     if (data == null) data = await portfolioCache.getAnalytics(userId, cacheKey, loader);
     if (data == null) return res.status(503).json({ success: false, message: 'داده تحلیلی سبد در حال به‌روزرسانی است؛ دوباره تلاش کنید.' });
 
-    // Historical market series are shared by symbol in the BRS service cache,
-    // not duplicated inside every user's private portfolio cache entry.
+    // Historical market series are read from shared SQL history tables; no BRS request is made on tab entry.
     const historyEntries = await Promise.all((data.symbols || []).map(async symbol => [
       symbol,
       await loadSharedPortfolioHistory(symbol)
