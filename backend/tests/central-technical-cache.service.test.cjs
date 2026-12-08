@@ -1,0 +1,114 @@
+'use strict';
+
+const {
+  normalizeMarketDate,
+  mapWithConcurrency,
+  buildAndPublishTechnicalCache
+} = require('../services/central-technical-cache.service.cjs');
+
+describe('central technical cache helpers', () => {
+  test('normalizes Tehran market date keys as UTC date-only values', () => {
+    expect(normalizeMarketDate('2026-12-08').toISOString()).toBe('2026-12-08T00:00:00.000Z');
+    expect(() => normalizeMarketDate('2026-02-31')).toThrow('not a valid calendar date');
+  });
+
+  test('respects the configured concurrency ceiling', async () => {
+    let running = 0;
+    let peak = 0;
+    const result = await mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async value => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise(resolve => setImmediate(resolve));
+      running -= 1;
+      return value * 2;
+    });
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(result.every(item => item.ok)).toBe(true);
+    expect(result.map(item => item.value)).toEqual([2, 4, 6, 8, 10, 12]);
+  });
+});
+
+function candles(count, marketDate) {
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(marketDate.getTime());
+    date.setUTCDate(date.getUTCDate() - (count - index));
+    const close = 100 + index;
+    return {
+      date,
+      open: close - 1,
+      high: close + 2,
+      low: close - 2,
+      close,
+      volume: BigInt(1000 + index),
+      value: BigInt(100000 + index),
+      trades: 10
+    };
+  });
+}
+
+function createPrismaMock(historyBySymbol) {
+  const calls = { versionUpdates: [], createMany: [], transactions: 0 };
+  const prisma = {
+    marketSymbolCurrent: {
+      findMany: jest.fn().mockResolvedValue([
+        { symbol: 'AAA', volume: BigInt(0) },
+        { symbol: 'BBB', volume: BigInt(0) }
+      ])
+    },
+    marketDaily: {
+      findMany: jest.fn(async args => historyBySymbol[args.where.symbol] || []),
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn()
+    },
+    marketTechnicalCacheVersion: {
+      create: jest.fn().mockResolvedValue({ id: 77 }),
+      update: jest.fn(async args => { calls.versionUpdates.push(args.data); return args; }),
+      updateMany: jest.fn()
+    },
+    marketTechnicalCacheSymbol: {
+      createMany: jest.fn(async args => { calls.createMany.push(args.data); return { count: args.data.length }; })
+    },
+    $transaction: jest.fn(async callback => {
+      calls.transactions += 1;
+      return callback({
+        marketTechnicalCacheVersion: {
+          updateMany: jest.fn(),
+          update: jest.fn()
+        }
+      });
+    })
+  };
+  return { prisma, calls };
+}
+
+describe('buildAndPublishTechnicalCache', () => {
+  const marketDate = new Date('2026-12-08T00:00:00.000Z');
+  const brsService = { getSymbolHistory: jest.fn().mockResolvedValue({ data: [] }) };
+
+  test('publishes only after every symbol has at least 50 valid candles', async () => {
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(50, marketDate),
+      BBB: candles(50, marketDate)
+    });
+    const result = await buildAndPublishTechnicalCache({ prisma, brsService, marketDate, concurrency: 2 });
+    expect(result.published).toBe(true);
+    expect(result.processedSymbols).toBe(2);
+    expect(result.failedSymbols).toBe(0);
+    expect(calls.transactions).toBe(1);
+    expect(calls.versionUpdates.some(update => update.status === 'READY')).toBe(true);
+    expect(calls.createMany.flat().length).toBe(2);
+  });
+
+  test('does not replace the active cache when even one symbol is incomplete', async () => {
+    const { prisma, calls } = createPrismaMock({
+      AAA: candles(50, marketDate),
+      BBB: candles(49, marketDate)
+    });
+    const result = await buildAndPublishTechnicalCache({ prisma, brsService, marketDate, concurrency: 2 });
+    expect(result.published).toBe(false);
+    expect(result.processedSymbols).toBe(1);
+    expect(result.failedSymbols).toBe(1);
+    expect(calls.transactions).toBe(0);
+    expect(calls.versionUpdates.some(update => update.status === 'FAILED')).toBe(true);
+  });
+});
