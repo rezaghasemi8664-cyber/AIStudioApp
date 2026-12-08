@@ -83,6 +83,22 @@ describe('Intraday engine worker integration', () => {
     expect(calls[1].args.create.signal).toBe('BUY');
   });
 
+  test('uses a completed central-cache history without querying MarketDaily', async () => {
+    const history = makeHistory();
+    const { prisma } = makePrisma(history);
+    const cachedRows = history.slice().reverse();
+    const result = await updateIntradayScalpingOpportunities({
+      prisma, symbols: [item], marketDate, snapshotHistory: historyService, now,
+      getTechnicalSnapshot: jest.fn().mockResolvedValue({
+        marketDate: new Date(Date.UTC(2026, 11, 5)),
+        analysis: { scalpingHistoryCandles: cachedRows }
+      }),
+      detectSetup: () => null
+    });
+    expect(result.diagnostics.cachedHistoryHits).toBe(1);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+  });
+
   test('skips isolated invalid candles instead of rejecting the whole daily history', async () => {
     const history = makeHistory();
     history.splice(8, 0, { date: new Date(Date.UTC(2026, 0, 9)), open: 100, high: 0, low: 0, close: 100, volume: 1000 });
