@@ -3,12 +3,12 @@
 // Fail-closed setup detection. Four cumulative snapshots produce three validated
 // intervals; at least two must contain trades and aggregate net real flow must be positive.
 const MIN_INTRADAY_SNAPSHOTS = 4;
-// Four snapshots contain three intervals. Each interval may be as long as
-// 150s and the newest snapshot may itself be 150s old, so the oldest of the
-// four can legitimately be up to 10 minutes old (3 * 150s + 150s).
-// Keep this window mathematically aligned with MAX_SNAPSHOT_AGE_MS.
-const MAX_INTRADAY_WINDOW_MS = 10 * 60 * 1000;
-const MAX_SNAPSHOT_AGE_MS = 150 * 1000;
+// The market worker runs every two minutes. Allow up to one minute of
+// scheduling/fetch jitter per interval and for the newest sample; four valid
+// snapshots can therefore span up to 12 minutes (3 * 180s + 180s).
+// Keep this window aligned with the snapshot-history retention period.
+const MAX_INTRADAY_WINDOW_MS = 12 * 60 * 1000;
+const MAX_SNAPSHOT_AGE_MS = 180 * 1000;
 
 function n(value) {
   if (value === null || value === undefined || value === '') return null;
