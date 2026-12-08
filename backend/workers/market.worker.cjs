@@ -16,9 +16,7 @@ const { updateIntradayScalpingOpportunities } = require('../services/scalping-in
 const { loadMarketIndexSnapshots } = require('../services/scalping-relative-strength.service.cjs');
 
 const {
-  MARKET_TZ,
   tehranDateKey,
-  getTehranMinuteOfDay,
   isTradingCalendarDay,
   isMarketSessionOpenNow,
   isAllSymbolsRefreshWindowNow
