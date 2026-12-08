@@ -581,6 +581,89 @@ async function updateScalpingOpportunities(symbols, marketIsOpen = true) {
   return candidates.length;
 }
 
+async function runMarketHistoryBackfill() {
+  if (!isTradingCalendarDay()) {
+    return { status: 'skipped', reason: 'non-trading-weekday' };
+  }
+
+  const marketDateKey = tehranDateKey();
+  const marketDate = sqlDate(marketDateKey);
+  const marketCurrent = await prisma.marketCurrent.findUnique({
+    where: { marketDate },
+    select: { marketStatus: true, isStale: true }
+  }).catch(() => null);
+
+  // The canonical market status is also the holiday/session confirmation.
+  // Weekday alone is insufficient because official exchange holidays vary.
+  if (!marketCurrent || marketCurrent.marketStatus !== 'OPEN' || marketCurrent.isStale === true) {
+    return { status: 'skipped', reason: 'no-confirmed-trading-session' };
+  }
+
+  const activeSnapshot = await marketSnapshotService.getActiveSnapshot();
+  if (!activeSnapshot) {
+    return { status: 'skipped', reason: 'active-market-snapshot-unavailable' };
+  }
+
+  const snapshotAt = activeSnapshot.activatedAt || activeSnapshot.createdAt;
+  if (!snapshotAt || tehranDateKey(new Date(snapshotAt)) !== marketDateKey ||
+      Date.now() - new Date(snapshotAt).getTime() > 3 * 60 * 60 * 1000) {
+    return { status: 'skipped', reason: 'active-market-snapshot-not-current' };
+  }
+
+  let symbols;
+  try {
+    symbols = JSON.parse(activeSnapshot.symbolsJson);
+  } catch {
+    throw new Error('Active market snapshot contains invalid symbols JSON');
+  }
+  if (!Array.isArray(symbols) || !symbols.length) {
+    throw new Error('Active market snapshot contains no symbols');
+  }
+
+  const usableSymbols = symbols.filter(item =>
+    item && typeof item.symbol === 'string' && item.symbol.trim()
+  );
+  if (!usableSymbols.length) {
+    throw new Error('Active market snapshot has no usable symbols');
+  }
+
+  // Fill historical gaps only where the shared MarketDaily history is below
+  // the existing 50-candle minimum. Symbols with sufficient history do not
+  // trigger another BRS history request.
+  let checkedSymbols = 0;
+  let historyErrors = 0;
+  for (const item of usableSymbols) {
+    try {
+      await ensureMarketDailyHistory({
+        prisma,
+        brsService,
+        symbol: item.symbol,
+        marketDate
+      });
+    } catch (error) {
+      historyErrors += 1;
+      console.warn('[MARKET HISTORY 19:00] Historical backfill failed for ' +
+        item.symbol + ': ' + (error?.message || error));
+    }
+    checkedSymbols += 1;
+  }
+
+  // The verified 18:30 AllSymbols snapshot supplies today's OHLCV in one
+  // shared read; this closes gaps that the live-session-only writer missed.
+  const todayCandlesWritten = await updateMarketDaily(usableSymbols);
+
+  const result = {
+    status: 'success',
+    marketDate: marketDateKey,
+    symbols: usableSymbols.length,
+    historySymbolsChecked: checkedSymbols,
+    historyErrors,
+    todayCandlesWritten
+  };
+  console.log('[MARKET HISTORY 19:00] completed', JSON.stringify(result));
+  return result;
+}
+
 async function runJob(name, fn) {
   try { await fn(); console.log('[MARKET WORKER] ' + name + ' completed'); return true; }
   catch (error) {
@@ -674,7 +757,17 @@ function startMarketWorker(io = null) {
     });
   });
 
+  // Start the shared historical-data backfill at 19:00 Tehran on Iran
+  // exchange weekdays. The database market status gate excludes official
+  // exchange holidays; the active snapshot must also be from the same day.
+  cron.schedule('0 19 * * 6,0-3', () => {
+    runMarketHistoryBackfill().catch((error) => {
+      console.error('[MARKET HISTORY 19:00] Scheduled backfill failed:', error?.message || error);
+    });
+  }, { timezone: 'Asia/Tehran' });
+
   console.log('[MARKET WORKER] Analytics worker started every 2 minutes; index polling remains in market.cron.cjs');
+  console.log('[MARKET HISTORY 19:00] Scheduled for 19:00 Asia/Tehran on confirmed trading days');
 }
 
-module.exports = { runMarketWorker, startMarketWorker, updateSymbolsAndMovers, updateIndustries, updateMarketDaily, updateScalpingOpportunities, isMarketSessionOpenNow, isAllSymbolsRefreshWindowNow };
+module.exports = { runMarketWorker, startMarketWorker, runMarketHistoryBackfill, updateSymbolsAndMovers, updateIndustries, updateMarketDaily, updateScalpingOpportunities, isMarketSessionOpenNow, isAllSymbolsRefreshWindowNow };
