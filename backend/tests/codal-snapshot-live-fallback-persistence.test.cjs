@@ -22,14 +22,14 @@ describe('CODAL issuer fallback snapshot persistence', () => {
     BRS_API_KEY: process.env.BRS_API_KEY
   };
   let activeRows;
-  let archiveRows;
+  let archiveRows;\n  let cachedArchiveRows;
 
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.BRS_CODAL_URL = 'https://api.example.test/codal';
     process.env.BRS_API_KEY = 'test-key';
     activeRows = [];
-    archiveRows = [];
+    archiveRows = [];\n    cachedArchiveRows = [];
 
     const tx = {
       $queryRaw: jest.fn(async strings => {
