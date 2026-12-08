@@ -8,7 +8,7 @@ const centralCache = require('./centralMarketCache.service.cjs');
 const CODAL_SNAPSHOT_CACHE_KEY = 'codal:snapshot:active';
 
 const TEHRAN_TIMEZONE = 'Asia/Tehran';
-const DEFAULT_DAILY_LIMIT = 500;
+const DEFAULT_DAILY_LIMIT = 800;
 const DEFAULT_MAX_PAGES = 180;
 let refreshRunning = false;
 let cronTasks = [];
@@ -90,7 +90,7 @@ function normalizeCodalText(value) {
 // statements must not suppress the live issuer-specific CODAL fallback.
 function isIssuerFinancialStatement(item) {
   const title = normalizeCodalText(first(item, ['title', 'Title']));
-  if (!title || /گزارش فعالیت ماهانه|فعالیت ماهانه/i.test(title)) return false;
+  if (!title || /گزارش فعالیت ماهانه|فعالیت ماهانه|توضیحات\s+(?:در\s+)?(?:خصوص|مورد)|شفاف\s*سازی|رفع\s*ابهام/i.test(title)) return false;
   if (!/صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title)) return false;
 
   const issuer = normalizeCodalText(first(item, ['l30', 'companyName', 'company', 'name']));
@@ -105,12 +105,24 @@ function isIssuerFinancialStatement(item) {
   });
 }
 
+function hasUsableCachedMetrics(metrics) {
+  if (!metrics || typeof metrics !== 'object') return false;
+  const core = ['revenue', 'operatingProfit', 'netProfit', 'assets', 'liabilities', 'equity', 'eps'];
+  const usable = core.filter(key => {
+    const value = Number(metrics[key] && metrics[key].value);
+    if (!Number.isFinite(value) || Math.abs(value) > 1e18) return false;
+    if (['revenue', 'assets', 'liabilities'].includes(key) && value <= 0) return false;
+    return true;
+  });
+  return usable.length >= 2;
+}
+
 function getApiConfig() {
   return {
     url: String(process.env.BRS_CODAL_URL || process.env.CODAL_API_URL || '').trim(),
     key: String(process.env.BRS_API_KEY || '').trim(),
     timeoutMs: envInt('CODAL_TIMEOUT_MS', 30000, 3000, 60000),
-    dailyLimit: envInt('CODAL_DAILY_REQUEST_LIMIT', DEFAULT_DAILY_LIMIT, 1, 500),
+    dailyLimit: envInt('CODAL_DAILY_REQUEST_LIMIT', DEFAULT_DAILY_LIMIT, 1, 800),
     maxPages: envInt('CODAL_SNAPSHOT_MAX_PAGES', DEFAULT_MAX_PAGES, 1, DEFAULT_MAX_PAGES)
   };
 }
@@ -491,11 +503,33 @@ async function getCompanyReports(options = {}) {
       const snapshotItems = rows.map(row => {
         try { return JSON.parse(row.PayloadJson); } catch (_) { return null; }
       }).filter(Boolean);
-      const hasFinancialFilings = snapshotItems.some(isIssuerFinancialStatement);
+      // Reuse previously extracted issuer financial statements from the durable
+      // archive before making another CODAL API request. This is especially
+      // important when the global snapshot is capped or a recent disclosure
+      // is explanatory rather than an actual financial statement.
+      const archivedRows = await prisma.$queryRaw`SELECT TOP (100) a.PayloadJson, c.MetricsJson FROM dbo.CodalAnnouncement a INNER JOIN dbo.CodalFinancialDocumentCache c ON c.AnnouncementKey = a.AnnouncementKey AND c.Status = 'AVAILABLE' WHERE a.Symbol = ${symbol} AND (a.Title LIKE N'%صورت%' OR a.Title LIKE N'%ترازنامه%' OR a.Title LIKE N'%سود و زیان%' OR a.Title LIKE N'%گزارش مالی%') ORDER BY a.PublishedAt DESC`;
+      const archivedFinancialItems = [];
+      for (const row of archivedRows) {
+        let item = null, metrics = {};
+        try { item = JSON.parse(row.PayloadJson); metrics = JSON.parse(row.MetricsJson || '{}'); } catch (_) {}
+        if (!item || !isIssuerFinancialStatement(item) || !hasUsableCachedMetrics(metrics)) continue;
+        archivedFinancialItems.push(item);
+      }
+      const mergedItems = new Map();
+      for (const item of [...snapshotItems, ...archivedFinancialItems]) {
+        const key = item._archiveKey || [
+          first(item, ['code', 'Code']), first(item, ['link', 'Link']),
+          first(item, ['linkExcel', 'link_excel']), first(item, ['dateSend', 'date_send']),
+          first(item, ['title', 'Title']), first(item, ['l18', 'symbol'])
+        ].map(value => String(value || '').trim()).join('|');
+        if (!mergedItems.has(key)) mergedItems.set(key, item);
+      }
+      const issuerItems = Array.from(mergedItems.values());
+      const hasFinancialFilings = issuerItems.some(isIssuerFinancialStatement);
       if (hasFinancialFilings) {
         const filtered = category
-          ? snapshotItems.filter(item => String(first(item, ['category', 'Category', 'category_id', 'categoryId']) || '') === category)
-          : snapshotItems;
+          ? issuerItems.filter(item => String(first(item, ['category', 'Category', 'category_id', 'categoryId']) || '') === category)
+          : issuerItems;
         const start = (page - 1) * pageSize;
         return {
           success: true,
