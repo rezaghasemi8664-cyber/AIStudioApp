@@ -5,6 +5,9 @@ jest.mock('../services/brs.service.cjs', () => ({
   getSymbolHistory: jest.fn(),
   getAdjustedDailyCandlestick: jest.fn()
 }));
+jest.mock('../services/sharedMarket.service.cjs', () => ({
+  getSymbolHistory: jest.fn()
+}));
 jest.mock('../services/allSymbolsSnapshot.service.cjs', () => ({
   searchSymbol: jest.fn()
 }));
@@ -16,6 +19,7 @@ jest.mock('../services/fundamental-analysis.v2.service.cjs', () => ({
 }));
 
 const brs = require('../services/brs.service.cjs');
+const sharedMarket = require('../services/sharedMarket.service.cjs');
 const snapshot = require('../services/allSymbolsSnapshot.service.cjs');
 const provider = require('../services/analysis-data.provider.cjs');
 
@@ -29,7 +33,7 @@ function tehranDateKey(date) {
 describe('analysis market quote source', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    brs.getSymbolHistory.mockResolvedValue({ data: [], _meta: { source: 'history' } });
+    sharedMarket.getSymbolHistory.mockResolvedValue([]);
     brs.getAdjustedDailyCandlestick.mockResolvedValue({ data: [], _meta: { source: 'adjusted-history' } });
   });
 
@@ -37,7 +41,7 @@ describe('analysis market quote source', () => {
     jest.useRealTimers();
   });
 
-  test('uses a fresh same-day AllSymbols snapshot for quote fields and retains BRS history', async () => {
+  test('uses a fresh same-day AllSymbols snapshot for quote fields and stored MarketDaily history', async () => {
     const now = new Date();
     snapshot.searchSymbol.mockResolvedValue({
       status: 'FOUND',
@@ -76,9 +80,10 @@ describe('analysis market quote source', () => {
     expect(result.market.allowedMax).toBe(12900);
     expect(result.market.pe).toBe(6.5);
     expect(result.market.eps).toBe(1900);
-    expect(result.sources.history).toBe('BRS');
+    expect(result.sources.history).toBe('MarketDaily');
     expect(brs.getSymbolData).not.toHaveBeenCalled();
-    expect(brs.getSymbolHistory).toHaveBeenCalledWith('فولاد', 120);
+    expect(sharedMarket.getSymbolHistory).toHaveBeenCalledWith('فولاد', 120);
+    expect(brs.getSymbolHistory).not.toHaveBeenCalled();
     expect(brs.getAdjustedDailyCandlestick).toHaveBeenCalledWith('فولاد', 120);
     expect(result.meta.market.source).toBe('all-symbols-snapshot');
   });

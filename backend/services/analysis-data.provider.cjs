@@ -9,6 +9,7 @@
  */
 
 var brs = require('./brs.service.cjs');
+var sharedMarket = require('./sharedMarket.service.cjs');
 var allSymbolsSnapshot = require('./allSymbolsSnapshot.service.cjs');
 var codal = require('./codal.provider.cjs');
 var fundamental = require('./fundamental-analysis.v2.service.cjs');
@@ -362,18 +363,21 @@ async function getMarketData(symbol, options) {
       }
     : null;
 
-  // Technical analysis must use the unadjusted BRS trading history so the
-  // latest candle represents the actual traded/current price. Adjusted history
-  // is retained separately for any consumers that explicitly need it.
+  // Raw daily history is served from the central MarketDaily table. The
+  // scheduled history/cache jobs own BRS ingestion; opening a tab is read-only.
   var results = await Promise.all([
     getMarketResult(symbolClean),
-    brs.getSymbolHistory(symbolClean, historyCount),
+    sharedMarket.getSymbolHistory(symbolClean, historyCount),
     brs.getAdjustedDailyCandlestick(symbolClean, historyCount),
     suppliedFundamental || getFundamentalData(symbolClean)
   ]);
 
   var marketResult = results[0];
-  var historyResult = results[1];
+  var historyRows = Array.isArray(results[1]) ? results[1] : [];
+  var historyResult = {
+    data: historyRows.slice().reverse(),
+    _meta: { source: 'MarketDaily', stored: true, count: historyRows.length }
+  };
   var adjustedHistoryResult = results[2];
   var fundamentalResult = results[3];
   var market = unwrap(marketResult);
@@ -396,7 +400,7 @@ async function getMarketData(symbol, options) {
     dataQuality: buildQuality(candles, history, marketResult, fundamentalStatus, historyMeta, fundamentalAnalysis),
     sources: {
       market: getMeta(marketResult) && getMeta(marketResult).source === 'all-symbols-snapshot' ? 'AllSymbolsSnapshot' : 'BRS',
-      history: 'BRS',
+      history: 'MarketDaily',
       fundamental: fundamentalStatus,
       fundamentalRequest: fundamentalResult.error
     },
@@ -420,7 +424,7 @@ function getProviderStatus() {
     market: {
       provider: 'BRS',
       enabled: true,
-      methods: ['getSymbolData', 'getAdjustedDailyCandlestick']
+      methods: ['getSymbolData', 'getAdjustedDailyCandlestick', 'MarketDaily.readHistory']
     },
     fundamental: codal.getStatus()
   };
