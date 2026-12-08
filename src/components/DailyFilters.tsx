@@ -138,7 +138,10 @@ const ProfessionalScreener: React.FC = () => {
     };
   }, []);
 
-  const sourceRows = universeRows;
+  const sourceRows = useMemo(
+    () => universeRows.filter((row) => row.lastPrice > 0 && row.volume > 0 && row.value > 0),
+    [universeRows],
+  );
 
   const rows = useMemo(() => {
     const minChangeValue = minChange === '' ? null : Number(minChange);
