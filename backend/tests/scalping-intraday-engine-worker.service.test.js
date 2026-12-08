@@ -106,7 +106,8 @@ describe('Intraday engine worker integration', () => {
     });
     expect(result.diagnostics.historyFetchFailures).toBe(1);
     expect(result.diagnostics.rejects.DAILY_HISTORY_BACKFILL_FAILED).toBe(1);
-    expect(prisma.marketScalpingOpportunity.updateMany).toHaveBeenCalled();
+    expect(prisma.marketScalpingOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   test('skips corrupted symbols before history and snapshot processing', async () => {
