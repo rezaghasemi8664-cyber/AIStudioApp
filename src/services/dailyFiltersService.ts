@@ -39,6 +39,20 @@ export interface DailyFilterRow {
   buyQueueCount: number;
   sellQueueVolume: number;
   sellQueueCount: number;
+  technicalCacheAvailable?: boolean;
+  technicalTrend?: 'صعودی' | 'نزولی' | 'خنثی' | null;
+  technicalScore?: number | null;
+  rsi?: number | null;
+  sma20?: number | null;
+  sma50?: number | null;
+  ema20?: number | null;
+  ema50?: number | null;
+  macdLine?: number | null;
+  macdSignal?: number | null;
+  macdHistogram?: number | null;
+  macdCrossover?: 'صعودی' | 'نزولی' | 'بدون کراس' | 'نامشخص' | null;
+  atr14?: number | null;
+  bollingerPosition?: string | null;
 }
 
 export interface DailyFilter {
@@ -84,6 +98,7 @@ export interface DailyScreenerUniverseResponse {
     symbolCount?: number;
     snapshotDate?: string | null;
     snapshotUpdatedAt?: string | null;
+    technicalCache?: { versionId?: string | null; marketDate?: string | null; publishedAt?: string | null; expectedSymbols?: number; technicalReadyCount?: number; missingCount?: number };
   };
 }
 
