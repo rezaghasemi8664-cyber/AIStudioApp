@@ -633,18 +633,21 @@ async function runMarketHistoryBackfill() {
   let checkedSymbols = 0;
   let historyErrors = 0;
   for (const item of usableSymbols) {
+    let symbolHistoryError = false;
     try {
       await ensureMarketDailyHistory({
         prisma,
         brsService,
         symbol: item.symbol,
-        marketDate
+        marketDate,
+        onHistoryError: () => { symbolHistoryError = true; }
       });
     } catch (error) {
-      historyErrors += 1;
+      symbolHistoryError = true;
       console.warn('[MARKET HISTORY 19:00] Historical backfill failed for ' +
         item.symbol + ': ' + (error?.message || error));
     }
+    if (symbolHistoryError) historyErrors += 1;
     checkedSymbols += 1;
   }
 
