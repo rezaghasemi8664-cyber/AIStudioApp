@@ -2,6 +2,8 @@
 
 const {
   MIN_SCORE,
+  MIN_SWING_SCORE,
+  MIN_SWING_RELATIVE_STRENGTH_PCT,
   MIN_REWARD_RISK_RATIO,
   ema,
   rsi,
@@ -15,6 +17,8 @@ const {
 describe('scalping strategy engine policy', () => {
   test('uses the conservative score and reward/risk thresholds', () => {
     expect(MIN_SCORE).toBe(75);
+    expect(MIN_SWING_SCORE).toBe(72);
+    expect(MIN_SWING_RELATIVE_STRENGTH_PCT).toBe(-0.5);
     expect(MIN_REWARD_RISK_RATIO).toBe(1.5);
   });
 
@@ -112,7 +116,7 @@ describe('scalping strategy engine policy', () => {
     expect(strongElapsedVolume.relativeVolume).toBe(1.5);
   });
 
-  test('requires positive, available broad-market relative strength for Swing BUY', () => {
+  test('requires available, non-materially-weak relative strength for Swing BUY', () => {
     const dailyCandles = Array.from({ length: 60 }, (_, index) => {
       const close = 100 + index * 0.8 + Math.sin(index * 1.7) * 2;
       return { open: close - 0.3, high: close + 1, low: close - 1, close, volume: 1000000 };
@@ -122,10 +126,18 @@ describe('scalping strategy engine policy', () => {
       value: 500000000, volume: 3000000, realBuyVolume: 800000, realSellVolume: 200000
     };
     const setup = { confirmed: true, pattern: 'TREND_FOLLOWING', entryPrice: item.lastPrice, targetPrice: item.lastPrice + 12, stopLossPrice: item.lastPrice - 7 };
-    for (const relativeStrengthPct of [null, 0, -0.5]) {
+    const unavailable = evaluateSwing(item, { dailyCandles, averageVolume20d: 1000000, relativeStrengthPct: null, setup });
+    expect(unavailable.signal).toBe('NONE');
+    expect(unavailable.reason).toBe('RELATIVE_STRENGTH_UNAVAILABLE');
+
+    const materiallyWeak = evaluateSwing(item, { dailyCandles, averageVolume20d: 1000000, relativeStrengthPct: -0.6, setup });
+    expect(materiallyWeak.signal).toBe('NONE');
+    expect(materiallyWeak.reason).toBe('RELATIVE_STRENGTH_TOO_WEAK');
+
+    for (const relativeStrengthPct of [0, -0.5]) {
       const result = evaluateSwing(item, { dailyCandles, averageVolume20d: 1000000, relativeStrengthPct, setup });
       expect(result.signal).toBe('NONE');
-      expect(result.reason).toBe('RELATIVE_STRENGTH_NOT_CONFIRMED');
+      expect(result.reason).not.toMatch(/^RELATIVE_STRENGTH_/);
     }
   });
 });
