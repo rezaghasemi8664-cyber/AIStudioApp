@@ -35,6 +35,13 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
   resetForMarketDate(date);
   let recorded = 0;
   let rejected = 0;
+  const rejectionReasons = {};
+  const rejectedSamples = [];
+  const reject = (reason, sample) => {
+    rejected += 1;
+    rejectionReasons[reason] = (rejectionReasons[reason] || 0) + 1;
+    if (rejectedSamples.length < 30) rejectedSamples.push(sample);
+  };
 
   for (const item of symbols) {
     const symbol = String(item && item.symbol || '').trim();
@@ -43,17 +50,17 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
     // raw counters so the detector can calculate flow between snapshots.
     const realBuyVolume = finite(item && item.realBuyVolume);
     const realSellVolume = finite(item && item.realSellVolume);
-    if (!symbol || !(lastPrice > 0) || realBuyVolume === null || realSellVolume === null ||
-        realBuyVolume < 0 || realSellVolume < 0 || realBuyVolume + realSellVolume <= 0) {
-      rejected += 1;
-      continue;
-    }
+    if (!symbol) { reject('MISSING_SYMBOL', { symbol: null }); continue; }
+    if (!(lastPrice > 0)) { reject('INVALID_LAST_PRICE', { symbol, lastPrice: item && item.lastPrice }); continue; }
+    if (realBuyVolume === null || realSellVolume === null) { reject('MISSING_REAL_FLOW_COUNTER', { symbol, realBuyVolume: item && item.realBuyVolume, realSellVolume: item && item.realSellVolume }); continue; }
+    if (realBuyVolume < 0 || realSellVolume < 0) { reject('NEGATIVE_REAL_FLOW_COUNTER', { symbol, realBuyVolume, realSellVolume }); continue; }
+    if (realBuyVolume + realSellVolume <= 0) { reject('ZERO_REAL_FLOW_COUNTERS', { symbol, realBuyVolume, realSellVolume }); continue; }
 
     const history = histories.get(symbol) || [];
     const previous = history[history.length - 1];
     // Do not count duplicate worker executions of the same market snapshot as confirmation.
     if (previous && timestamp <= previous.timestamp) {
-      rejected += 1;
+      reject('DUPLICATE_OR_OLDER_TIMESTAMP', { symbol, timestamp, previousTimestamp: previous.timestamp });
       continue;
     }
 
@@ -69,7 +76,7 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
     histories.delete(oldestSymbol);
   }
 
-  return { recorded, rejected, symbolCount: histories.size };
+  return { recorded, rejected, rejectionReasons, rejectedSamples, symbolCount: histories.size };
 }
 
 function getSymbolSnapshots(symbol, options = {}) {

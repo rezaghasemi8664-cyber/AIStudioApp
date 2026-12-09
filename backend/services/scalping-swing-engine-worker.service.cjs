@@ -64,7 +64,7 @@ async function updateSwingScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : symbols.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), invalidSymbolsSkipped, historyFetchFailures: 0, cachedHistoryHits: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, relativeStrengthUnavailable: 0, relativeStrengthTooWeak: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), invalidSymbolsSkipped, historyFetchFailures: 0, cachedHistoryHits: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, relativeStrengthUnavailable: 0, relativeStrengthTooWeak: 0, scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, evaluationSamples: [], rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
@@ -140,6 +140,13 @@ async function updateSwingScalpingOpportunities({
     const relativeStrength = calculateSwingRelativeStrength(candles, marketIndexSnapshots, marketDate);
     if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
     const result = evaluate(item, { setup: confirmedSetup, dailyCandles: candles, averageVolume20d, relativeVolume, volumeElapsedFraction, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
+    if (diagnostics.evaluationSamples.length < 250) {
+      const lower = finite(item.allowedMin), upper = finite(item.allowedMax);
+      const bandDistancePct = currentPrice > 0 && lower > 0 && upper > lower
+        ? { belowLowerPct: currentPrice < lower ? ((lower - currentPrice) / currentPrice) * 100 : 0, aboveUpperPct: currentPrice > upper ? ((currentPrice - upper) / currentPrice) * 100 : 0 }
+        : null;
+      diagnostics.evaluationSamples.push({ symbol: item.symbol, pattern: setup.pattern, currentPrice, allowedMin: lower, allowedMax: upper, bandDistancePct, score: result?.score ?? null, scoreComponents: result?.components ?? null, resultReason: result?.reason ?? null, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null, ema20: result?.ema20 ?? null, ema50: result?.ema50 ?? null, rsi14: result?.rsi14 ?? null, momentumPct: result?.momentumPct ?? null, rewardRiskRatio: result?.rewardRiskRatio ?? null, uptrendConfirmed: result ? result.ema20 !== null && result.ema50 !== null && result.ema20 > result.ema50 && currentPrice > result.ema20 : null });
+    }
     if (!result) { reject('STRATEGY_EVALUATION_EMPTY'); continue; }
     if (result.reason === 'RELATIVE_STRENGTH_UNAVAILABLE' ||
         result.reason === 'RELATIVE_STRENGTH_TOO_WEAK') {
