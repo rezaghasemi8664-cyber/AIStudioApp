@@ -589,7 +589,7 @@ async function getEngineTechnicalHistory({
       if (typeof onSupplementError === 'function') onSupplementError(error);
       console.warn('[CENTRAL TECHNICAL CACHE] Engine history supplementation failed:', name, error.message);
       const rows = await prisma.marketDaily.findMany({
-        where: { symbol: name, date: { lt: cutoff } },
+        where: { symbol: name, date: { lt: supplementCutoff } },
         orderBy: { date: 'desc' }, take: CACHE_HISTORY_CANDLES,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
