@@ -5,7 +5,7 @@ const { detectSwingSetups } = require('./scalping-setup-detectors.service.cjs');
 const { evaluateSwing, MIN_SWING_SCORE } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateSwingRelativeStrength } = require('./scalping-relative-strength.service.cjs');
-const { ensureMarketDailyHistory, isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
+const { isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
 const { getMarketSessionProgress } = require('./market-session-clock.service.cjs');
 
 // Backward-compatible option; the default production scan is intentionally unbounded.
@@ -13,6 +13,7 @@ const MAX_SWING_SYMBOLS_PER_RUN = Number.MAX_SAFE_INTEGER;
 const SCAN_BATCH_SIZE = 50;
 const DAILY_HISTORY_LIMIT = 60;
 const MIN_DAILY_CANDLES = 50;
+const centralTechnicalCache = require('./central-technical-cache.service.cjs');
 
 function finite(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -71,33 +72,20 @@ async function updateSwingScalpingOpportunities({
     const batch = ranked.slice(batchOffset, batchOffset + SCAN_BATCH_SIZE);
     for (const item of batch) {
     let descending = null;
-    if (typeof getTechnicalSnapshot === 'function') {
-      try {
-        const cached = await getTechnicalSnapshot(item.symbol);
-        const cacheDate = cached?.marketDate ? new Date(cached.marketDate) : null;
-        const cachedRows = cached?.analysis?.scalpingHistoryCandles;
-        const validCacheRows = Array.isArray(cachedRows) ? cachedRows.filter(isValidDailyCandle) : [];
-        const latestCachedDate = validCacheRows.length ? new Date(validCacheRows[0].date) : null;
-        if (cacheDate && Number.isFinite(cacheDate.getTime()) && cacheDate < marketDate &&
-            validCacheRows.length >= MIN_DAILY_CANDLES &&
-            latestCachedDate && Number.isFinite(latestCachedDate.getTime()) && latestCachedDate < marketDate) {
-          descending = validCacheRows;
-          diagnostics.cachedHistoryHits += 1;
-        }
-      } catch (_) {
-        // Cache is an optimization; preserve the established DB/BRS path.
-      }
-    }
-    if (!descending) {
-      descending = await ensureMarketDailyHistory({
+    try {
+      descending = await centralTechnicalCache.getEngineTechnicalHistory({
         prisma, brsService, symbol: item.symbol, marketDate,
-        onHistoryError: ({ stage, error }) => {
-          diagnostics.historyFetchFailures += 1;
-          reject(stage === 'invalid-symbol' ? 'INVALID_MARKET_SYMBOL' : 'DAILY_HISTORY_BACKFILL_FAILED');
-          console.warn('[SCALPING SWING ENGINE] History backfill skipped for one symbol (' + stage + '): ' +
-            (error && error.message ? error.message : 'unknown error'));
-        }
+        minimumCandles: MIN_DAILY_CANDLES,
+        historyField: 'scalpingHistoryCandles'
       });
+      if (Array.isArray(descending) && descending.length >= MIN_DAILY_CANDLES) {
+        diagnostics.cachedHistoryHits += 1;
+      }
+    } catch (error) {
+      diagnostics.historyFetchFailures += 1;
+      reject('CENTRAL_TECHNICAL_HISTORY_UNAVAILABLE');
+      console.warn('[SCALPING SWING ENGINE] Central technical history unavailable for ' + item.symbol + ': ' + error.message);
+      descending = [];
     }
     const sourceRows = Array.isArray(descending) ? descending : [];
     const validDescending = sourceRows.filter(isValidDailyCandle);
