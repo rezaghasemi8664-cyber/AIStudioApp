@@ -10,9 +10,11 @@ import { formatPortfolioDate } from '../utils/portfolioDate';
 
 interface StockComparisonProps { currentUser: StoredUser; isOnline: boolean; }
 
+const toPersianDigits = (value: unknown): string => String(value ?? '').replace(/[0-9]/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]).replace(/[٠-٩]/g, digit => '۰۱۲۳۴۵۶۷۸۹'['٠١٢٣٤٥٦٧٨٩'.indexOf(digit)]);
+
 const formatNumber = (value: number | null | undefined, digits = 2): string => {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-    return Number(value).toLocaleString('fa-IR', { maximumFractionDigits: digits });
+    return toPersianDigits(Number(value).toLocaleString('fa-IR', { maximumFractionDigits: digits }));
 };
 
 type SortKey = 'totalScore' | 'technicalScore' | 'fundamentalScore' | 'priceChangePercent' | 'netMoneyFlow' | 'pe';
@@ -340,7 +342,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                             ['بیشترین امتیاز تکنیکال', deterministicResult.metrics.highestTechnicalScore || '—'],
                             ['قوی‌ترین جریان پول', deterministicResult.metrics.strongestMoneyFlow || '—'],
                             ['کمترین P/E', deterministicResult.metrics.lowestPE || '—']
-                        ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-3"><div className="text-xs text-slate-500">{label}</div><div className="font-bold mt-1">{value}</div></div>)}
+                        ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-3"><div className="text-xs text-slate-500">{label}</div><div className="font-bold mt-1">{toPersianDigits(value)}</div></div>)}
                     </div>
 
                     <div className="mx-5 mb-5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/30 p-4">
@@ -383,7 +385,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                         <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center whitespace-nowrap">فاصله امتیاز کل از میانه</th><th className="px-3 py-3 text-center whitespace-nowrap">فاصله تغییر روزانه از میانه</th><th className="px-3 py-3 text-center whitespace-nowrap">فاصله جریان پول از میانه</th>
                                     </tr></thead>
                                     <tbody>{comparisonStatistics.rows.map((item, index) => <tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                        <td className="px-3 py-3 text-center font-bold">{rankBySymbol.get(item.symbol) ?? index + 1}</td>
+                                        <td className="px-3 py-3 text-center font-bold">{toPersianDigits(rankBySymbol.get(item.symbol) ?? index + 1)}</td>
                                         <td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td>
                                         <td className="px-3 py-3 text-center font-bold">{item.totalVsMedian == null ? '—' : formatNumber(item.totalVsMedian, 1)}</td>
                                         <td className="px-3 py-3 text-center">{item.dailyVsMedian == null ? '—' : String(formatNumber(item.dailyVsMedian, 2)) + '٪'}</td>
@@ -437,7 +439,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                     <LineChart data={historicalChartData}>
                                         <CartesianGrid strokeDasharray="3 3" />
                                         <XAxis dataKey="date" type="category" allowDuplicatedCategory={false} tickFormatter={(value) => formatPortfolioDate(String(value))} />
-                                        <YAxis domain={['auto', 'auto']} />
+                                        <YAxis domain={['auto', 'auto']} tickFormatter={(value) => toPersianDigits(formatNumber(Number(value), 0))} />
                                         <Tooltip labelFormatter={(label) => formatPortfolioDate(String(label))} formatter={(value) => formatNumber(Number(value), 0)} />
                                         {sortedRows.map((row) => <Line key={row.symbol} type="monotone" dataKey={`series${sortedRows.indexOf(row)}`} name={row.symbol} dot={false} strokeWidth={2} connectNulls />)}
                                     </LineChart>
@@ -455,7 +457,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th>
                                     {performancePeriods.map(period => <th key={period.key} className="px-3 py-3 text-center whitespace-nowrap">{period.label}</th>)}
                                 </tr></thead><tbody>{periodPerformance.map((item, index) => <tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                    <td className="px-3 py-3 text-center font-bold">{index + 1}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td>
+                                    <td className="px-3 py-3 text-center font-bold">{toPersianDigits(index + 1)}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td>
                                     {item.periods.map(period => <td key={period.key} className="px-3 py-3 text-center font-bold">{period.value == null ? '—' : String(formatNumber(period.value, 2)) + '٪'}</td>)}
                                 </tr>)}</tbody></table>
                             </div>
@@ -471,7 +473,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                 <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center whitespace-nowrap">نوسان سالانه</th><th className="px-3 py-3 text-center whitespace-nowrap">بیشترین افت</th><th className="px-3 py-3 text-center">تعداد مشاهدات</th>
                                 </tr></thead><tbody>{riskMetrics.map((item, index) => <tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                    <td className="px-3 py-3 text-center font-bold">{index + 1}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center font-bold">{item.volatility == null ? '—' : String(formatNumber(item.volatility, 2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.maxDrawdown === 0 ? '۰٪' : String(formatNumber(item.maxDrawdown, 2)) + '٪'}</td><td className="px-3 py-3 text-center">{formatNumber(item.observations, 0)}</td>
+                                    <td className="px-3 py-3 text-center font-bold">{toPersianDigits(index + 1)}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center font-bold">{item.volatility == null ? '—' : String(formatNumber(item.volatility, 2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.maxDrawdown === 0 ? '۰٪' : String(formatNumber(item.maxDrawdown, 2)) + '٪'}</td><td className="px-3 py-3 text-center">{formatNumber(item.observations, 0)}</td>
                                 </tr>)}</tbody></table>
                             </div>
                             <div className="text-xs text-slate-500 mt-2">نوسان با انحراف معیار نمونه بازده روزانه و ضریب √۲۵۲ محاسبه شده است؛ افت بیشینه از سقف تجمعی تاریخچه محاسبه می‌شود.</div>
@@ -486,7 +488,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                 <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center whitespace-nowrap">بازده سالانه‌شده</th><th className="px-3 py-3 text-center whitespace-nowrap">نسبت شارپ</th><th className="px-3 py-3 text-center whitespace-nowrap">نوسان نزولی</th>
                                 </tr></thead><tbody>{riskAdjustedMetrics.map((item,index)=><tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                    <td className="px-3 py-3 text-center font-bold">{index+1}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center font-bold">{item.annualReturn == null ? '—' : String(formatNumber(item.annualReturn,2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.sharpe == null ? '—' : formatNumber(item.sharpe,2)}</td><td className="px-3 py-3 text-center font-bold">{item.downside == null ? '—' : String(formatNumber(item.downside,2)) + '٪'}</td>
+                                    <td className="px-3 py-3 text-center font-bold">{toPersianDigits(index+1)}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center font-bold">{item.annualReturn == null ? '—' : String(formatNumber(item.annualReturn,2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.sharpe == null ? '—' : formatNumber(item.sharpe,2)}</td><td className="px-3 py-3 text-center font-bold">{item.downside == null ? '—' : String(formatNumber(item.downside,2)) + '٪'}</td>
                                 </tr>)}</tbody></table>
                             </div>
                             <div className="text-xs text-slate-500 mt-2">نسبت شارپ در این مقایسه با نرخ بدون ریسک صفر محاسبه شده است و صرفاً یک معیار آماری مقایسه‌ای است.</div>
@@ -501,7 +503,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                 <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center whitespace-nowrap">حجم معاملات</th><th className="px-3 py-3 text-center whitespace-nowrap">ارزش معاملات</th><th className="px-3 py-3 text-center whitespace-nowrap">نسبت ارزش معاملات به ارزش بازار</th><th className="px-3 py-3 text-center whitespace-nowrap">شدت جریان پول خالص</th>
                                 </tr></thead><tbody>{liquidityMetrics.map((item,index)=><tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                    <td className="px-3 py-3 text-center font-bold">{index+1}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center">{formatNumber(Number(item.tradedVolume),0)}</td><td className="px-3 py-3 text-center">{formatNumber(Number(item.tradedValue),0)}</td><td className="px-3 py-3 text-center font-bold">{item.liquidityRatio == null ? '—' : String(formatNumber(item.liquidityRatio,3)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.moneyFlowIntensity == null ? '—' : String(formatNumber(item.moneyFlowIntensity,2)) + '٪'}</td>
+                                    <td className="px-3 py-3 text-center font-bold">{toPersianDigits(index+1)}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center">{formatNumber(Number(item.tradedVolume),0)}</td><td className="px-3 py-3 text-center">{formatNumber(Number(item.tradedValue),0)}</td><td className="px-3 py-3 text-center font-bold">{item.liquidityRatio == null ? '—' : String(formatNumber(item.liquidityRatio,3)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.moneyFlowIntensity == null ? '—' : String(formatNumber(item.moneyFlowIntensity,2)) + '٪'}</td>
                                 </tr>)}</tbody></table>
                             </div>
                             <div className="text-xs text-slate-500 mt-2">نسبت نقدشوندگی = ارزش معاملات ÷ ارزش بازار؛ شدت جریان پول = جریان پول خالص ÷ ارزش معاملات. این دو شاخص صرفاً از داده‌های همان روز/نمونه مقایسه محاسبه شده‌اند.</div>
@@ -545,7 +547,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                         <th className="px-3 py-3 text-center whitespace-nowrap">فشار بازار</th>
                                     </tr></thead>
                                     <tbody>{moneyFlowMetrics.map((item, index) => <tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                        <td className="px-3 py-3 text-center font-bold">{rankBySymbol.get(item.symbol) ?? index + 1}</td>
+                                        <td className="px-3 py-3 text-center font-bold">{toPersianDigits(rankBySymbol.get(item.symbol) ?? index + 1)}</td>
                                         <td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td>
                                         <td className="px-3 py-3 text-center font-bold">{formatNumber(item.net, 0)}</td>
                                         <td className="px-3 py-3 text-center">{formatNumber(item.real, 0)}</td>
@@ -585,7 +587,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                 <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center">EPS</th><th className="px-3 py-3 text-center">P/E</th><th className="px-3 py-3 text-center whitespace-nowrap">بازده سود</th><th className="px-3 py-3 text-center whitespace-nowrap">فاصله P/E از میانه گروه</th><th className="px-3 py-3 text-center whitespace-nowrap">امتیاز بنیادی</th>
                                 </tr></thead><tbody>{valuationAnalysis.rows.map((item) => <tr key={item.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                    <td className="px-3 py-3 text-center font-bold">{rankBySymbol.get(item.symbol) ?? '—'}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center">{formatNumber(item.eps, 2)}</td><td className="px-3 py-3 text-center">{formatNumber(item.pe, 2)}</td><td className="px-3 py-3 text-center font-bold">{item.earningsYield == null ? '—' : String(formatNumber(item.earningsYield, 2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.peDistance == null ? '—' : String(formatNumber(item.peDistance, 2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{formatNumber(item.fundamentalScore, 0)}</td>
+                                    <td className="px-3 py-3 text-center font-bold">{toPersianDigits(rankBySymbol.get(item.symbol) ?? '—')}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{item.symbol}</td><td className="px-3 py-3 text-center">{formatNumber(item.eps, 2)}</td><td className="px-3 py-3 text-center">{formatNumber(item.pe, 2)}</td><td className="px-3 py-3 text-center font-bold">{item.earningsYield == null ? '—' : String(formatNumber(item.earningsYield, 2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{item.peDistance == null ? '—' : String(formatNumber(item.peDistance, 2)) + '٪'}</td><td className="px-3 py-3 text-center font-bold">{formatNumber(item.fundamentalScore, 0)}</td>
                                 </tr>)}</tbody></table>
                             </div>
                             <div className="text-xs text-slate-500 mt-2">فاصله مثبت یعنی P/E نماد بالاتر از میانه P/E نمادهای دارای P/E معتبر است؛ P/E منفی یا نامعتبر از این محاسبه کنار گذاشته می‌شود.</div>
@@ -631,13 +633,13 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                     <tbody>{sortedRows.map((row, index) => {
                                         const quality = row.comparisonQuality;
                                         return <tr key={row.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                            <td className="px-3 py-3 text-center font-bold">{rankBySymbol.get(row.symbol) ?? index + 1}</td>
+                                            <td className="px-3 py-3 text-center font-bold">{toPersianDigits(rankBySymbol.get(row.symbol) ?? index + 1)}</td>
                                             <td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{row.symbol}</td>
                                             <td className="px-3 py-3 text-center font-black">{quality ? String(formatNumber(quality.score, 0)) + '٪' : '—'}</td>
                                             <td className="px-3 py-3 text-center font-bold">{quality?.level || '—'}</td>
                                             <td className="px-3 py-3 text-center">{quality ? String(formatNumber(quality.fieldCoverage, 0)) + '٪' : '—'}</td>
                                             <td className="px-3 py-3 text-center">{quality ? String(formatNumber(quality.historyCoverage, 0)) + '٪' : '—'}</td>
-                                            <td className="px-3 py-3 text-center">{quality ? quality.availableFields + ' از ' + quality.totalFields : '—'}</td>
+                                            <td className="px-3 py-3 text-center">{quality ? toPersianDigits(quality.availableFields + ' از ' + quality.totalFields) : '—'}</td>
                                             <td className="px-3 py-3 text-center">{quality ? formatNumber(quality.historyPoints, 0) : '—'}</td>
                                         </tr>;
                                     })}</tbody>
@@ -653,14 +655,14 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                         {sortedRows.map((row) => (
                             <div key={row.symbol} className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 bg-slate-50/70 dark:bg-slate-900/30">
                                 <div className="flex items-center justify-between gap-3 mb-4">
-                                    <div><div className="text-xs text-slate-500">رتبه {rankBySymbol.get(row.symbol) ?? '—'}</div><div className="text-xl font-black text-cyan-700 dark:text-cyan-300">{row.symbol}</div></div>
+                                    <div><div className="text-xs text-slate-500">رتبه {toPersianDigits(rankBySymbol.get(row.symbol) ?? '—')}</div><div className="text-xl font-black text-cyan-700 dark:text-cyan-300">{row.symbol}</div></div>
                                     <div className="text-left"><div className="text-xs text-slate-500">امتیاز کل</div><div className="text-2xl font-black">{formatNumber(row.totalScore, 0)}</div></div>
                                 </div>
                                 <div className="grid grid-cols-2 gap-2 text-sm">
                                     {[
                                         ['تکنیکال', formatNumber(row.technicalScore, 0)], ['بنیادی', formatNumber(row.fundamentalScore, 0)], ['P/E', formatNumber(row.pe, 2)], ['جریان پول', formatNumber(row.netMoneyFlow, 0)],
                                         ['ریسک', row.riskLevel || '—'], ['توصیه', row.recommendation || '—'], ['کیفیت داده', typeof row.dataQuality === 'object' ? (row.dataQuality?.score ?? row.dataQuality?.quality ?? '—') : (row.dataQuality || '—')], ['روند', row.trend || '—'],
-                                    ].map(([label, value]) => <div key={String(label)} className="rounded-lg bg-white dark:bg-gray-800 border border-slate-200 dark:border-slate-700 p-2"><div className="text-xs text-slate-500">{label}</div><div className="font-bold mt-1">{value}</div></div>)}
+                                    ].map(([label, value]) => <div key={String(label)} className="rounded-lg bg-white dark:bg-gray-800 border border-slate-200 dark:border-slate-700 p-2"><div className="text-xs text-slate-500">{label}</div><div className="font-bold mt-1">{toPersianDigits(value)}</div></div>)}
                                 </div>
                                 <div className="mt-3 text-xs text-slate-500">تغییر روزانه: <span className="font-semibold text-slate-700 dark:text-slate-200">{row.priceChangePercent == null ? '—' : String(formatNumber(row.priceChangePercent, 2)) + '٪'}</span></div>
                             </div>
@@ -673,7 +675,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                             <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                 {['رتبه','نماد','قیمت فعلی','قیمت پایانی','تغییر روزانه','EPS','P/E','ارزش بازار','حجم معاملات','ارزش معاملات','امتیاز تکنیکال','امتیاز بنیادی','جریان پول','جریان پول حقیقی','جریان پول حقوقی','ریسک','روند'].map(h => <th key={h} className="px-3 py-3 whitespace-nowrap text-center">{h}</th>)}
                             </tr></thead><tbody>{sortedRows.map((row) => <tr key={row.symbol} className="border-t border-slate-100 dark:border-slate-700">
-                                <td className="px-3 py-3 text-center font-bold">{rankBySymbol.get(row.symbol) ?? '—'}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{row.symbol}</td><td className="px-3 py-3 text-center">{formatNumber(row.currentPrice, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.closingPrice, 0)}</td><td className="px-3 py-3 text-center">{row.priceChangePercent == null ? '—' : String(formatNumber(row.priceChangePercent, 2)) + '٪'}</td><td className="px-3 py-3 text-center">{formatNumber(row.eps, 2)}</td><td className="px-3 py-3 text-center">{formatNumber(row.pe, 2)}</td><td className="px-3 py-3 text-center">{formatNumber(row.marketCap, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.tradedVolume, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.tradedValue, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.technicalScore, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.fundamentalScore, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.netMoneyFlow, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.realMoneyFlow, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.legalMoneyFlow, 0)}</td><td className="px-3 py-3 text-center">{row.riskLevel || '—'}</td><td className="px-3 py-3 text-center">{row.trend || '—'}</td>
+                                <td className="px-3 py-3 text-center font-bold">{toPersianDigits(rankBySymbol.get(row.symbol) ?? '—')}</td><td className="px-3 py-3 text-center font-bold text-cyan-700 dark:text-cyan-300">{row.symbol}</td><td className="px-3 py-3 text-center">{formatNumber(row.currentPrice, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.closingPrice, 0)}</td><td className="px-3 py-3 text-center">{row.priceChangePercent == null ? '—' : String(formatNumber(row.priceChangePercent, 2)) + '٪'}</td><td className="px-3 py-3 text-center">{formatNumber(row.eps, 2)}</td><td className="px-3 py-3 text-center">{formatNumber(row.pe, 2)}</td><td className="px-3 py-3 text-center">{formatNumber(row.marketCap, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.tradedVolume, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.tradedValue, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.technicalScore, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.fundamentalScore, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.netMoneyFlow, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.realMoneyFlow, 0)}</td><td className="px-3 py-3 text-center">{formatNumber(row.legalMoneyFlow, 0)}</td><td className="px-3 py-3 text-center">{row.riskLevel || '—'}</td><td className="px-3 py-3 text-center">{row.trend || '—'}</td>
                             </tr>)}</tbody></table>
                         </div>
                     </div>
