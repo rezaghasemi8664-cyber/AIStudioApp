@@ -527,9 +527,15 @@ async function getEngineTechnicalHistory({
   const name = String(symbol || '').trim();
   if (!name) return [];
   const date = normalizeMarketDate(marketDate);
-  const cutoff = includeCurrentSession ? nextUtcDate(date) : date;
-  const supplementCutoff = nextUtcDate(date);
   const snapshot = await getActiveTechnicalSnapshot(prisma, name);
+  // A candle dated marketDate is complete only when the active nightly cache
+  // itself was published for that same market date. During the next session,
+  // the active cache is still dated to the previous completed session.
+  const snapshotMarketDate = snapshot?.marketDate ? normalizeMarketDate(snapshot.marketDate) : null;
+  const completedMarketDateIsCached = Boolean(snapshotMarketDate &&
+    snapshotMarketDate.getTime() === date.getTime());
+  const cutoff = includeCurrentSession || completedMarketDateIsCached ? nextUtcDate(date) : date;
+  const supplementCutoff = cutoff;
   const cachedAnalysis = snapshot?.analysis || {};
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
   const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 :
@@ -575,7 +581,7 @@ async function getEngineTechnicalHistory({
     const inCooldown = lastAttempt > 0 && Date.now() - lastAttempt < ENGINE_HISTORY_RETRY_COOLDOWN_MS;
     if (inCooldown) {
       const rows = await prisma.marketDaily.findMany({
-        where: { symbol: name, date: { lt: supplementCutoff } },
+        where: { symbol: name, date: { lt: cutoff } },
         orderBy: { date: 'desc' }, take: historyLimit,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
@@ -616,7 +622,7 @@ async function getEngineTechnicalHistory({
 
     const valid = (Array.isArray(result.candles) ? result.candles : [])
       .filter(isValidDailyCandle)
-      .filter(row => new Date(row.date).getTime() < supplementCutoff.getTime())
+      .filter(row => new Date(row.date).getTime() < cutoff.getTime())
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const technical = valid.length >= MIN_ANALYSIS_CANDLES ? technicalAnalysis.analyze(valid) : null;
     const historyQualityStatus = valid.length >= MIN_CANDLES &&
