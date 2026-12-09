@@ -209,7 +209,7 @@ const Settings: React.FC<SettingsProps> = ({ currentUser }) => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold">اعلان‌های موبایل</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">تمام اعلان‌های زنگوله رونیا روی موبایل شما نیز ارسال می‌شوند؛ حتی وقتی نرم‌افزار بسته است.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">تمام اعلان‌های نرم‌افزار رونیا روی موبایل شما نیز ارسال می‌شوند؛ حتی وقتی نرم‌افزار بسته است.</p>
         </div>
         <span className={'inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ' + (pushState?.enabled ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300')}>
           {pushLoading ? 'در حال بررسی...' : pushState?.enabled ? 'دریافت فعال' : 'دریافت غیرفعال'}
@@ -218,7 +218,6 @@ const Settings: React.FC<SettingsProps> = ({ currentUser }) => {
       <div className="mt-5 rounded-lg border border-[var(--card-border-color)] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="font-semibold">دریافت اعلان روی موبایل</div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">این گزینه فقط ارسال به موبایل را کنترل می‌کند و زنگوله داخل رونیا را تغییر نمی‌دهد.</p>
           {pushState && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">دستگاه‌های ثبت‌شده: {pushState.subscriptionsCount}</p>}
         </div>
         <button type="button" onClick={() => void toggleMobilePush()} disabled={pushLoading || pushBusy || (!pushState?.enabled && (!pushState?.configured || !supportsPushNotifications()))} className={'rounded-lg px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50 ' + (pushState?.enabled ? 'bg-gray-600 hover:bg-gray-700' : 'bg-emerald-600 hover:bg-emerald-700')}>
