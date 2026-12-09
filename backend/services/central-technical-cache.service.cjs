@@ -41,7 +41,7 @@ function toNonNegativeBigInt(value) {
 }
 
 async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentSymbol, historyLimit = CACHE_HISTORY_CANDLES }) {
-  const requestedHistoryLimit = Math.max(CACHE_HISTORY_CANDLES, Math.min(500, Math.trunc(Number(historyLimit) || CACHE_HISTORY_CANDLES)));
+  const requestedHistoryLimit = Math.max(2, Math.min(500, Math.trunc(Number(historyLimit) || CACHE_HISTORY_CANDLES)));
   const currentVolume = currentSymbol && currentSymbol.volume;
   const cutoff = nextUtcDate(marketDate);
   let rows = await prisma.marketDaily.findMany({
@@ -534,7 +534,7 @@ async function getEngineTechnicalHistory({
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
   const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 :
     historyField === 'scalpingHistoryCandles' ? 60 : Math.max(1, Number(minimumCandles) || 50);
-  const historyLimit = Math.max(CACHE_HISTORY_CANDLES, Math.min(500, Number(minimumCandles) || CACHE_HISTORY_CANDLES));
+  const historyLimit = Math.max(2, Math.min(500, Number(minimumCandles) || CACHE_HISTORY_CANDLES));
   const validCached = cachedRows.filter(isValidDailyCandle)
     .filter(row => new Date(row.date).getTime() < cutoff.getTime());
   const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
