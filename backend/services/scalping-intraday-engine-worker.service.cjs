@@ -50,8 +50,7 @@ async function updateIntradayScalpingOpportunities({
   maxSymbols = MAX_INTRADAY_SYMBOLS_PER_RUN,
   calculateLevels = calculateIntradayScalpingPriceLevels,
   detectSetup = detectIntradaySetup,
-  evaluate = evaluateIntraday,
-  getTechnicalSnapshot
+  evaluate = evaluateIntraday
 } = {}) {
   if (!prisma || !prisma.marketDaily || !prisma.marketScalpingOpportunity) {
     throw new TypeError('Prisma market models are required');
