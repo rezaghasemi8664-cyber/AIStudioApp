@@ -72,6 +72,12 @@ function recordVisit({ visitorId, sessionId, user }) {
   }
 
   currentDay.sessions[sessionKey] = { userId, sessionId: loginSessionId, visitedAt: now };
+  const sessionEntries = Object.entries(currentDay.sessions);
+  if (sessionEntries.length > 5000) {
+    for (const [key] of sessionEntries.sort((a, b) => Date.parse(a[1].visitedAt) - Date.parse(b[1].visitedAt)).slice(0, sessionEntries.length - 5000)) {
+      delete currentDay.sessions[key];
+    }
+  }
   store.days[day].total += 1;
   store.days[day].visitors[id] = {
     id,
