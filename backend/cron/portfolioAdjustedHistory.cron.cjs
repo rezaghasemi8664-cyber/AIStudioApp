@@ -4,6 +4,8 @@ const cron = require('node-cron');
 const prisma = require('../config/prisma.cjs');
 const brsService = require('../services/brs.service.cjs');
 const { tehranDateKey, isTradingCalendarDay } = require('../services/market-session-clock.service.cjs');
+const TIMEZONE = 'Asia/Tehran';
+const RETRY_MINUTE = 19 * 60 + 30;
 const { runPortfolioAdjustedHistoryRefresh } = require('../services/portfolio-adjusted-history.service.cjs');
 
 let registered = false;
@@ -19,20 +21,23 @@ async function runPortfolioAdjustedHistoryCron(now = new Date()) {
   if (!isTradingCalendarDay(now)) return { skipped: true, reason: 'NON_TRADING_WEEKDAY', marketDate: marketDateKey };
   if (running) return { skipped: true, reason: 'REFRESH_ALREADY_RUNNING', marketDate: marketDateKey };
   const marketDate = dateOnly(marketDateKey);
-  const session = await prisma.marketCurrent.findUnique({
-    where: { marketDate },
-    select: { marketDate: true, marketStatus: true, isStale: true }
-  });
-  if (!session || session.marketStatus !== 'OPEN' || session.isStale === true) {
-    return { skipped: true, reason: 'NO_CONFIRMED_TRADING_SESSION', marketDate: marketDateKey };
-  }
-
+  // MarketCurrent for this exact date proves that a market session was recorded.
+  // Do not inspect current OPEN/stale flags: this job runs after the session closes.
   running = true;
   try {
+    const session = await prisma.marketCurrent.findUnique({
+      where: { marketDate },
+      select: { marketDate: true }
+    });
+    if (!session) {
+      console.log('[PORTFOLIO ADJUSTED HISTORY] Skipped: no market session snapshot for ' + marketDateKey);
+      return { skipped: true, reason: 'NO_CONFIRMED_MARKET_SESSION_FOR_DATE', marketDate: marketDateKey };
+    }
     const result = await runPortfolioAdjustedHistoryRefresh({
       prisma,
       brsService,
       now,
+      retryIncomplete: true,
       onProgress: ({ completed, total, result: item }) => {
         console.log('[PORTFOLIO ADJUSTED HISTORY] ' + completed + '/' + total, JSON.stringify(item));
       }
@@ -46,13 +51,21 @@ async function runPortfolioAdjustedHistoryCron(now = new Date()) {
 
 function registerPortfolioAdjustedHistoryCron() {
   if (registered) return false;
-  cron.schedule('0 19 * * 6,0,1,2,3', () => {
-    runPortfolioAdjustedHistoryCron().catch(error => {
-      console.error('[PORTFOLIO ADJUSTED HISTORY] Scheduled refresh failed:', error.message);
-    });
-  }, { timezone: 'Asia/Tehran' });
+  const run = label => runPortfolioAdjustedHistoryCron().catch(error => {
+    console.error('[PORTFOLIO ADJUSTED HISTORY] ' + label + ' failed:', error.message);
+  });
+  // First run at 19:30 Tehran; retry every 10 minutes through 23:50.
+  cron.schedule('30-59/10 19 * * 6,0,1,2,3', () => run('Scheduled refresh'), { timezone: TIMEZONE });
+  cron.schedule('*/10 20-23 * * 6,0,1,2,3', () => run('Retry'), { timezone: TIMEZONE });
   registered = true;
-  console.log('[PORTFOLIO ADJUSTED HISTORY] Scheduled daily at 19:00 Asia/Tehran (Saturday-Wednesday)');
+  console.log('[PORTFOLIO ADJUSTED HISTORY] Scheduled daily at 19:30 Tehran with 10-minute retries through 23:50 on confirmed market-session days');
+
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const minuteOfDay = Number(values.hour) * 60 + Number(values.minute);
+  if (isTradingCalendarDay(new Date()) && minuteOfDay >= RETRY_MINUTE) {
+    setImmediate(() => run('Startup recovery'));
+  }
   return true;
 }
 
