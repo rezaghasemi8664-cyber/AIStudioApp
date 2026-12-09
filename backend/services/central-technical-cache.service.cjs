@@ -513,7 +513,7 @@ function toEngineCandle(row) {
 async function getEngineTechnicalHistory({
   prisma, brsService, symbol, marketDate, minimumCandles = 50,
   includeCurrentSession = false, historyField = 'scalpingHistoryCandles',
-  onCacheHit, onSupplement
+  onCacheHit, onSupplement, onSupplementError
 }) {
   const name = String(symbol || '').trim();
   if (!name) return [];
@@ -581,6 +581,7 @@ async function getEngineTechnicalHistory({
         prisma, brsService, symbol: name, marketDate: date, currentSymbol
       });
     } catch (error) {
+      if (typeof onSupplementError === 'function') onSupplementError(error);
       console.warn('[CENTRAL TECHNICAL CACHE] Engine history supplementation failed:', name, error.message);
       const rows = await prisma.marketDaily.findMany({
         where: { symbol: name, date: { lt: cutoff } },
