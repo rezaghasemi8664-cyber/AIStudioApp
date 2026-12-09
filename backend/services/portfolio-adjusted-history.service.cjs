@@ -82,7 +82,7 @@ async function writeSyncState(prisma, symbol, marketDate, status, rows, successf
   });
 }
 
-async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS, incremental = false, includeMarketDate = false }) {
+async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS, incremental = false, includeMarketDate = false, retryIncomplete = false }) {
   const normalizedSymbol = String(symbol || '').trim().toUpperCase();
   if (!isUsableMarketSymbol(normalizedSymbol)) return { symbol: normalizedSymbol, status: 'INVALID_SYMBOL', rows: [] };
   if (!brsService || typeof brsService.getAdjustedDailyCandlestick !== 'function') {
@@ -103,7 +103,8 @@ async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketD
 
   // A failed or partial request is not repeated on every tab visit during the same Tehran day.
   if (state?.lastAttemptMarketDate &&
-      new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime()) {
+      new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
+      !(retryIncomplete && state.status !== 'COMPLETE')) {
     return { symbol: normalizedSymbol, status: state.status || 'ALREADY_ATTEMPTED', rows: existingRows };
   }
 
@@ -218,7 +219,7 @@ async function runPortfolioAdjustedHistoryBackfill({ prisma, brsService, now = n
   };
 }
 
-async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = new Date(), onProgress }) {
+async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = new Date(), onProgress, retryIncomplete = false }) {
   const users = await prisma.user.findMany({
     where: { isDeleted: false },
     select: { marketSummary: true }
@@ -231,7 +232,7 @@ async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = ne
     const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
     const existingRows = await readAdjustedRows(prisma, symbol, startDate, marketDate, includeMarketDate);
     const incremental = isOneYearCovered(existingRows, startDate, marketDate);
-    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, incremental, includeMarketDate });
+    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, incremental, includeMarketDate, retryIncomplete });
     const summary = {
       symbol,
       status: result.status,
