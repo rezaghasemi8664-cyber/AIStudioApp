@@ -136,6 +136,23 @@ describe('valuable symbols freshness guards', () => {
     expect(codal.getReports).not.toHaveBeenCalled();
   });
 
+  test('uses the central technical cache during the live market session and requests current-session history', async () => {
+    const now = new Date('2026-10-12T08:30:00.000Z');
+    marketSnapshot.getActiveSnapshot.mockResolvedValue({ id: 2, activatedAt: '2026-10-12T08:29:00.000Z' });
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
+      symbol: 'LIVE', name: 'Live cache test', lastPrice: 100, closePrice: 100,
+      updatedAt: '2026-10-12T08:29:00.000Z', isStale: false
+    }]);
+    centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValueOnce([]);
+
+    await expect(engine.evaluateValuableSymbols({ now })).resolves.toEqual([]);
+    expect(centralTechnicalCache.getEngineTechnicalHistory).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: 'LIVE', includeCurrentSession: true, historyField: 'valuableHistoryCandles'
+    }));
+    expect(market.getSymbolHistory).not.toHaveBeenCalled();
+    expect(codal.getReports).not.toHaveBeenCalled();
+  });
+
   test('requires a dated, positive Codal financial report and rejects expired reports', () => {
     const now = new Date('2026-10-12T08:00:00.000Z');
     const metrics = { eps: 10, netProfit: 100, revenue: 500 };
