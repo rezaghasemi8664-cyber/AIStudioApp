@@ -514,7 +514,7 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback(async () => {
     try {
       const user =
         typeof authService.getStoredCurrentUser === 'function' ? authService.getStoredCurrentUser() : null;
@@ -528,23 +528,23 @@ const App: React.FC = () => {
       }
 
       if (typeof authService.logout === 'function') {
-        authService.logout();
+        await authService.logout();
       }
     } catch (error) {
       console.error('[handleLogout] Error during logout:', error);
+    } finally {
+      setCurrentUser(null);
+      setNotifications([]);
+      setUnreadCount(0);
+      setIsExpired(false);
+      setShowWelcomeBanner(false);
+      setIsNotificationsOpen(false);
+      setIsMobileNavOpen(false);
+      setViewingNotification(null);
+      setActiveTab('dashboard');
+      setPortfolioAlert('none');
+      setScalpingAlert(false);
     }
-
-    setCurrentUser(null);
-    setNotifications([]);
-    setUnreadCount(0);
-    setIsExpired(false);
-    setShowWelcomeBanner(false);
-    setIsNotificationsOpen(false);
-    setIsMobileNavOpen(false);
-    setViewingNotification(null);
-    setActiveTab('dashboard');
-    setPortfolioAlert('none');
-    setScalpingAlert(false);
   }, []);
 
   useEffect(() => {
