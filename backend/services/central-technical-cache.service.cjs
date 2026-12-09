@@ -97,7 +97,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     }
   }
 
-  const needsHistory = rows.filter(isValidDailyCandle).length < CACHE_HISTORY_CANDLES;
+  const needsHistory = rows.filter(isValidDailyCandle).length < requestedHistoryLimit;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
   let historyProviderStatus = 'OK';
