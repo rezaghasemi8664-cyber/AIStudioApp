@@ -519,6 +519,7 @@ async function getEngineTechnicalHistory({
   if (!name) return [];
   const date = normalizeMarketDate(marketDate);
   const cutoff = includeCurrentSession ? nextUtcDate(date) : date;
+  const supplementCutoff = nextUtcDate(date);
   const snapshot = await getActiveTechnicalSnapshot(prisma, name);
   const cachedAnalysis = snapshot?.analysis || {};
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
@@ -534,7 +535,10 @@ async function getEngineTechnicalHistory({
   }
 
   const key = name + ':' + date.toISOString().slice(0, 10);
-  if (engineHistoryInFlight.has(key)) return engineHistoryInFlight.get(key);
+  if (engineHistoryInFlight.has(key)) {
+    const sharedRows = await engineHistoryInFlight.get(key);
+    return sharedRows.filter(row => new Date(row.date).getTime() < cutoff.getTime());
+  }
   const work = (async () => {
     const activeVersion = await getActiveTechnicalCacheMeta(prisma);
     const currentSymbol = await prisma.marketSymbolCurrent.findUnique({
@@ -557,7 +561,7 @@ async function getEngineTechnicalHistory({
       Date.now() - lastAttempt < ENGINE_HISTORY_RETRY_COOLDOWN_MS;
     if (inCooldown) {
       const rows = await prisma.marketDaily.findMany({
-        where: { symbol: name, date: { lt: cutoff } },
+        where: { symbol: name, date: { lt: supplementCutoff } },
         orderBy: { date: 'desc' }, take: CACHE_HISTORY_CANDLES,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
@@ -594,7 +598,7 @@ async function getEngineTechnicalHistory({
 
     const valid = (Array.isArray(result.candles) ? result.candles : [])
       .filter(isValidDailyCandle)
-      .filter(row => new Date(row.date).getTime() < cutoff.getTime())
+      .filter(row => new Date(row.date).getTime() < supplementCutoff.getTime())
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const technical = valid.length >= MIN_ANALYSIS_CANDLES ? technicalAnalysis.analyze(valid) : null;
     const historyQualityStatus = valid.length >= MIN_CANDLES &&
@@ -622,8 +626,10 @@ async function getEngineTechnicalHistory({
     return valid.slice().reverse().map(toEngineCandle);
   })();
   engineHistoryInFlight.set(key, work);
-  try { return await work; }
-  finally { if (engineHistoryInFlight.get(key) === work) engineHistoryInFlight.delete(key); }
+  try {
+    const sharedRows = await work;
+    return sharedRows.filter(row => new Date(row.date).getTime() < cutoff.getTime());
+  } finally { if (engineHistoryInFlight.get(key) === work) engineHistoryInFlight.delete(key); }
 }
 
 module.exports = {
