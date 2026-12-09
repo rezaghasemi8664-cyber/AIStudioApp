@@ -188,7 +188,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
           <div className="absolute -top-24 -left-20 w-72 h-72 rounded-full border border-white/10" />
           <div className="absolute top-20 -left-10 w-56 h-56 rounded-full border border-white/10" />
           <div className="absolute -bottom-28 right-8 w-80 h-80 rounded-full bg-emerald-300/10 blur-2xl" />
-          <div className="relative z-10 flex items-center">
+          <div className="relative z-10 flex w-full items-center justify-center">
             <img src="/1.png" alt="رونیا" className="w-24 h-24 sm:w-28 sm:h-28 lg:w-32 lg:h-32 object-contain rounded-2xl bg-white/95 p-1.5 shrink-0" />
           </div>
           <div className="relative z-10 mt-8 lg:mt-0">
