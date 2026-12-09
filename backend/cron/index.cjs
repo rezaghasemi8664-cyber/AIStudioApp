@@ -12,6 +12,7 @@ const { registerOptionsMarketCron } = require('./optionsMarket.cron.cjs');
 const { registerTelegramPublisherCron } = require('./telegramPublisher.cron.cjs');
 const { startCodalSnapshotCron } = require('../services/codalSnapshot.service.cjs');
 const { startFinancialDocumentCacheCron } = require('../services/codal-document.service.cjs');
+const { startAdminRetentionCron, stopAdminRetentionCron } = require('./adminRetention.cron.cjs');
 const { startCommoditySnapshotCron } = require('../services/commoditySnapshot.service.cjs');
 const { startNerkhPriceCron } = require('../services/nerkhPrice.service.cjs');
 
@@ -66,11 +67,12 @@ function startCronJobs(io) {
     safeRegister('options-market-auto-refresh', () => registerOptionsMarketCron(io)),
     safeRegister('telegram-channel-publisher', registerTelegramPublisherCron),
     safeStart('codal-database-snapshot-08:00-13:30', startCodalSnapshotCron),
-    safeStart('codal-financial-document-cache-08:20-13:50', startFinancialDocumentCacheCron)
+    safeStart('codal-financial-document-cache-08:20-13:50', startFinancialDocumentCacheCron),
+    safeStart('admin-history-retention', startAdminRetentionCron)
   ];
 
   cronStarted = true;
   console.log('[CRON] Cron registration completed: ' + results.filter(Boolean).length + '/' + results.length + ' successful');
 }
 
-module.exports = { startCronJobs };
+module.exports = { startCronJobs, stopAdminRetentionCron };
