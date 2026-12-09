@@ -2,7 +2,7 @@ import api from '../api/apiClient';
 
 export interface AdminReportsSummary {
   generatedAt: string;
-  users: { total: number; active: number; inactive: number };
+  users: { total: number; active: number; inactive: number; accountEnabled: number; accountDisabled: number };
   analyses: { total: number };
   notifications: { total: number };
   sessions: { total: number };
