@@ -136,7 +136,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
           آزمایشگاه استراتژی و بک‌تست
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-          اجرای آزمایش تاریخی کاملاً قطعی روی داده واقعی؛ بدون هوش مصنوعی و بدون داده ساختگی.
+          اجرای آزمایش تاریخی کاملاً قطعی روی داده واقعی.
         </p>
       </div>
 
