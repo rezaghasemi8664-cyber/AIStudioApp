@@ -525,8 +525,10 @@ async function getEngineTechnicalHistory({
   const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 : 60;
   const validCached = cachedRows.filter(isValidDailyCandle)
     .filter(row => new Date(row.date).getTime() < cutoff.getTime());
+  const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
+  const cacheFresh = cachedLatest >= date.getTime() - 7 * 24 * 60 * 60 * 1000;
   const cachedHasCurrent = validCached.some(row => new Date(row.date).getTime() === date.getTime());
-  if (validCached.length >= requiredCacheCandles && (!includeCurrentSession ||
+  if (validCached.length >= requiredCacheCandles && cacheFresh && (!includeCurrentSession ||
       Number(snapshot?.analysis?.historyQuality?.currentSessionCandleStatus === 'AVAILABLE') ||
       cachedHasCurrent)) {
     if (typeof onCacheHit === 'function') onCacheHit();
