@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const dataDir = path.join(__dirname, '..', 'data');
-const filePath = path.join(dataDir, 'site-analytics.json');
+const filePath = process.env.SITE_ANALYTICS_FILE_PATH || path.join(dataDir, 'site-analytics.json');
 const ONLINE_TTL_MS = 45 * 1000;
 
 function todayKey(date = new Date()) {
@@ -93,7 +93,7 @@ function recordVisit({ visitorId, sessionId, user }) {
   return { visitorId: id, sessionId: loginSessionId, timestamp: now, duplicate: false };
 }
 
-function heartbeat({ visitorId, user }) {
+function heartbeat({ visitorId, sessionId, user }) {
   if (!user || !(user.userId || user.id)) {
     return { visitorId: visitorId || null, lastSeenAt: new Date().toISOString(), ignored: true };
   }
@@ -103,15 +103,35 @@ function heartbeat({ visitorId, user }) {
   const day = todayKey();
   if (!store.days[day]) store.days[day] = { total: 0, unique: 0, visitors: {}, events: [], online: {} };
   const id = visitorId || createVisitorId();
+  const userId = String(user.userId || user.id);
+  const presenceKey = sessionId ? `${userId}:${String(sessionId)}` : id;
   const now = Date.now();
-  store.days[day].online[id] = {
+  store.days[day].online[presenceKey] = {
     visitorId: id,
-    userId: user?.userId || user?.id || null,
+    sessionId: sessionId || null,
+    userId,
     username: user?.username || user?.email || null,
     lastSeenAt: new Date(now).toISOString(),
   };
   writeStore(store);
-  return { visitorId: id, lastSeenAt: new Date(now).toISOString() };
+  return { visitorId: id, sessionId: sessionId || null, lastSeenAt: new Date(now).toISOString() };
+}
+
+function removePresence({ sessionId, userId }) {
+  if (!sessionId || userId == null) return { removed: 0 };
+  const store = readStore();
+  cleanupOldDays(store);
+  const day = todayKey();
+  const online = store.days?.[day]?.online || {};
+  let removed = 0;
+  for (const [key, item] of Object.entries(online)) {
+    if (String(item.sessionId || '') === String(sessionId) && String(item.userId) === String(userId)) {
+      delete online[key];
+      removed += 1;
+    }
+  }
+  if (removed) writeStore(store);
+  return { removed };
 }
 
 function getTodayStats() {
@@ -145,4 +165,4 @@ function getTodayStats() {
   };
 }
 
-module.exports = { recordVisit, heartbeat, getTodayStats, ONLINE_TTL_MS };
+module.exports = { recordVisit, heartbeat, removePresence, getTodayStats, ONLINE_TTL_MS };
