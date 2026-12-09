@@ -510,7 +510,7 @@ async function analyzeStock(params = {}) {
   const symbol = String(params.symbol || params.stock || '').trim();
   if (!symbol) throw Object.assign(new Error('نماد سهم برای تحلیل مشخص نیست.'), { statusCode: 400, code: 'SYMBOL_REQUIRED' });
 
-  const historyCount = Math.max(50, Math.min(500, Number(params.historyCount ?? params.dailyCount ?? 120)));
+  const historyCount = Math.max(50, Math.min(500, Number(params.historyCount ?? params.dailyCount ?? 50)));
 
   // /api/analyze/stock calls this service directly, without the controller
   // context. Therefore Fundamental data must be resolved here when the caller
