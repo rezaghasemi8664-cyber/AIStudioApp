@@ -622,9 +622,15 @@ async function getEngineTechnicalHistory({
       result.historyProviderStatus !== 'SYMBOL_UNAVAILABLE' ? 'READY' : 'LIMITED_HISTORY';
     const enriched = {
       ...(technical && technical.success === true ? technical : previousAnalysis),
-      analysisHistoryCandles: valid.slice(-historyLimit).reverse().map(toEngineCandle),
-      valuableHistoryCandles: valid.slice(-40).reverse().map(toEngineCandle),
-      scalpingHistoryCandles: valid.slice(-60).reverse().map(toEngineCandle),
+      analysisHistoryCandles: valid.length >= historyLimit
+        ? valid.slice(-historyLimit).reverse().map(toEngineCandle)
+        : (Array.isArray(previousAnalysis.analysisHistoryCandles) ? previousAnalysis.analysisHistoryCandles : valid.slice().reverse().map(toEngineCandle)),
+      valuableHistoryCandles: valid.length >= 40
+        ? valid.slice(-40).reverse().map(toEngineCandle)
+        : (Array.isArray(previousAnalysis.valuableHistoryCandles) ? previousAnalysis.valuableHistoryCandles : valid.slice().reverse().map(toEngineCandle)),
+      scalpingHistoryCandles: valid.length >= 60
+        ? valid.slice(-60).reverse().map(toEngineCandle)
+        : (Array.isArray(previousAnalysis.scalpingHistoryCandles) ? previousAnalysis.scalpingHistoryCandles : valid.slice().reverse().map(toEngineCandle)),
       historySupplementAttemptAt: new Date().toISOString(),
       historyQuality: {
         status: historyQualityStatus, validCandleCount: valid.length,
