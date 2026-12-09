@@ -87,7 +87,8 @@ async function updateIntradayScalpingOpportunities({
         minimumCandles: MIN_DAILY_CANDLES,
         historyField: 'scalpingHistoryCandles',
         onCacheHit: () => { diagnostics.cachedHistoryHits += 1; },
-        onSupplement: () => { diagnostics.historySupplementRequests = (diagnostics.historySupplementRequests || 0) + 1; }
+        onSupplement: () => { diagnostics.historySupplementRequests = (diagnostics.historySupplementRequests || 0) + 1; },
+        onSupplementError: error => { diagnostics.historyFetchFailures += 1; reject('DAILY_HISTORY_BACKFILL_FAILED'); }
       });
     } catch (error) {
       diagnostics.historyFetchFailures += 1;
