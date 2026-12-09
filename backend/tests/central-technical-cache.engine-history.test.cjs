@@ -16,8 +16,8 @@ function candle(date, index) {
   };
 }
 
-function makePrisma({ cachedCandles = [], storedCandles = [] } = {}) {
-  const version = { id: 7, marketDate: new Date('2026-12-08T00:00:00.000Z') };
+function makePrisma({ cachedCandles = [], storedCandles = [], versionMarketDate = '2026-12-08' } = {}) {
+  const version = { id: 7, marketDate: new Date(versionMarketDate + 'T00:00:00.000Z') };
   const dbRows = storedCandles.map(row => ({ ...row }));
   const cacheWrites = [];
   const prisma = {
@@ -146,6 +146,30 @@ describe('central technical cache engine history', () => {
     });
 
     expect(result.length).toBeGreaterThanOrEqual(50);
+    expect(onCacheHit).toHaveBeenCalledTimes(1);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+  });
+
+  test('includes the latest candle when the active nightly cache is published for the requested completed market date', async () => {
+    const cached = Array.from({ length: 50 }, (_, index) =>
+      candle(Date.UTC(2026, 11, 9 - index), 50 - index));
+    const { prisma } = makePrisma({
+      cachedCandles: cached,
+      versionMarketDate: '2026-12-09'
+    });
+    const brsService = { getSymbolHistory: jest.fn() };
+    const onCacheHit = jest.fn();
+
+    const result = await getEngineTechnicalHistory({
+      prisma, brsService, symbol: 'AAA',
+      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      minimumCandles: 50, historyField: 'analysisHistoryCandles',
+      onCacheHit
+    });
+
+    expect(result).toHaveLength(50);
+    expect(result[0].date).toBe('2026-12-09T00:00:00.000Z');
     expect(onCacheHit).toHaveBeenCalledTimes(1);
     expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
     expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
