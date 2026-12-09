@@ -22,6 +22,7 @@ jest.mock('../services/centralMarketCache.service.cjs', () => ({
   invalidatePrefix: jest.fn()
 }));
 jest.mock('../services/scalping-snapshot-history.service.cjs', () => ({
+  initializeSnapshotHistory: jest.fn().mockResolvedValue({ initialized: true }),
   recordMarketSnapshot: jest.fn()
 }));
 jest.mock('../services/scalping-worker-status.service.cjs', () => ({
