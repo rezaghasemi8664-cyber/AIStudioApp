@@ -193,8 +193,13 @@ async function updateSymbolsAndMovers(io = null, allowClosedBootstrap = false, a
   const published = await marketSnapshotService.publishMarketSnapshot(symbols);
   console.log('[MARKET SNAPSHOT] activated', JSON.stringify({ snapshotId: published.snapshotId, symbolCount: published.symbolCount }));
   if (isMarketSessionOpenNow()) {
-    const historyResult = scalpingSnapshotHistory.recordMarketSnapshot(symbols, Date.now());
-    console.log('[SCALPING SNAPSHOT HISTORY] recorded', JSON.stringify(historyResult));
+    try {
+      const historyResult = await scalpingSnapshotHistory.recordMarketSnapshot(symbols, Date.now(), new Date(), prisma);
+      console.log('[SCALPING SNAPSHOT HISTORY] recorded', JSON.stringify(historyResult));
+    } catch (error) {
+      // Fail closed: do not create in-memory-only confirmations when SQL persistence fails.
+      console.error('[SCALPING SNAPSHOT HISTORY] persistence failed; snapshots were not accepted:', error?.message || error);
+    }
   }
   if (io) io.emit('market-snapshot:updated', { snapshotId: published.snapshotId, symbolCount: published.symbolCount, updatedAt: new Date().toISOString() });
   return symbols;
@@ -749,16 +754,28 @@ function startMarketWorker(io = null) {
     return;
   }
 
-  // Market index polling is owned exclusively by market.cron.cjs (every 2 minutes).
-  // This worker keeps symbol/mover analytics alive without writing the index.
-  runMarketWorker(io).catch((error) => {
-    console.error('[MARKET WORKER] Initial analytics refresh failed:', error?.message || error);
-  });
+  // Restore fresh intraday confirmations before the first worker scan. The history
+  // service remains fail-closed if SQL Server is unavailable and retries on writes.
+  const startAnalyticsWorker = async () => {
+    try {
+      const historyStatus = await scalpingSnapshotHistory.initializeSnapshotHistory(prisma);
+      console.log('[SCALPING SNAPSHOT HISTORY] restored on startup', JSON.stringify(historyStatus));
+    } catch (error) {
+      console.error('[SCALPING SNAPSHOT HISTORY] startup restore failed:', error?.message || error);
+    }
 
-  cron.schedule('*/2 * * * *', () => {
     runMarketWorker(io).catch((error) => {
-      console.error('[MARKET WORKER] Scheduled analytics refresh failed:', error?.message || error);
+      console.error('[MARKET WORKER] Initial analytics refresh failed:', error?.message || error);
     });
+
+    cron.schedule('*/2 * * * *', () => {
+      runMarketWorker(io).catch((error) => {
+        console.error('[MARKET WORKER] Scheduled analytics refresh failed:', error?.message || error);
+      });
+    });
+  };
+  startAnalyticsWorker().catch((error) => {
+    console.error('[MARKET WORKER] Startup failed:', error?.message || error);
   });
 
   // Start the shared historical-data backfill at 19:00 Tehran on Iran

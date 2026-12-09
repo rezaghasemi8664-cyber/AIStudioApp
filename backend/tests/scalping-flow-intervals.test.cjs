@@ -141,8 +141,8 @@ describe('intraday real-flow interval confirmation', () => {
     expect(rejected).toContain('NON_POSITIVE_REAL_FLOW');
   });
 
-  test('snapshot history retains cumulative buy and sell counters', () => {
-    const result = recordMarketSnapshot([{
+  test('snapshot history retains cumulative buy and sell counters', async () => {
+    const result = await recordMarketSnapshot([{
       symbol: 'TEST',
       lastPrice: 101,
       realBuyVolume: 175,

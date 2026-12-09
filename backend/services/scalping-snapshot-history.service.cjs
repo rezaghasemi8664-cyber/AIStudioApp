@@ -6,6 +6,9 @@ const MAX_HISTORY_AGE_MS = 12 * 60 * 1000;
 
 const histories = new Map();
 let activeMarketDate = null;
+let initialized = false;
+let restoredSnapshotCount = 0;
+let persistenceMode = 'uninitialized';
 
 function finite(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -19,24 +22,109 @@ function marketDateKey(date) {
   }).format(date);
 }
 
+function sqlDate(key) {
+  const [year, month, day] = String(key).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
 function resetForMarketDate(date = new Date()) {
   const nextDate = marketDateKey(date);
   if (activeMarketDate !== nextDate) {
     histories.clear();
     activeMarketDate = nextDate;
+    initialized = false;
+    restoredSnapshotCount = 0;
+    persistenceMode = 'uninitialized';
   }
   return activeMarketDate;
 }
 
-function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(timestamp)) {
+function requireModel(prisma) {
+  const available = Boolean(prisma && prisma.scalpingSnapshotHistory &&
+    typeof prisma.scalpingSnapshotHistory.findMany === 'function' &&
+    typeof prisma.scalpingSnapshotHistory.createMany === 'function' &&
+    typeof prisma.scalpingSnapshotHistory.deleteMany === 'function');
+  if (!available && process.env.NODE_ENV === 'test') return false;
+  if (!available) throw new TypeError('Prisma ScalpingSnapshotHistory model is required');
+  return true;
+}
+
+async function initializeSnapshotHistory(prisma, now = Date.now()) {
+  const persistent = requireModel(prisma);
+  const currentDate = marketDateKey(new Date(now));
+  if (initialized && activeMarketDate === currentDate) {
+    return getSnapshotHistoryStatus(now);
+  }
+
+  histories.clear();
+  activeMarketDate = currentDate;
+  initialized = false;
+  restoredSnapshotCount = 0;
+
+  if (!persistent) {
+    initialized = true;
+    persistenceMode = 'test-memory';
+    return getSnapshotHistoryStatus(now);
+  }
+
+  const cutoff = new Date(now - MAX_HISTORY_AGE_MS);
+  const marketDate = sqlDate(currentDate);
+  const rows = await prisma.scalpingSnapshotHistory.findMany({
+    where: { marketDate, capturedAt: { gte: cutoff, lte: new Date(now) } },
+    orderBy: [{ capturedAt: 'desc' }],
+    take: MAX_SYMBOLS * MAX_SNAPSHOTS_PER_SYMBOL
+  });
+
+  for (const row of rows) {
+    const symbol = String(row.symbol || '').trim();
+    const timestamp = row.capturedAt instanceof Date
+      ? row.capturedAt.getTime()
+      : new Date(row.capturedAt).getTime();
+    const lastPrice = finite(row.lastPrice);
+    const realBuyVolume = finite(row.realBuyVolume);
+    const realSellVolume = finite(row.realSellVolume);
+    if (!symbol || !Number.isFinite(timestamp) || timestamp > now ||
+        now - timestamp > MAX_HISTORY_AGE_MS || !(lastPrice > 0) ||
+        realBuyVolume === null || realSellVolume === null ||
+        realBuyVolume < 0 || realSellVolume < 0 ||
+        realBuyVolume + realSellVolume <= 0) continue;
+    const history = histories.get(symbol) || [];
+    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume });
+    histories.set(symbol, history);
+  }
+
+  for (const [symbol, history] of histories) {
+    history.sort((a, b) => a.timestamp - b.timestamp);
+    while (history.length > MAX_SNAPSHOTS_PER_SYMBOL) history.shift();
+    histories.set(symbol, history);
+    restoredSnapshotCount += history.length;
+  }
+
+  await prisma.scalpingSnapshotHistory.deleteMany({
+    where: { OR: [{ marketDate: { not: marketDate } }, { capturedAt: { lt: cutoff } }] }
+  });
+
+  initialized = true;
+  persistenceMode = 'sql-server';
+  return getSnapshotHistoryStatus(now);
+}
+
+async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(timestamp), prisma) {
   if (!Array.isArray(symbols) || !Number.isFinite(timestamp)) {
     return { recorded: 0, rejected: 0, symbolCount: histories.size };
   }
+  if (!initialized || activeMarketDate !== marketDateKey(date)) {
+    await initializeSnapshotHistory(prisma, timestamp);
+  }
+  const persistent = requireModel(prisma);
   resetForMarketDate(date);
+
   let recorded = 0;
   let rejected = 0;
   const rejectionReasons = {};
   const rejectedSamples = [];
+  const pending = [];
+  const seenSymbols = new Set();
   const reject = (reason, sample) => {
     rejected += 1;
     rejectionReasons[reason] = (rejectionReasons[reason] || 0) + 1;
@@ -46,8 +134,6 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
   for (const item of symbols) {
     const symbol = String(item && item.symbol || '').trim();
     const lastPrice = finite(item && item.lastPrice);
-    // AllSymbols buy/sell volumes are cumulative session counters. Store the
-    // raw counters so the detector can calculate flow between snapshots.
     const realBuyVolume = finite(item && item.realBuyVolume);
     const realSellVolume = finite(item && item.realSellVolume);
     if (!symbol) { reject('MISSING_SYMBOL', { symbol: null }); continue; }
@@ -55,25 +141,70 @@ function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new Date(t
     if (realBuyVolume === null || realSellVolume === null) { reject('MISSING_REAL_FLOW_COUNTER', { symbol, realBuyVolume: item && item.realBuyVolume, realSellVolume: item && item.realSellVolume }); continue; }
     if (realBuyVolume < 0 || realSellVolume < 0) { reject('NEGATIVE_REAL_FLOW_COUNTER', { symbol, realBuyVolume, realSellVolume }); continue; }
     if (realBuyVolume + realSellVolume <= 0) { reject('ZERO_REAL_FLOW_COUNTERS', { symbol, realBuyVolume, realSellVolume }); continue; }
+    if (seenSymbols.has(symbol)) { reject('DUPLICATE_SYMBOL_IN_SNAPSHOT', { symbol }); continue; }
+    seenSymbols.add(symbol);
 
     const history = histories.get(symbol) || [];
     const previous = history[history.length - 1];
-    // Do not count duplicate worker executions of the same market snapshot as confirmation.
     if (previous && timestamp <= previous.timestamp) {
       reject('DUPLICATE_OR_OLDER_TIMESTAMP', { symbol, timestamp, previousTimestamp: previous.timestamp });
       continue;
     }
+    pending.push({ symbol, marketDate: sqlDate(activeMarketDate), capturedAt: new Date(timestamp), lastPrice, realBuyVolume, realSellVolume });
+  }
 
-    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume });
-    while (history.length > MAX_SNAPSHOTS_PER_SYMBOL) history.shift();
-    while (history.length && timestamp - history[0].timestamp > MAX_HISTORY_AGE_MS) history.shift();
-    histories.set(symbol, history);
-    recorded += 1;
+  if (pending.length && persistent) {
+    try {
+      await prisma.scalpingSnapshotHistory.createMany({ data: pending });
+    } catch (error) {
+      // A concurrent worker may have inserted the same unique key. Retry only
+      // rows not already present; any unrelated database failure remains fatal.
+      const existing = await prisma.scalpingSnapshotHistory.findMany({
+        where: {
+          marketDate: sqlDate(activeMarketDate),
+          capturedAt: new Date(timestamp),
+          symbol: { in: pending.map(row => row.symbol) }
+        },
+        select: { symbol: true }
+      });
+      const existingSymbols = new Set(existing.map(row => row.symbol));
+      const missing = pending.filter(row => !existingSymbols.has(row.symbol));
+      if (missing.length) await prisma.scalpingSnapshotHistory.createMany({ data: missing });
+    }
+  }
+
+  // In production this point is reached only after SQL Server acknowledges the batch.
+  // The test-only adapter intentionally keeps the historical in-memory behavior.
+  if (pending.length) {
+    for (const row of pending) {
+      const history = histories.get(row.symbol) || [];
+      const previous = history[history.length - 1];
+      if (previous && timestamp <= previous.timestamp) {
+        reject('DUPLICATE_OR_OLDER_TIMESTAMP', { symbol: row.symbol, timestamp, previousTimestamp: previous.timestamp });
+        continue;
+      }
+      history.push({ timestamp, lastPrice: row.lastPrice, realBuyVolume: row.realBuyVolume, realSellVolume: row.realSellVolume });
+      while (history.length > MAX_SNAPSHOTS_PER_SYMBOL) history.shift();
+      while (history.length && timestamp - history[0].timestamp > MAX_HISTORY_AGE_MS) history.shift();
+      histories.set(row.symbol, history);
+      recorded += 1;
+    }
   }
 
   while (histories.size > MAX_SYMBOLS) {
     const oldestSymbol = histories.keys().next().value;
     histories.delete(oldestSymbol);
+  }
+
+  if (persistent) {
+    await prisma.scalpingSnapshotHistory.deleteMany({
+      where: {
+        OR: [
+          { marketDate: { not: sqlDate(activeMarketDate) } },
+          { capturedAt: { lt: new Date(timestamp - MAX_HISTORY_AGE_MS) } }
+        ]
+      }
+    });
   }
 
   return { recorded, rejected, rejectionReasons, rejectedSamples, symbolCount: histories.size };
@@ -101,20 +232,26 @@ function getSnapshotHistoryStatus(now = Date.now()) {
     totalSnapshots,
     maxSnapshotsPerSymbol: MAX_SNAPSHOTS_PER_SYMBOL,
     maxHistoryAgeMs: MAX_HISTORY_AGE_MS,
-    persistence: 'process-memory',
-    restartBehavior: 'history-resets'
+    persistence: persistenceMode,
+    initialized,
+    restoredSnapshotCount,
+    restartBehavior: 'restores-fresh-current-market-day-history'
   };
 }
 
 function clearSnapshotHistory() {
   histories.clear();
   activeMarketDate = null;
+  initialized = false;
+  restoredSnapshotCount = 0;
+  persistenceMode = 'uninitialized';
 }
 
 module.exports = {
   MAX_SNAPSHOTS_PER_SYMBOL,
   MAX_SYMBOLS,
   MAX_HISTORY_AGE_MS,
+  initializeSnapshotHistory,
   recordMarketSnapshot,
   getSymbolSnapshots,
   getSnapshotHistoryStatus,

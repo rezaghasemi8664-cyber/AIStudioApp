@@ -887,3 +887,19 @@ model WebAuthnChallenge {
   @@map("WebAuthnChallenge")
   @@schema("dbo")
 }
+
+
+model ScalpingSnapshotHistory {
+  id              BigInt   @id @default(autoincrement())
+  symbol          String   @db.NVarChar(32)
+  marketDate      DateTime @db.Date
+  capturedAt      DateTime @db.DateTime2
+  lastPrice       Float
+  realBuyVolume   Float
+  realSellVolume  Float
+
+  @@unique([marketDate, symbol, capturedAt], map: "UQ_ScalpingSnapshotHistory_MarketDate_Symbol_CapturedAt")
+  @@index([marketDate, capturedAt], map: "IX_ScalpingSnapshotHistory_MarketDate_CapturedAt")
+  @@map("ScalpingSnapshotHistory")
+  @@schema("dbo")
+}
