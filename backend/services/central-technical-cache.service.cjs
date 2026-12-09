@@ -522,10 +522,11 @@ async function getEngineTechnicalHistory({
   const snapshot = await getActiveTechnicalSnapshot(prisma, name);
   const cachedAnalysis = snapshot?.analysis || {};
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
+  const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 : 60;
   const validCached = cachedRows.filter(isValidDailyCandle)
     .filter(row => new Date(row.date).getTime() < cutoff.getTime());
   const cachedHasCurrent = validCached.some(row => new Date(row.date).getTime() === date.getTime());
-  if (validCached.length >= minimumCandles && (!includeCurrentSession ||
+  if (validCached.length >= requiredCacheCandles && (!includeCurrentSession ||
       Number(snapshot?.analysis?.historyQuality?.currentSessionCandleStatus === 'AVAILABLE') ||
       cachedHasCurrent)) {
     if (typeof onCacheHit === 'function') onCacheHit();
