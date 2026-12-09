@@ -163,13 +163,13 @@ describe('central technical cache engine history', () => {
     const brsService = { getSymbolHistory: jest.fn().mockResolvedValue({ data: providerRows }) };
 
     const result = await getEngineTechnicalHistory({
-      prisma, brsService, symbol: 'AAA',
-      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      prisma, brsService, symbol: 'BBB',
+      marketDate: new Date('2026-12-10T00:00:00.000Z'),
       minimumCandles: 50, historyField: 'analysisHistoryCandles'
     });
 
     expect(brsService.getSymbolHistory).toHaveBeenCalledTimes(1);
-    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('AAA', 50);
+    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('BBB', 50);
     expect(result.length).toBeGreaterThanOrEqual(50);
     const persisted = JSON.parse(cacheWrites[1].update.payloadJson);
     expect(persisted.analysisHistoryCandles.length).toBe(50);
