@@ -33,8 +33,88 @@ router.get('/modules/:moduleKey',async(req,res)=>{const key=req.params.moduleKey
 router.put('/modules/:moduleKey',async(req,res)=>{const key=req.params.moduleKey,body=req.body||{};if(!validateModule(key))return fail(res,400,'ماژول مدیریت نامعتبر است.');if(typeof body.enabled!=='boolean')return fail(res,400,'فیلد فعال/غیرفعال باید از نوع boolean باشد.');if(body.config!==undefined&&(body.config===null||typeof body.config!=='object'||Array.isArray(body.config)))return fail(res,400,'تنظیمات ماژول باید یک شیء JSON معتبر باشد.');try{await ensureTables();const old=await prisma.$queryRawUnsafe(`SELECT TOP 1 enabled,configJson,version FROM dbo.AdminControlRecord WHERE moduleKey=@p1`,key);if(!old.length)return fail(res,404,'ماژول یافت نشد.');const config=body.config===undefined?(old[0].configJson?JSON.parse(old[0].configJson):{}):body.config;await prisma.$executeRawUnsafe(`UPDATE dbo.AdminControlRecord SET enabled=@p1,configJson=@p2,version=version+1,updatedBy=@p3,updatedAt=SYSDATETIME() WHERE moduleKey=@p4`,body.enabled,JSON.stringify(config),uid(req),key);await writeAudit(req,'UPDATE_MODULE',key,null,200,{enabled:body.enabled,config});return res.json({success:true,message:'تنظیمات ماژول با موفقیت ذخیره شد.',data:{moduleKey:key,enabled:body.enabled,config}});}catch(e){console.error('[ADMIN-CONTROL] update:',e.message);await writeAudit(req,'UPDATE_MODULE',key,null,500,{error:e.message});return fail(res,500,'ذخیره تنظیمات ماژول ناموفق بود.');}});
 router.get('/audit',async(req,res)=>{try{await ensureTables();const limit=Math.min(Math.max(Number(req.query.limit)||50,1),200);const offset=Math.max(Number(req.query.offset)||0,0);const moduleKey=String(req.query.moduleKey||'').trim();const action=String(req.query.action||'').trim();const status=String(req.query.status||'').trim();const adminUserId=Number(req.query.adminUserId)||0;const from=req.query.from?new Date(String(req.query.from)):null;const to=req.query.to?new Date(String(req.query.to)):null;const params=[];const where=[`a.createdAt >= DATEADD(day, -7, SYSDATETIME())`];if(moduleKey){params.push(moduleKey);where.push(`a.moduleKey=@p${params.length}`);}if(action){params.push(`%${action}%`);where.push(`a.action LIKE @p${params.length}`);}if(status){const n=Number(status);if(Number.isFinite(n)){params.push(n);where.push(`a.statusCode=@p${params.length}`);}}if(adminUserId){params.push(adminUserId);where.push(`a.adminUserId=@p${params.length}`);}if(from&&!Number.isNaN(from.getTime())){params.push(from);where.push(`a.createdAt>=@p${params.length}`);}if(to&&!Number.isNaN(to.getTime())){params.push(to);where.push(`a.createdAt<=@p${params.length}`);}params.push(offset,limit);const oidx=params.length-1,lidx=params.length;const sql=`SELECT a.id,a.adminUserId,u.username,u.email,a.action,a.moduleKey,a.targetId,a.method,a.path,a.statusCode,a.ipAddress,a.detailsJson,a.createdAt FROM dbo.AdminAuditLog a LEFT JOIN dbo.[User] u ON u.id=a.adminUserId ${where.length?`WHERE ${where.join(' AND ')}`:''} ORDER BY a.id DESC OFFSET @p${oidx} ROWS FETCH NEXT @p${lidx} ROWS ONLY`;const rows=await prisma.$queryRawUnsafe(sql,...params);const countParams=params.slice(0,-2);const statsSql=`SELECT COUNT_BIG(*) AS total,SUM(CASE WHEN a.statusCode>=200 AND a.statusCode<400 THEN 1 ELSE 0 END) AS successful,SUM(CASE WHEN a.statusCode>=400 THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN a.createdAt>=DATEADD(hour,-24,SYSDATETIME()) THEN 1 ELSE 0 END) AS last24h FROM dbo.AdminAuditLog a ${where.length?`WHERE ${where.join(' AND ')}`:''}`;const statsRows=await prisma.$queryRawUnsafe(statsSql,...countParams);const stats=statsRows[0]||{};return res.json({success:true,data:rows.map(r=>{let details=null;if(r.detailsJson){try{details=JSON.parse(r.detailsJson);}catch(parseError){details={raw:String(r.detailsJson).slice(0,2000),parseError:true};}}return {...r,id:r.id==null?null:String(r.id),createdAt:r.createdAt?new Date(new Date(r.createdAt).getTime()-210*60*1000).toISOString():null,details};}),pagination:{limit,offset,total:Number(stats.total||0)},stats:{total:Number(stats.total||0),successful:Number(stats.successful||0),failed:Number(stats.failed||0),last24h:Number(stats.last24h||0)}});}catch(e){console.error('[ADMIN-CONTROL] audit:',e.message);return fail(res,500,'خطا در دریافت Audit Log.');}});
 router.get('/summary',async(req,res)=>{try{await ensureTables();const [users,active,analyses,apiKeys,notifications,sessions,audits]=await Promise.all([prisma.user.count({where:{isDeleted:false}}),prisma.user.count({where:{isDeleted:false,isActive:true}}),prisma.analysisHistory.count(),prisma.apiKey.count({where:{isRevoked:false}}),prisma.notification.count(),prisma.session.count(),prisma.$queryRawUnsafe(`SELECT COUNT_BIG(*) AS total FROM dbo.AdminAuditLog`)]);return res.json({success:true,data:{users,activeUsers:active,analyses,apiKeys,notifications,sessions,auditEvents:Number(audits[0].total||0),moduleCount:MODULES.length}});}catch(e){console.error('[ADMIN-CONTROL] summary:',e.message);return fail(res,500,'خطا در دریافت آمار مدیریتی.');}});
-router.get('/reports/summary',async(req,res)=>{try{await ensureTables();const [users,activeUsers,analyses,notifications,sessions,apiKeys,marketHistory,marketDaily,marketSummary,auditEvents]=await Promise.all([prisma.user.count({where:{isDeleted:false}}),prisma.user.count({where:{isDeleted:false,isActive:true}}),prisma.analysisHistory.count(),prisma.notification.count(),prisma.session.count(),prisma.apiKey.count({where:{isRevoked:false}}),prisma.marketHistory.count(),prisma.marketDaily.count(),prisma.marketSummary.count(),prisma.$queryRawUnsafe(`SELECT COUNT_BIG(*) AS total FROM dbo.AdminAuditLog`)]);let payments={transactionCount:0,paidCount:0,pendingCount:0,paidIrr:0,paidIrt:0};try{const rows=await prisma.$queryRawUnsafe(`SELECT COUNT_BIG(*) AS transactionCount,SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) AS paidCount,SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pendingCount,SUM(CASE WHEN status='paid' AND currency='IRR' THEN amount ELSE 0 END) AS paidIrr,SUM(CASE WHEN status='paid' AND currency='IRT' THEN amount ELSE 0 END) AS paidIrt FROM dbo.AdminPaymentTransaction`);const r=rows[0]||{};payments={transactionCount:Number(r.transactionCount||0),paidCount:Number(r.paidCount||0),pendingCount:Number(r.pendingCount||0),paidIrr:Number(r.paidIrr||0),paidIrt:Number(r.paidIrt||0)};}catch(_){ }return res.json({success:true,data:{generatedAt:new Date().toISOString(),users:{total:users,active:activeUsers,inactive:Math.max(0,users-activeUsers)},analyses:{total:analyses},notifications:{total:notifications},sessions:{total:sessions},apiKeys:{active:apiKeys},market:{history:marketHistory,daily:marketDaily,summaries:marketSummary},audit:{events:Number(auditEvents[0]?.total||0)},payments}});}catch(e){console.error('[ADMIN-CONTROL] reports:',e.message);return fail(res,500,'خطا در تولید گزارش مدیریتی.');}});
-router.get('/reports/trends',async(req,res)=>{try{const rawDays=Number(req.query.days);const days=rawDays===30?30:7;const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-(days-1));const end=new Date(start);end.setDate(end.getDate()+days);const [users,analyses,sessions]=await Promise.all([prisma.$queryRawUnsafe(`SELECT CAST(createdAt AS date) AS day,COUNT_BIG(*) AS value FROM dbo.[User] WHERE isDeleted=0 AND createdAt>=@p1 AND createdAt<@p2 GROUP BY CAST(createdAt AS date) ORDER BY day`,start,end),prisma.$queryRawUnsafe(`SELECT CAST(createdAt AS date) AS day,COUNT_BIG(*) AS value FROM dbo.AnalysisHistory WHERE createdAt>=@p1 AND createdAt<@p2 GROUP BY CAST(createdAt AS date) ORDER BY day`,start,end),prisma.$queryRawUnsafe(`SELECT CAST(createdAt AS date) AS day,COUNT_BIG(*) AS value FROM dbo.Session WHERE createdAt>=@p1 AND createdAt<@p2 GROUP BY CAST(createdAt AS date) ORDER BY day`,start,end)]);let payments=[];try{payments=await prisma.$queryRawUnsafe(`SELECT CAST(COALESCE(paidAt,createdAt) AS date) AS day,currency,SUM(CASE WHEN status='paid' THEN amount ELSE 0 END) AS amount,COUNT_BIG(CASE WHEN status='paid' THEN 1 END) AS count FROM dbo.AdminPaymentTransaction WHERE status='paid' AND COALESCE(paidAt,createdAt)>=@p1 AND COALESCE(paidAt,createdAt)<@p2 GROUP BY CAST(COALESCE(paidAt,createdAt) AS date),currency ORDER BY day`,start,end);}catch(_){ }const key=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;};const empty=Array.from({length:days},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return {day:key(d),label:d.toLocaleDateString('fa-IR',{month:'2-digit',day:'2-digit'}),users:0,analyses:0,sessions:0,paidIrr:0,paidIrt:0,paidIrrCount:0,paidIrtCount:0};});const map=new Map(empty.map(x=>[x.day,x]));for(const row of users){const x=map.get(key(row.day));if(x)x.users=Number(row.value||0);}for(const row of analyses){const x=map.get(key(row.day));if(x)x.analyses=Number(row.value||0);}for(const row of sessions){const x=map.get(key(row.day));if(x)x.sessions=Number(row.value||0);}for(const row of payments){const x=map.get(key(row.day));if(x){if(String(row.currency).toUpperCase()==='IRR'){x.paidIrr=Number(row.amount||0);x.paidIrrCount=Number(row.count||0);}else if(String(row.currency).toUpperCase()==='IRT'){x.paidIrt=Number(row.amount||0);x.paidIrtCount=Number(row.count||0);}}}return res.json({success:true,data:{days,start:start.toISOString(),end:end.toISOString(),series:empty}});}catch(e){console.error('[ADMIN-CONTROL] report trends:',e.message);return fail(res,500,'خطا در دریافت روند گزارش مدیریتی.');}});
+async function getReportUserStatusCounts(){
+ const now=new Date();
+ const users=await prisma.user.findMany({where:{isDeleted:false},select:{id:true,isActive:true,subscriptionStart:true,subscriptionEnd:true,subscriptionMonths:true}});
+ const enabledUsers=users.filter(u=>u.isActive),enabledIds=enabledUsers.map(u=>u.id);
+ const activeRows=enabledIds.length?await prisma.subscription.findMany({where:{userId:{in:enabledIds},status:'ACTIVE',startsAt:{lte:now},expiresAt:{gt:now}},select:{userId:true}}):[];
+ const activeIds=new Set(activeRows.map(x=>Number(x.userId)));
+ const isLegacySubscriptionActive=(u)=>{
+  const start=u.subscriptionStart?new Date(u.subscriptionStart):null;
+  if(u.subscriptionEnd){const end=new Date(u.subscriptionEnd);return !Number.isNaN(end.getTime())&&end>now&&(!start||Number.isNaN(start.getTime())||start<=now);}
+  if(start&&!Number.isNaN(start.getTime())&&Number(u.subscriptionMonths)>0){const end=new Date(start);end.setMonth(end.getMonth()+Number(u.subscriptionMonths));return start<=now&&end>now;}
+  return false;
+ };
+ const active=enabledUsers.filter(u=>activeIds.has(Number(u.id))||isLegacySubscriptionActive(u)).length;
+ return {total:users.length,active,inactive:Math.max(0,users.length-active),accountEnabled:enabledUsers.length,accountDisabled:Math.max(0,users.length-enabledUsers.length)};
+}
+const PAYMENT_STATUS_CTE=`
+ SELECT currency,
+  CASE WHEN UPPER(status) IN (N'VERIFIED',N'PAID',N'SUCCESS',N'SUCCEEDED',N'SUCCESSFUL',N'COMPLETED') THEN N'paid'
+       WHEN UPPER(status) IN (N'PENDING',N'REDIRECTED',N'VERIFYING',N'CREATED') THEN N'pending'
+       WHEN UPPER(status) IN (N'FAILED',N'CANCELLED',N'CANCELED',N'REJECTED') THEN N'failed'
+       WHEN UPPER(status) IN (N'REFUNDED',N'REVERSED') THEN N'refunded'
+       ELSE LOWER(status) END AS normalizedStatus,
+  amount,COALESCE(paidAt,createdAt) AS paymentDate
+ FROM dbo.PaymentTransaction
+ UNION ALL
+ SELECT currency,
+  CASE WHEN UPPER(status) IN (N'VERIFIED',N'PAID',N'SUCCESS',N'SUCCEEDED',N'SUCCESSFUL',N'COMPLETED') THEN N'paid'
+       WHEN UPPER(status) IN (N'PENDING',N'REDIRECTED',N'VERIFYING',N'CREATED') THEN N'pending'
+       WHEN UPPER(status) IN (N'FAILED',N'CANCELLED',N'CANCELED',N'REJECTED') THEN N'failed'
+       WHEN UPPER(status) IN (N'REFUNDED',N'REVERSED') THEN N'refunded'
+       ELSE LOWER(status) END AS normalizedStatus,
+  amount,COALESCE(paidAt,createdAt) AS paymentDate
+ FROM dbo.AdminPaymentTransaction
+`;
+router.get('/reports/summary',async(req,res)=>{try{
+ await ensureTables();
+ const [users,analyses,notifications,sessions,apiKeys,marketHistory,marketDaily,marketSummary,auditEvents]=await Promise.all([
+  getReportUserStatusCounts(),prisma.analysisHistory.count(),prisma.notification.count(),prisma.session.count(),
+  prisma.apiKey.count({where:{isRevoked:false}}),prisma.marketHistory.count(),prisma.marketDaily.count(),
+  prisma.marketSummary.count(),prisma.$queryRawUnsafe(`SELECT COUNT_BIG(*) AS total FROM dbo.AdminAuditLog`)
+ ]);
+ const rows=await prisma.$queryRawUnsafe(`
+  WITH AllPayments AS (${PAYMENT_STATUS_CTE})
+  SELECT COUNT_BIG(*) AS transactionCount,
+   COALESCE(SUM(CASE WHEN normalizedStatus=N'paid' THEN 1 ELSE 0 END),0) AS paidCount,
+   COALESCE(SUM(CASE WHEN normalizedStatus=N'pending' THEN 1 ELSE 0 END),0) AS pendingCount,
+   COALESCE(SUM(CASE WHEN normalizedStatus=N'paid' AND UPPER(COALESCE(currency,N'IRR'))=N'IRR' THEN amount WHEN normalizedStatus=N'paid' AND UPPER(currency) IN (N'IRT',N'TOMAN',N'TOMANS',N'TMN') THEN amount*10 ELSE 0 END),0) AS paidIrr,
+   COALESCE(SUM(CASE WHEN normalizedStatus=N'paid' AND UPPER(COALESCE(currency,N'IRR'))=N'IRR' THEN amount/10 WHEN normalizedStatus=N'paid' AND UPPER(currency) IN (N'IRT',N'TOMAN',N'TOMANS',N'TMN') THEN amount ELSE 0 END),0) AS paidIrt
+  FROM AllPayments
+ `);
+ const p=rows[0]||{};
+ const payments={transactionCount:Number(p.transactionCount||0),paidCount:Number(p.paidCount||0),pendingCount:Number(p.pendingCount||0),paidIrr:Number(p.paidIrr||0),paidIrt:Number(p.paidIrt||0)};
+ return res.json({success:true,data:{generatedAt:new Date().toISOString(),users,analyses:{total:analyses},notifications:{total:notifications},sessions:{total:sessions},apiKeys:{active:apiKeys},market:{history:marketHistory,daily:marketDaily,summaries:marketSummary},audit:{events:Number(auditEvents[0]?.total||0)},payments}});
+}catch(e){console.error('[ADMIN-CONTROL] reports:',e.message);return fail(res,500,'خطا در تولید گزارش مدیریتی.',{error:e.message});}});
+router.get('/reports/trends',async(req,res)=>{try{
+ const rawDays=Number(req.query.days),days=rawDays===30?30:7;
+ const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-(days-1));
+ const end=new Date(start);end.setDate(end.getDate()+days);
+ const [users,analyses,sessions,payments]=await Promise.all([
+  prisma.$queryRawUnsafe(`SELECT CAST(createdAt AS date) AS day,COUNT_BIG(*) AS value FROM dbo.[User] WHERE isDeleted=0 AND createdAt>=@p1 AND createdAt<@p2 GROUP BY CAST(createdAt AS date) ORDER BY day`,start,end),
+  prisma.$queryRawUnsafe(`SELECT CAST(createdAt AS date) AS day,COUNT_BIG(*) AS value FROM dbo.AnalysisHistory WHERE createdAt>=@p1 AND createdAt<@p2 GROUP BY CAST(createdAt AS date) ORDER BY day`,start,end),
+  prisma.$queryRawUnsafe(`SELECT CAST(createdAt AS date) AS day,COUNT_BIG(*) AS value FROM dbo.Session WHERE createdAt>=@p1 AND createdAt<@p2 GROUP BY CAST(createdAt AS date) ORDER BY day`,start,end),
+  prisma.$queryRawUnsafe(`
+   WITH AllPayments AS (${PAYMENT_STATUS_CTE})
+   SELECT CAST(paymentDate AS date) AS day,
+    COALESCE(SUM(CASE WHEN UPPER(COALESCE(currency,N'IRR'))=N'IRR' THEN amount WHEN UPPER(currency) IN (N'IRT',N'TOMAN',N'TOMANS',N'TMN') THEN amount*10 ELSE 0 END),0) AS paidIrr,
+    COALESCE(SUM(CASE WHEN UPPER(COALESCE(currency,N'IRR'))=N'IRR' THEN amount/10 WHEN UPPER(currency) IN (N'IRT',N'TOMAN',N'TOMANS',N'TMN') THEN amount ELSE 0 END),0) AS paidIrt,
+    COUNT_BIG(*) AS paidCount
+   FROM AllPayments
+   WHERE normalizedStatus=N'paid' AND paymentDate>=@p1 AND paymentDate<@p2
+   GROUP BY CAST(paymentDate AS date) ORDER BY day
+  `,start,end)
+ ]);
+ const key=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;};
+ const empty=Array.from({length:days},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return {day:key(d),label:d.toLocaleDateString('fa-IR',{month:'2-digit',day:'2-digit'}),users:0,analyses:0,sessions:0,paidIrr:0,paidIrt:0,paidIrrCount:0,paidIrtCount:0};});
+ const map=new Map(empty.map(x=>[x.day,x]));
+ for(const row of users){const x=map.get(key(row.day));if(x)x.users=Number(row.value||0);}
+ for(const row of analyses){const x=map.get(key(row.day));if(x)x.analyses=Number(row.value||0);}
+ for(const row of sessions){const x=map.get(key(row.day));if(x)x.sessions=Number(row.value||0);}
+ for(const row of payments){const x=map.get(key(row.day));if(x){x.paidIrr=Number(row.paidIrr||0);x.paidIrt=Number(row.paidIrt||0);x.paidIrrCount=Number(row.paidCount||0);x.paidIrtCount=Number(row.paidCount||0);}}
+ return res.json({success:true,data:{days,start:start.toISOString(),end:end.toISOString(),series:empty}});
+}catch(e){console.error('[ADMIN-CONTROL] report trends:',e.message);return fail(res,500,'خطا در دریافت روند گزارش مدیریتی.',{error:e.message});}});
 router.get('/reports/insights',async(req,res)=>{try{const rawDays=Number(req.query.days);const days=rawDays===30?30:7;const end=new Date();end.setHours(0,0,0,0);end.setDate(end.getDate()+1);const start=new Date(end);start.setDate(start.getDate()-days);const previousStart=new Date(start);previousStart.setDate(previousStart.getDate()-days);const [currentUsers,currentAnalyses,currentSessions,previousUsers,previousAnalyses,previousSessions,topUsers,topSymbols]=await Promise.all([
  prisma.user.count({where:{isDeleted:false,createdAt:{gte:start,lt:end}}}),
  prisma.analysisHistory.count({where:{createdAt:{gte:start,lt:end}}}),
