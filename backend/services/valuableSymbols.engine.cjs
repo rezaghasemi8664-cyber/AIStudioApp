@@ -354,6 +354,8 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
     return (await getStoredValuableSymbols({ force: true })).results;
   }
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
+  const marketCurrent = await prisma.marketCurrent.findFirst({ orderBy: [{ marketDate: 'desc' }], select: { marketDate: true } });
+  const historyMarketDate = marketCurrent?.marketDate || new Date(tehranDateKey(now) + 'T00:00:00.000Z');
   const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, invalidHistory: 0, missingCurrentDayHistory: 0, invalidTechnical: 0, codalLookups: 0, invalidFundamentals: 0, candidateErrors: 0, persisted: false };
   // Read the exact verified snapshot being evaluated. Do not truncate the universe
   // through marketSymbolCurrent's row limit or rank candidates by traded value.
@@ -371,7 +373,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   for (const row of candidates) {
     try {
       const history = await centralTechnicalCache.getEngineTechnicalHistory({
-        prisma, brsService, symbol: row.symbol, marketDate: new Date(tehranDateKey(now) + 'T00:00:00.000Z'),
+        prisma, brsService, symbol: row.symbol, marketDate: historyMarketDate,
         minimumCandles: MIN_HISTORY,
         includeCurrentSession: marketSession.isOpen,
         historyField: 'valuableHistoryCandles',
