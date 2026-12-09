@@ -51,7 +51,7 @@ try {
 
 const bootstrapSockets = require('./socket/index.cjs');
 const { startMarketSummaryCron, stopMarketSummaryCron } = require('./cron/marketSummaryCron.cjs');
-const { startCronJobs } = require('./cron/index.cjs');
+const { startCronJobs, stopAdminRetentionCron } = require('./cron/index.cjs');
 
 const PORT = env.PORT || 3001;
 const IS_DEV = env.IS_DEV || process.env.NODE_ENV !== 'production';
@@ -1111,6 +1111,13 @@ function gracefulShutdown(signal) {
 
   server.close(function () {
     console.log('[SERVER] HTTP server closed. No more connections.');
+    try {
+      stopAdminRetentionCron();
+      console.log('[SERVER] Admin retention cron stopped.');
+    } catch (retentionStopErr) {
+      console.warn('[SERVER] Failed to stop admin retention cron:', retentionStopErr.message);
+    }
+
     if (marketSummaryCronStarted && typeof stopMarketSummaryCron === 'function') {
   try {
     stopMarketSummaryCron();

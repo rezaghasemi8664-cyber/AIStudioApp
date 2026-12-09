@@ -16,9 +16,9 @@ export default function AdminAnalysesPanel(){
  const remove=async(id:number)=>{if(!window.confirm('آیا از حذف این تحلیل مطمئن هستید؟ این عملیات در Audit Log ثبت می‌شود.'))return;try{await service.deleteAnalysis(id);setSelected(null);await Promise.all([load(),loadAnalytics()])}catch(e){setError(e instanceof Error?e.message:'حذف تحلیل ناموفق بود.')}};
  const s=data?.summary,a=analytics;
  return <div dir="rtl" className="space-y-5">
-  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">مرکز مدیریت تحلیل‌ها و مصرف منابع</h2><p className="mt-1 text-sm text-gray-500">آمار واقعی مصرف، تحلیل‌های پرتکرار و کنترل نتایج ذخیره‌شده</p></div><button onClick={refresh} disabled={loading||analyticsLoading} className="rounded-xl border px-4 py-2.5 font-semibold disabled:opacity-50">{loading||analyticsLoading?'در حال بروزرسانی...':'بروزرسانی همه'}</button></div>
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">مرکز مدیریت تحلیل‌ها و مصرف منابع</h2><p className="mt-1 text-sm text-gray-500">آمار مصرف و فهرست تحلیل‌ها؛ فقط داده‌های سه روز اخیر نگهداری می‌شوند.</p></div><button onClick={refresh} disabled={loading||analyticsLoading} className="rounded-xl border px-4 py-2.5 font-semibold disabled:opacity-50">{loading||analyticsLoading?'در حال بروزرسانی...':'بروزرسانی همه'}</button></div>
   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-   {[['کل تحلیل‌ها',a?.total||0],['۲۴ ساعت اخیر',a?.last24h||0],['۷ روز اخیر',a?.last7d||0],['۳۰ روز اخیر',a?.last30d||0]].map(([l,v])=><div key={l} className="rounded-2xl border bg-[var(--card-bg)] p-4"><span className="text-xs text-gray-500">{l}</span><b className="block mt-2 text-2xl">{fa(Number(v))}</b></div>)}
+   {[['کل تحلیل‌های سه روز اخیر',a?.total||0],['۲۴ ساعت اخیر',a?.last24h||0],['۴۸ ساعت اخیر',a?.last48h||0],['۳ روز اخیر',a?.last3d||0]].map(([l,v])=><div key={l} className="rounded-2xl border bg-[var(--card-bg)] p-4"><span className="text-xs text-gray-500">{l}</span><b className="block mt-2 text-2xl">{fa(Number(v))}</b></div>)}
   </div>
   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
    <div className="rounded-2xl border bg-[var(--card-bg)] p-4"><span className="text-xs text-gray-500">تکمیل‌شده</span><b className="block mt-2 text-xl">{fa(a?.completed||0)}</b></div>
