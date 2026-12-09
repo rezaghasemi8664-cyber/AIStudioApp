@@ -5,7 +5,9 @@ const {
   CACHE_HISTORY_CANDLES,
   mapWithConcurrency,
   buildAndPublishTechnicalCache,
-  getActiveTechnicalSnapshots
+  getActiveTechnicalSnapshots,
+  getActiveTechnicalSnapshotsForProfile,
+  getSnapshotForProfile
 } = require('../services/central-technical-cache.service.cjs');
 const { parseMarketHistoryDate } = require('../services/market-daily-history.service.cjs');
 const { createTechnicalHistorySignature } = require('../services/technical-history-signature.service.cjs');
@@ -365,5 +367,85 @@ describe('getActiveTechnicalSnapshots', () => {
     }, [' ', null]);
     expect(result).toEqual({ version: null, snapshots: {}, missingSymbols: [] });
     expect(findFirst).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('central technical cache consumer profiles', () => {
+  const validSnapshot = {
+    symbol: 'AAA',
+    candleCount: 60,
+    analysis: {
+      success: true,
+      version: '1.1.1',
+      indicators: { rsi: 55 },
+      historyQuality: {
+        status: 'READY',
+        validCandleCount: 60,
+        currentSessionCandleStatus: 'AVAILABLE',
+        historyProviderStatus: 'OK'
+      }
+    }
+  };
+
+  test('accepts only a full-quality snapshot matching the requested engine and history contract', () => {
+    expect(getSnapshotForProfile(validSnapshot, {
+      engineVersion: '1.1.1',
+      minimumCandles: 50
+    })).toEqual(validSnapshot.analysis);
+    expect(getSnapshotForProfile(validSnapshot, {
+      engineVersion: '1.0.0',
+      minimumCandles: 50
+    })).toBeNull();
+    expect(getSnapshotForProfile(validSnapshot, {
+      engineVersion: '1.1.1',
+      minimumCandles: 120
+    })).toBeNull();
+  });
+
+  test('rejects limited, missing-current-session, unavailable-provider and inconsistent payloads', () => {
+    const variants = [
+      { ...validSnapshot, analysis: { ...validSnapshot.analysis, historyQuality: { ...validSnapshot.analysis.historyQuality, status: 'LIMITED_HISTORY' } } },
+      { ...validSnapshot, analysis: { ...validSnapshot.analysis, historyQuality: { ...validSnapshot.analysis.historyQuality, currentSessionCandleStatus: 'MISSING' } } },
+      { ...validSnapshot, analysis: { ...validSnapshot.analysis, historyQuality: { ...validSnapshot.analysis.historyQuality, historyProviderStatus: 'SYMBOL_UNAVAILABLE' } } },
+      { ...validSnapshot, candleCount: 59 }
+    ];
+    for (const snapshot of variants) {
+      expect(getSnapshotForProfile(snapshot, { engineVersion: '1.1.1', minimumCandles: 50 })).toBeNull();
+    }
+  });
+
+  test('profile reader treats mismatched or incomplete cache rows as misses', async () => {
+    const prisma = {
+      marketTechnicalCacheVersion: {
+        findFirst: jest.fn().mockResolvedValue({ id: 9, status: 'ACTIVE' })
+      },
+      marketTechnicalCacheSymbol: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            symbol: 'AAA',
+            candleCount: 60,
+            payloadJson: JSON.stringify(validSnapshot.analysis),
+            calculatedAt: new Date('2026-12-08T16:00:00.000Z')
+          },
+          {
+            symbol: 'BBB',
+            candleCount: 12,
+            payloadJson: JSON.stringify({
+              success: true,
+              version: '1.1.1',
+              historyQuality: { status: 'LIMITED_HISTORY', validCandleCount: 12 }
+            }),
+            calculatedAt: new Date('2026-12-08T16:00:00.000Z')
+          }
+        ])
+      }
+    };
+    const result = await getActiveTechnicalSnapshotsForProfile(prisma, ['AAA', 'BBB'], {
+      engineVersion: '1.1.1',
+      minimumCandles: 50
+    });
+    expect(Object.keys(result.snapshots)).toEqual(['AAA']);
+    expect(result.missingSymbols).toEqual(['BBB']);
   });
 });
