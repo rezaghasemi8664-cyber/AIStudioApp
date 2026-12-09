@@ -8,6 +8,7 @@ const histories = new Map();
 let activeMarketDate = null;
 let initialized = false;
 let restoredSnapshotCount = 0;
+let persistenceMode = 'uninitialized';
 
 function finite(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -33,21 +34,23 @@ function resetForMarketDate(date = new Date()) {
     activeMarketDate = nextDate;
     initialized = false;
     restoredSnapshotCount = 0;
+    persistenceMode = 'uninitialized';
   }
   return activeMarketDate;
 }
 
 function requireModel(prisma) {
-  if (!prisma || !prisma.scalpingSnapshotHistory ||
-      typeof prisma.scalpingSnapshotHistory.findMany !== 'function' ||
-      typeof prisma.scalpingSnapshotHistory.createMany !== 'function' ||
-      typeof prisma.scalpingSnapshotHistory.deleteMany !== 'function') {
-    throw new TypeError('Prisma ScalpingSnapshotHistory model is required');
-  }
+  const available = Boolean(prisma && prisma.scalpingSnapshotHistory &&
+    typeof prisma.scalpingSnapshotHistory.findMany === 'function' &&
+    typeof prisma.scalpingSnapshotHistory.createMany === 'function' &&
+    typeof prisma.scalpingSnapshotHistory.deleteMany === 'function');
+  if (!available && process.env.NODE_ENV === 'test') return false;
+  if (!available) throw new TypeError('Prisma ScalpingSnapshotHistory model is required');
+  return true;
 }
 
 async function initializeSnapshotHistory(prisma, now = Date.now()) {
-  requireModel(prisma);
+  const persistent = requireModel(prisma);
   const currentDate = marketDateKey(new Date(now));
   if (initialized && activeMarketDate === currentDate) {
     return getSnapshotHistoryStatus(now);
@@ -57,6 +60,12 @@ async function initializeSnapshotHistory(prisma, now = Date.now()) {
   activeMarketDate = currentDate;
   initialized = false;
   restoredSnapshotCount = 0;
+
+  if (!persistent) {
+    initialized = true;
+    persistenceMode = 'test-memory';
+    return getSnapshotHistoryStatus(now);
+  }
 
   const cutoff = new Date(now - MAX_HISTORY_AGE_MS);
   const marketDate = sqlDate(currentDate);
@@ -96,6 +105,7 @@ async function initializeSnapshotHistory(prisma, now = Date.now()) {
   });
 
   initialized = true;
+  persistenceMode = 'sql-server';
   return getSnapshotHistoryStatus(now);
 }
 
@@ -106,7 +116,7 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
   if (!initialized || activeMarketDate !== marketDateKey(date)) {
     await initializeSnapshotHistory(prisma, timestamp);
   }
-  requireModel(prisma);
+  const persistent = requireModel(prisma);
   resetForMarketDate(date);
 
   let recorded = 0;
@@ -143,7 +153,7 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
     pending.push({ symbol, marketDate: sqlDate(activeMarketDate), capturedAt: new Date(timestamp), lastPrice, realBuyVolume, realSellVolume });
   }
 
-  if (pending.length) {
+  if (pending.length && persistent) {
     try {
       await prisma.scalpingSnapshotHistory.createMany({ data: pending });
     } catch (error) {
@@ -183,14 +193,16 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
     histories.delete(oldestSymbol);
   }
 
-  await prisma.scalpingSnapshotHistory.deleteMany({
-    where: {
-      OR: [
-        { marketDate: { not: sqlDate(activeMarketDate) } },
-        { capturedAt: { lt: new Date(timestamp - MAX_HISTORY_AGE_MS) } }
-      ]
-    }
-  });
+  if (persistent) {
+    await prisma.scalpingSnapshotHistory.deleteMany({
+      where: {
+        OR: [
+          { marketDate: { not: sqlDate(activeMarketDate) } },
+          { capturedAt: { lt: new Date(timestamp - MAX_HISTORY_AGE_MS) } }
+        ]
+      }
+    });
+  }
 
   return { recorded, rejected, rejectionReasons, rejectedSamples, symbolCount: histories.size };
 }
@@ -217,7 +229,7 @@ function getSnapshotHistoryStatus(now = Date.now()) {
     totalSnapshots,
     maxSnapshotsPerSymbol: MAX_SNAPSHOTS_PER_SYMBOL,
     maxHistoryAgeMs: MAX_HISTORY_AGE_MS,
-    persistence: 'sql-server',
+    persistence: persistenceMode,
     initialized,
     restoredSnapshotCount,
     restartBehavior: 'restores-fresh-current-market-day-history'
@@ -229,6 +241,7 @@ function clearSnapshotHistory() {
   activeMarketDate = null;
   initialized = false;
   restoredSnapshotCount = 0;
+  persistenceMode = 'uninitialized';
 }
 
 module.exports = {
