@@ -1,0 +1,133 @@
+'use strict';
+
+const {
+  getEngineTechnicalHistory
+} = require('../services/central-technical-cache.service.cjs');
+
+function candle(date, index) {
+  const close = 100 + index * 0.1 + Math.sin(index / 4);
+  return {
+    date: new Date(date).toISOString(),
+    open: close - 0.2,
+    high: close + 1,
+    low: close - 1,
+    close,
+    volume: 1000 + index
+  };
+}
+
+function makePrisma({ cachedCandles = [], storedCandles = [] } = {}) {
+  const version = { id: 7, marketDate: new Date('2026-12-08T00:00:00.000Z') };
+  const dbRows = storedCandles.map(row => ({ ...row }));
+  const cacheWrites = [];
+  const prisma = {
+    marketTechnicalCacheVersion: {
+      findFirst: jest.fn().mockResolvedValue(version)
+    },
+    marketTechnicalCacheSymbol: {
+      findMany: jest.fn().mockResolvedValue([{
+        symbol: 'AAA', candleCount: cachedCandles.length,
+        calculatedAt: new Date(), payloadJson: JSON.stringify({
+          scalpingHistoryCandles: cachedCandles,
+          valuableHistoryCandles: cachedCandles.slice(0, 40),
+          historyQuality: { status: 'LIMITED_HISTORY' }
+        })
+      }]),
+      findUnique: jest.fn().mockResolvedValue({
+        candleCount: cachedCandles.length,
+        payloadJson: JSON.stringify({
+          scalpingHistoryCandles: cachedCandles,
+          valuableHistoryCandles: cachedCandles.slice(0, 40),
+          historyQuality: { status: 'LIMITED_HISTORY' }
+        })
+      }),
+      upsert: jest.fn(async args => { cacheWrites.push(args); return {}; })
+    },
+    marketSymbolCurrent: {
+      findUnique: jest.fn().mockResolvedValue({ symbol: 'AAA', volume: BigInt(0), dataJson: null })
+    },
+    marketDaily: {
+      findMany: jest.fn(async () => dbRows.slice().sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 120)),
+      upsert: jest.fn(async args => {
+        const row = args.create;
+        const index = dbRows.findIndex(item => item.date.getTime() === row.date.getTime());
+        if (index >= 0) dbRows[index] = row;
+        else dbRows.push(row);
+        return row;
+      })
+    }
+  };
+  return { prisma, dbRows, cacheWrites, version };
+}
+
+describe('central technical cache engine history', () => {
+  test('serves a complete technical-cache history without reading MarketDaily or BRS', async () => {
+    const cached = Array.from({ length: 60 }, (_, index) =>
+      candle(Date.UTC(2026, 11, 8 - index), 60 - index));
+    const { prisma } = makePrisma({ cachedCandles: cached });
+    const brsService = { getSymbolHistory: jest.fn() };
+    const onCacheHit = jest.fn();
+
+    const result = await getEngineTechnicalHistory({
+      prisma, brsService, symbol: 'AAA',
+      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      minimumCandles: 15, historyField: 'scalpingHistoryCandles',
+      onCacheHit
+    });
+
+    expect(result).toHaveLength(60);
+    expect(onCacheHit).toHaveBeenCalledTimes(1);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+  });
+
+  test('honors the persisted retry cooldown after an incomplete or failed supplement', async () => {
+    const cached = Array.from({ length: 10 }, (_, index) => candle(Date.UTC(2026, 11, 8 - index), 10 - index));
+    const stored = cached.map(row => ({ ...row, date: new Date(row.date) }));
+    const { prisma } = makePrisma({ cachedCandles: cached, storedCandles: stored });
+    prisma.marketTechnicalCacheSymbol.findUnique.mockResolvedValue({
+      candleCount: 10,
+      payloadJson: JSON.stringify({ historySupplementAttemptAt: new Date().toISOString() })
+    });
+    const brsService = { getSymbolHistory: jest.fn() };
+
+    const result = await getEngineTechnicalHistory({
+      prisma, brsService, symbol: 'AAA',
+      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      minimumCandles: 50, historyField: 'scalpingHistoryCandles'
+    });
+
+    expect(result).toHaveLength(10);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledTimes(1);
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+  });
+
+  test('supplements an incomplete cache once and writes the completed history back to the active cache', async () => {
+    const cached = Array.from({ length: 10 }, (_, index) =>
+      candle(Date.UTC(2026, 11, 8 - index), 10 - index));
+    const { prisma, cacheWrites } = makePrisma({ cachedCandles: cached });
+    const providerRows = Array.from({ length: 120 }, (_, index) => {
+      const row = candle(Date.UTC(2026, 3, 30 - index), 120 - index);
+      return { ...row, date: row.date.slice(0, 10), value: 100000, count: 10 };
+    });
+    const brsService = { getSymbolHistory: jest.fn().mockResolvedValue({ data: providerRows }) };
+    const onSupplement = jest.fn();
+
+    const result = await getEngineTechnicalHistory({
+      prisma, brsService, symbol: 'AAA',
+      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      minimumCandles: 50, historyField: 'scalpingHistoryCandles',
+      onSupplement
+    });
+
+    expect(brsService.getSymbolHistory).toHaveBeenCalledTimes(1);
+    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('AAA', 120);
+    expect(onSupplement).toHaveBeenCalledTimes(1);
+    expect(result.length).toBeGreaterThanOrEqual(50);
+    expect(cacheWrites.length).toBe(2);
+    const persisted = JSON.parse(cacheWrites[1].update.payloadJson);
+    expect(persisted.scalpingHistoryCandles.length).toBe(60);
+    expect(persisted.valuableHistoryCandles.length).toBe(40);
+    expect(persisted.historySupplementAttemptAt).toBeTruthy();
+  });
+});

@@ -1,5 +1,16 @@
 'use strict';
 
+jest.mock('../services/central-technical-cache.service.cjs', () => ({
+  getEngineTechnicalHistory: jest.fn(async ({ prisma, symbol, marketDate, minimumCandles, onCacheHit, brsService, onSupplement, onSupplementError }) => {
+    const rows = await prisma.marketDaily.findMany({ where: { symbol, date: { lt: marketDate } }, orderBy: { date: 'desc' }, take: 60 });
+    const valid = rows.filter(row => row && Number(row.open) > 0 && Number(row.high) >= Number(row.low) && Number(row.open) >= Number(row.low) && Number(row.open) <= Number(row.high) && Number(row.close) >= Number(row.low) && Number(row.close) <= Number(row.high));
+    if (valid.length >= 60) { if (onCacheHit) onCacheHit(); }
+    else if (brsService && typeof brsService.getSymbolHistory === 'function') { if (onSupplement) onSupplement(); try { await brsService.getSymbolHistory(symbol, 120); } catch (error) { if (onSupplementError) onSupplementError(error); } }
+    return rows;
+  })
+}));
+const centralTechnicalCache = require('../services/central-technical-cache.service.cjs');
+
 const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
 
 function dailyCandles(count = 55) {
@@ -89,12 +100,13 @@ describe('Swing engine worker integration', () => {
   test('uses a completed central-cache history without querying MarketDaily', async () => {
     const history = dailyCandles(55);
     const { prisma } = makePrisma(history);
+    centralTechnicalCache.getEngineTechnicalHistory.mockImplementationOnce(async ({ onCacheHit }) => {
+      if (onCacheHit) onCacheHit();
+      return history.slice().reverse();
+    });
     const result = await updateSwingScalpingOpportunities({
       prisma, symbols: [symbol], marketDate,
-      getTechnicalSnapshot: jest.fn().mockResolvedValue({
-        marketDate: new Date(Date.UTC(2026, 11, 5)),
-        analysis: { scalpingHistoryCandles: history.slice().reverse() }
-      }),
+      getTechnicalSnapshot: jest.fn(),
       detectSetups: () => null
     });
     expect(result.diagnostics.cachedHistoryHits).toBe(1);

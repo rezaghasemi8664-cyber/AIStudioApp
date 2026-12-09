@@ -497,6 +497,147 @@ async function getActiveTechnicalSnapshot(prisma, symbol) {
   return result.snapshots[normalizedSymbol] || null;
 }
 
+
+const engineHistoryInFlight = new Map();
+const engineHistoryAttemptAt = new Map();
+const ENGINE_HISTORY_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
+
+function toEngineCandle(row) {
+  return {
+    date: new Date(row.date).toISOString(),
+    open: Number(row.open), high: Number(row.high), low: Number(row.low),
+    close: Number(row.close), volume: Number(row.volume || 0),
+    value: Number(row.value || 0), trades: Number(row.trades || 0)
+  };
+}
+
+async function getEngineTechnicalHistory({
+  prisma, brsService, symbol, marketDate, minimumCandles = 50,
+  includeCurrentSession = false, historyField = 'scalpingHistoryCandles',
+  onCacheHit, onSupplement, onSupplementError
+}) {
+  const name = String(symbol || '').trim();
+  if (!name) return [];
+  const date = normalizeMarketDate(marketDate);
+  const cutoff = includeCurrentSession ? nextUtcDate(date) : date;
+  const supplementCutoff = nextUtcDate(date);
+  const snapshot = await getActiveTechnicalSnapshot(prisma, name);
+  const cachedAnalysis = snapshot?.analysis || {};
+  const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
+  const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 : 60;
+  const validCached = cachedRows.filter(isValidDailyCandle)
+    .filter(row => new Date(row.date).getTime() < cutoff.getTime());
+  const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
+  const cacheFresh = cachedLatest >= date.getTime() - 7 * 24 * 60 * 60 * 1000;
+  const cachedHasCurrent = validCached.some(row => new Date(row.date).getTime() === date.getTime());
+  if (validCached.length >= Math.max(requiredCacheCandles, Number(minimumCandles) || 0) && cacheFresh && (!includeCurrentSession || cachedHasCurrent)) {
+    if (typeof onCacheHit === 'function') onCacheHit();
+    return validCached;
+  }
+
+  const key = name + ':' + date.toISOString().slice(0, 10);
+  if (engineHistoryInFlight.has(key)) {
+    const sharedRows = await engineHistoryInFlight.get(key);
+    return sharedRows.filter(row => new Date(row.date).getTime() < cutoff.getTime());
+  }
+  const work = (async () => {
+    const activeVersion = await getActiveTechnicalCacheMeta(prisma);
+    const currentSymbol = await prisma.marketSymbolCurrent.findUnique({
+      where: { symbol: name },
+      select: { symbol: true, volume: true, dataJson: true }
+    });
+    let existingRow = null;
+    if (activeVersion) {
+      existingRow = await prisma.marketTechnicalCacheSymbol.findUnique({
+        where: { versionId_symbol: { versionId: activeVersion.id, symbol: name } },
+        select: { id: true, payloadJson: true, candleCount: true }
+      });
+    }
+    let previousAnalysis = cachedAnalysis;
+    if (existingRow?.payloadJson) {
+      try { previousAnalysis = JSON.parse(existingRow.payloadJson); } catch (_) {}
+    }
+    const persistedAttempt = Date.parse(previousAnalysis.historySupplementAttemptAt || '');
+    const memoryAttempt = engineHistoryAttemptAt.get(key) || 0;
+    const lastAttempt = Math.max(Number.isFinite(persistedAttempt) ? persistedAttempt : 0, memoryAttempt);
+    const inCooldown = lastAttempt > 0 && Date.now() - lastAttempt < ENGINE_HISTORY_RETRY_COOLDOWN_MS;
+    if (inCooldown) {
+      const rows = await prisma.marketDaily.findMany({
+        where: { symbol: name, date: { lt: supplementCutoff } },
+        orderBy: { date: 'desc' }, take: CACHE_HISTORY_CANDLES,
+        select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
+      });
+      return rows.filter(isValidDailyCandle).map(toEngineCandle);
+    }
+
+    // Record before contacting BRS. The in-memory gate covers deployments
+    // without an active cache version; the payload marker survives restarts.
+    engineHistoryAttemptAt.set(key, Date.now());
+    if (engineHistoryAttemptAt.size > 5000) {
+      engineHistoryAttemptAt.delete(engineHistoryAttemptAt.keys().next().value);
+    }
+    if (activeVersion) {
+      const marker = JSON.stringify({ ...previousAnalysis, historySupplementAttemptAt: new Date().toISOString() });
+      await prisma.marketTechnicalCacheSymbol.upsert({
+        where: { versionId_symbol: { versionId: activeVersion.id, symbol: name } },
+        create: { versionId: activeVersion.id, symbol: name, candleCount: Number(existingRow?.candleCount) || 0, payloadJson: marker },
+        update: { payloadJson: marker, calculatedAt: new Date() }
+      });
+    }
+
+    let result;
+    try {
+      if (typeof onSupplement === 'function') onSupplement();
+      result = await ensureSymbolHistory({
+        prisma, brsService, symbol: name, marketDate: date, currentSymbol
+      });
+    } catch (error) {
+      if (typeof onSupplementError === 'function') onSupplementError(error);
+      console.warn('[CENTRAL TECHNICAL CACHE] Engine history supplementation failed:', name, error.message);
+      const rows = await prisma.marketDaily.findMany({
+        where: { symbol: name, date: { lt: supplementCutoff } },
+        orderBy: { date: 'desc' }, take: CACHE_HISTORY_CANDLES,
+        select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
+      });
+      return rows.filter(isValidDailyCandle).map(toEngineCandle);
+    }
+
+    const valid = (Array.isArray(result.candles) ? result.candles : [])
+      .filter(isValidDailyCandle)
+      .filter(row => new Date(row.date).getTime() < supplementCutoff.getTime())
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const technical = valid.length >= MIN_ANALYSIS_CANDLES ? technicalAnalysis.analyze(valid) : null;
+    const historyQualityStatus = valid.length >= MIN_CANDLES &&
+      result.currentSessionCandleStatus !== 'MISSING' &&
+      result.historyProviderStatus !== 'SYMBOL_UNAVAILABLE' ? 'READY' : 'LIMITED_HISTORY';
+    const enriched = {
+      ...(technical && technical.success === true ? technical : previousAnalysis),
+      valuableHistoryCandles: valid.slice(-40).reverse().map(toEngineCandle),
+      scalpingHistoryCandles: valid.slice(-60).reverse().map(toEngineCandle),
+      historySupplementAttemptAt: new Date().toISOString(),
+      historyQuality: {
+        status: historyQualityStatus, validCandleCount: valid.length,
+        fullQualityThreshold: MIN_CANDLES,
+        currentSessionCandleStatus: result.currentSessionCandleStatus,
+        historyProviderStatus: result.historyProviderStatus
+      }
+    };
+    if (activeVersion) {
+      await prisma.marketTechnicalCacheSymbol.upsert({
+        where: { versionId_symbol: { versionId: activeVersion.id, symbol: name } },
+        create: { versionId: activeVersion.id, symbol: name, candleCount: valid.length, payloadJson: JSON.stringify(enriched) },
+        update: { candleCount: valid.length, payloadJson: JSON.stringify(enriched), calculatedAt: new Date() }
+      });
+    }
+    return valid.slice().reverse().map(toEngineCandle);
+  })();
+  engineHistoryInFlight.set(key, work);
+  try {
+    const sharedRows = await work;
+    return sharedRows.filter(row => new Date(row.date).getTime() < cutoff.getTime());
+  } finally { if (engineHistoryInFlight.get(key) === work) engineHistoryInFlight.delete(key); }
+}
+
 module.exports = {
   DEFAULT_CONCURRENCY,
   MIN_CANDLES,
@@ -506,5 +647,6 @@ module.exports = {
   buildAndPublishTechnicalCache,
   getActiveTechnicalCacheMeta,
   getActiveTechnicalSnapshots,
-  getActiveTechnicalSnapshot
+  getActiveTechnicalSnapshot,
+  getEngineTechnicalHistory
 };

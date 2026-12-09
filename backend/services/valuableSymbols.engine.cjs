@@ -1,12 +1,13 @@
 'use strict';
 
 // Independent analysis engine. It intentionally does not import the scalping engine.
-const market = require('./sharedMarket.service.cjs');
 const codal = require('./codalIntelligence.service.cjs');
 const fundamentalAnalysis = require('./fundamental-analysis.v2.service.cjs');
 const prisma = require('../config/prisma.cjs');
 const marketSnapshotService = require('./marketSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
+const centralTechnicalCache = require('./central-technical-cache.service.cjs');
+const brsService = require('./brs.service.cjs');
 
 const PERSISTENCE_KEY = 'valuableSymbols.snapshot.v1';
 
@@ -352,6 +353,8 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
     return (await getStoredValuableSymbols({ force: true })).results;
   }
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
+  const marketCurrent = await prisma.marketCurrent.findFirst({ orderBy: [{ marketDate: 'desc' }], select: { marketDate: true } });
+  const historyMarketDate = marketCurrent?.marketDate || new Date(tehranDateKey(now) + 'T00:00:00.000Z');
   const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, invalidHistory: 0, missingCurrentDayHistory: 0, invalidTechnical: 0, codalLookups: 0, invalidFundamentals: 0, candidateErrors: 0, persisted: false };
   // Read the exact verified snapshot being evaluated. Do not truncate the universe
   // through marketSymbolCurrent's row limit or rank candidates by traded value.
@@ -368,28 +371,14 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   let codalLookups = 0;
   for (const row of candidates) {
     try {
-      let history = null;
-      // The valuable-symbols engine has its own 40-candle scoring rules.
-      // Reuse only the raw 40-candle input from a completed central snapshot;
-      // keep its existing scoring function and live-session safeguards intact.
-      if (!marketSession.isOpen && typeof market.getActiveTechnicalSnapshot === 'function') {
-        try {
-          const technicalSnapshot = await market.getActiveTechnicalSnapshot(row.symbol);
-          const cachedHistory = technicalSnapshot?.analysis?.valuableHistoryCandles;
-          if (Array.isArray(cachedHistory) && cachedHistory.length === 40 &&
-              technicalSnapshot.analysis.historyQuality?.status === 'READY' &&
-              isFreshHistory(cachedHistory, nowMs)) {
-            history = cachedHistory;
-            diagnostics.cachedHistoryHits += 1;
-          }
-        } catch (_) {
-          // A cache read failure must never block the existing history path.
-        }
-      }
-      if (!history) {
-        diagnostics.historyRequests += 1;
-        history = await market.getSymbolHistory(row.symbol, 40);
-      }
+      const history = await centralTechnicalCache.getEngineTechnicalHistory({
+        prisma, brsService, symbol: row.symbol, marketDate: historyMarketDate,
+        minimumCandles: MIN_HISTORY,
+        includeCurrentSession: marketSession.isOpen,
+        historyField: 'valuableHistoryCandles',
+        onCacheHit: () => { diagnostics.cachedHistoryHits += 1; },
+        onSupplement: () => { diagnostics.historyRequests += 1; }
+      });
       assertEvaluationRun(runId);
       if (!isFreshHistory(history, nowMs)) { diagnostics.invalidHistory += 1; continue; }
       if (marketSession.isOpen && !historyContainsCurrentMarketDay(history, now)) { diagnostics.missingCurrentDayHistory += 1; continue; }
