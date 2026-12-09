@@ -72,7 +72,7 @@ async function updateIntradayScalpingOpportunities({
     .slice(0, Number.isFinite(Number(maxSymbols)) ? Math.max(1, Math.trunc(Number(maxSymbols))) : snapshotCandidates.length);
 
   const opportunities = [];
-  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, cachedHistoryHits: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], snapshotFlowSamples: [], levelRejects: {}, levelRejectSamples: [], relativeStrengthEvaluations: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
+  const diagnostics = { considered: ranked.length, scanBatches: Math.ceil(ranked.length / SCAN_BATCH_SIZE), freshSnapshotSymbols: snapshotCandidates.length, invalidSymbolsSkipped, historyFetchFailures: 0, cachedHistoryHits: 0, enoughHistory: 0, invalidCandlesSkipped: 0, volumeBaseline: 0, setups: 0, levelsValid: 0, relativeStrengthValid: 0, relativeStrengthRejected: 0, setupRejects: {}, relativeStrengthDiagnostics: {}, rejectedSymbolSamples: [], snapshotFlowSamples: [], snapshotTimingRejectSamples: [], levelRejects: {}, levelRejectSamples: [], relativeStrengthEvaluations: [], scoreRejected: 0, rewardRiskRejected: 0, accepted: 0, rejects: {} };
   const reject = reason => { const key = reason || 'UNKNOWN'; diagnostics.rejects[key] = (diagnostics.rejects[key] || 0) + 1; };
 
   for (let batchOffset = 0; batchOffset < ranked.length; batchOffset += SCAN_BATCH_SIZE) {
@@ -125,6 +125,11 @@ async function updateIntradayScalpingOpportunities({
       onReject: reason => {
         const key = reason || 'UNKNOWN_SETUP_REJECTION';
         diagnostics.setupRejects[key] = (diagnostics.setupRejects[key] || 0) + 1;
+        if (['SNAPSHOT_GAP_INVALID', 'STALE_RECENT_SNAPSHOTS', 'SNAPSHOT_WINDOW_EXCEEDED', 'INSUFFICIENT_TIMESTAMPED_SNAPSHOTS'].includes(key) && diagnostics.snapshotTimingRejectSamples.length < 250) {
+          const recent = snapshots.slice(-4);
+          const timestamps = recent.map(row => Number(row.timestamp));
+          diagnostics.snapshotTimingRejectSamples.push({ symbol: item.symbol, reason: key, timestamps, gapsMs: timestamps.slice(1).map((value, index) => value - timestamps[index]), newestAgeMs: timestamps.length ? now - timestamps[timestamps.length - 1] : null, snapshotCount: snapshots.length });
+        }
         if (diagnostics.rejectedSymbolSamples.length < 100) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'setup', reason: key });
         if (key === 'NON_POSITIVE_REAL_FLOW' && diagnostics.snapshotFlowSamples.length < 500) {
           diagnostics.snapshotFlowSamples.push({ symbol: item.symbol, snapshots: snapshots.slice(-4).map(row => ({ timestamp: row.timestamp, lastPrice: finite(row.lastPrice), realBuyVolume: finite(row.realBuyVolume), realSellVolume: finite(row.realSellVolume) })) });
