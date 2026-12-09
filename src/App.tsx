@@ -461,6 +461,7 @@ const App: React.FC = () => {
   const marketIndexCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const notificationRefreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const unsubscribeGlobalSettingsRef = useRef<(() => void) | null>(null);
+  const siteVisitRecordedUserIdRef = useRef<string | null>(null);
 
   const { addNotification } = useNotification();
 
@@ -548,24 +549,35 @@ const App: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
+    const userId = currentUser?.id == null ? null : String(currentUser.id);
 
     const visit = async () => {
-      if (!mounted || !currentUser) return;
-      try { await recordSiteVisit(); } catch (error) { console.warn('[SiteAnalytics] visit failed:', error); }
+      if (!mounted || !userId || siteVisitRecordedUserIdRef.current === userId) return;
+      // Guard the authenticated session before the request so rerenders and StrictMode
+      // effect replays cannot create duplicate visit records.
+      siteVisitRecordedUserIdRef.current = userId;
+      try {
+        await recordSiteVisit();
+      } catch (error) {
+        if (siteVisitRecordedUserIdRef.current === userId) siteVisitRecordedUserIdRef.current = null;
+        console.warn('[SiteAnalytics] visit failed:', error);
+      }
     };
     const heartbeat = async () => {
-      if (!mounted || !currentUser) return;
+      if (!mounted || !userId) return;
       try { await sendSiteHeartbeat(); } catch (error) { console.warn('[SiteAnalytics] heartbeat failed:', error); }
     };
 
-    if (currentUser) {
+    if (userId) {
       void visit();
       void heartbeat();
+    } else {
+      siteVisitRecordedUserIdRef.current = null;
     }
 
     const timer = window.setInterval(heartbeat, TIMING.PRESENCE_INTERVAL);
     return () => { mounted = false; window.clearInterval(timer); };
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     const handleGlobalUnauthorized = () => {
