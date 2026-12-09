@@ -80,9 +80,7 @@ async function updateIntradayScalpingOpportunities({
     const batch = ranked.slice(batchOffset, batchOffset + SCAN_BATCH_SIZE);
     for (const item of batch) {
     const snapshots = snapshotHistory.getSymbolSnapshots(item.symbol, { now });
-    let descending = null;
-    try {
-      descending = await centralTechnicalCache.getEngineTechnicalHistory({
+    const descending = await centralTechnicalCache.getEngineTechnicalHistory({
         prisma, brsService, symbol: item.symbol, marketDate,
         minimumCandles: MIN_DAILY_CANDLES,
         historyField: 'scalpingHistoryCandles',
@@ -90,12 +88,6 @@ async function updateIntradayScalpingOpportunities({
         onSupplement: () => { diagnostics.historySupplementRequests = (diagnostics.historySupplementRequests || 0) + 1; },
         onSupplementError: error => { diagnostics.historyFetchFailures += 1; reject('DAILY_HISTORY_BACKFILL_FAILED'); }
       });
-    } catch (error) {
-      diagnostics.historyFetchFailures += 1;
-      reject('CENTRAL_TECHNICAL_HISTORY_UNAVAILABLE');
-      console.warn('[SCALPING INTRADAY ENGINE] Central technical history unavailable for ' + item.symbol + ': ' + error.message);
-      descending = [];
-    }
     const sourceRows = Array.isArray(descending) ? descending : [];
     const validDescending = sourceRows.filter(isValidDailyCandle);
     diagnostics.invalidCandlesSkipped += sourceRows.length - validDescending.length;
