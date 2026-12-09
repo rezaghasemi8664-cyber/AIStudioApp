@@ -573,6 +573,9 @@ async function getEngineTechnicalHistory({
     // Record before contacting BRS. The in-memory gate covers deployments
     // without an active cache version; the payload marker survives restarts.
     engineHistoryAttemptAt.set(key, Date.now());
+    if (engineHistoryAttemptAt.size > 5000) {
+      engineHistoryAttemptAt.delete(engineHistoryAttemptAt.keys().next().value);
+    }
     if (activeVersion) {
       const marker = JSON.stringify({ ...previousAnalysis, historySupplementAttemptAt: new Date().toISOString() });
       await prisma.marketTechnicalCacheSymbol.upsert({
