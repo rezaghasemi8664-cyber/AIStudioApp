@@ -171,8 +171,11 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
       const missing = pending.filter(row => !existingSymbols.has(row.symbol));
       if (missing.length) await prisma.scalpingSnapshotHistory.createMany({ data: missing });
     }
+  }
 
-    // Only after SQL Server has acknowledged the batch do snapshots enter memory.
+  // In production this point is reached only after SQL Server acknowledges the batch.
+  // The test-only adapter intentionally keeps the historical in-memory behavior.
+  if (pending.length) {
     for (const row of pending) {
       const history = histories.get(row.symbol) || [];
       const previous = history[history.length - 1];
