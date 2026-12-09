@@ -1,7 +1,6 @@
 'use strict';
 
 // Independent analysis engine. It intentionally does not import the scalping engine.
-const market = require('./sharedMarket.service.cjs');
 const codal = require('./codalIntelligence.service.cjs');
 const fundamentalAnalysis = require('./fundamental-analysis.v2.service.cjs');
 const prisma = require('../config/prisma.cjs');
