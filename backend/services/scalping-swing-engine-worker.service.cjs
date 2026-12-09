@@ -76,11 +76,10 @@ async function updateSwingScalpingOpportunities({
       descending = await centralTechnicalCache.getEngineTechnicalHistory({
         prisma, brsService, symbol: item.symbol, marketDate,
         minimumCandles: MIN_DAILY_CANDLES,
-        historyField: 'scalpingHistoryCandles'
+        historyField: 'scalpingHistoryCandles',
+        onCacheHit: () => { diagnostics.cachedHistoryHits += 1; },
+        onSupplement: () => { diagnostics.historySupplementRequests = (diagnostics.historySupplementRequests || 0) + 1; }
       });
-      if (Array.isArray(descending) && descending.length >= MIN_DAILY_CANDLES) {
-        diagnostics.cachedHistoryHits += 1;
-      }
     } catch (error) {
       diagnostics.historyFetchFailures += 1;
       reject('CENTRAL_TECHNICAL_HISTORY_UNAVAILABLE');
