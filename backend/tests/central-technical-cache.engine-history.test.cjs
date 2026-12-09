@@ -29,7 +29,6 @@ function makePrisma({ cachedCandles = [], storedCandles = [] } = {}) {
         symbol: 'AAA', candleCount: cachedCandles.length,
         calculatedAt: new Date(), payloadJson: JSON.stringify({
           analysisHistoryCandles: cachedCandles.slice(0, 120),
-          analysisHistoryCandles: cachedCandles.slice(0, 120),
           scalpingHistoryCandles: cachedCandles,
           valuableHistoryCandles: cachedCandles.slice(0, 40),
           historyQuality: { status: 'LIMITED_HISTORY' }
