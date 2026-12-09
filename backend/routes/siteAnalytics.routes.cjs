@@ -7,7 +7,7 @@ const { recordVisit, heartbeat, getTodayStats } = require('../services/siteAnaly
 
 router.post('/visit', auth.optionalAuth, (req, res) => {
   try {
-    const result = recordVisit({ visitorId: req.cookies?.roniyaVisitorId, user: req.user });
+    const result = recordVisit({ visitorId: req.cookies?.roniyaVisitorId, sessionId: req.cookies?.roniyaLoginSessionId, user: req.user });
     res.cookie('roniyaVisitorId', result.visitorId, {
       httpOnly: true,
       sameSite: 'lax',
@@ -15,6 +15,7 @@ router.post('/visit', auth.optionalAuth, (req, res) => {
       maxAge: 365 * 24 * 60 * 60 * 1000,
       path: '/',
     });
+    res.cookie('roniyaLoginSessionId', result.sessionId, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/', });
     res.json({ success: true, data: result });
   } catch (error) {
     console.error('[SITE_ANALYTICS] visit failed:', error.message);

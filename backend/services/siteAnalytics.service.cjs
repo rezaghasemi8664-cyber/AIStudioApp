@@ -45,7 +45,7 @@ function createVisitorId() {
   return crypto.randomBytes(16).toString('hex');
 }
 
-function recordVisit({ visitorId, user }) {
+function recordVisit({ visitorId, sessionId, user }) {
   if (!user || !(user.userId || user.id)) {
     return { visitorId: visitorId || null, timestamp: new Date().toISOString(), ignored: true };
   }
@@ -56,13 +56,28 @@ function recordVisit({ visitorId, user }) {
   if (!store.days[day]) store.days[day] = { total: 0, unique: 0, visitors: {}, events: [], online: {} };
 
   const id = visitorId || createVisitorId();
+  const loginSessionId = sessionId || createVisitorId();
+  const userId = String(user.userId || user.id);
   const now = new Date().toISOString();
-  const existing = store.days[day].visitors[id];
+  const currentDay = store.days[day];
+  currentDay.sessions = currentDay.sessions && typeof currentDay.sessions === 'object' ? currentDay.sessions : {};
+  const sessionKey = `${userId}:${loginSessionId}`;
+  if (currentDay.sessions[sessionKey]) {
+    return { visitorId: id, sessionId: loginSessionId, timestamp: currentDay.sessions[sessionKey].visitedAt, duplicate: true };
+  }
+  const existing = currentDay.visitors[id];
 
   if (!existing) {
     store.days[day].unique += 1;
   }
 
+  currentDay.sessions[sessionKey] = { userId, sessionId: loginSessionId, visitedAt: now };
+  const sessionEntries = Object.entries(currentDay.sessions);
+  if (sessionEntries.length > 5000) {
+    for (const [key] of sessionEntries.sort((a, b) => Date.parse(a[1].visitedAt) - Date.parse(b[1].visitedAt)).slice(0, sessionEntries.length - 5000)) {
+      delete currentDay.sessions[key];
+    }
+  }
   store.days[day].total += 1;
   store.days[day].visitors[id] = {
     id,
@@ -75,7 +90,7 @@ function recordVisit({ visitorId, user }) {
   store.days[day].events.push({ id: crypto.randomBytes(8).toString('hex'), visitorId: id, username: user?.username || user?.email || null, userId: user?.userId || user?.id || null, visitedAt: now });
   if (store.days[day].events.length > 5000) store.days[day].events = store.days[day].events.slice(-5000);
   writeStore(store);
-  return { visitorId: id, timestamp: now };
+  return { visitorId: id, sessionId: loginSessionId, timestamp: now, duplicate: false };
 }
 
 function heartbeat({ visitorId, user }) {
