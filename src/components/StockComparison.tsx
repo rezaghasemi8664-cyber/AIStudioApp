@@ -6,6 +6,7 @@ import { useNotification } from './NotificationSystem';
 import { ClipboardDocumentIcon } from './Icons';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { compareDeterministicStocks, type DeterministicComparisonResult, type DeterministicComparisonRow } from '../services/stockComparisonDataService';
+import { formatPortfolioDate } from '../utils/portfolioDate';
 
 interface StockComparisonProps { currentUser: StoredUser; isOnline: boolean; }
 
@@ -435,9 +436,9 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                 <ResponsiveContainer width="100%" height="100%">
                                     <LineChart data={historicalChartData}>
                                         <CartesianGrid strokeDasharray="3 3" />
-                                        <XAxis dataKey="date" type="category" allowDuplicatedCategory={false} />
+                                        <XAxis dataKey="date" type="category" allowDuplicatedCategory={false} tickFormatter={(value) => formatPortfolioDate(String(value))} />
                                         <YAxis domain={['auto', 'auto']} />
-                                        <Tooltip formatter={(value) => formatNumber(Number(value), 0)} />
+                                        <Tooltip labelFormatter={(label) => formatPortfolioDate(String(label))} formatter={(value) => formatNumber(Number(value), 0)} />
                                         {sortedRows.map((row) => <Line key={row.symbol} type="monotone" dataKey={`series${sortedRows.indexOf(row)}`} name={row.symbol} dot={false} strokeWidth={2} connectNulls />)}
                                     </LineChart>
                                 </ResponsiveContainer>
