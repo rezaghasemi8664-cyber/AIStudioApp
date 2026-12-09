@@ -366,6 +366,14 @@ const ProfessionalScreener: React.FC = () => {
       </div>
 
       <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای ذخیره‌شده</h2><p className="text-xs text-slate-500">در مرورگر شما ذخیره می‌شوند و وابسته به AI نیستند.</p></div>
+          <div className="flex gap-2"><input value={presetName} onChange={(e) => setPresetName(e.target.value)} placeholder="نام فیلتر جدید" className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-200" /><button onClick={savePreset} disabled={!presetName.trim()} className="rounded-xl bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-300 disabled:opacity-40">ذخیره</button></div>
+        </div>
+        {presets.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{presets.map((preset) => <div key={preset.id} className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03]"><button onClick={() => applyPreset(preset)} className="px-3 py-2 text-xs font-bold text-slate-300">{preset.label}</button><button onClick={() => removePreset(preset.id)} className="px-2 py-2 text-xs text-rose-300" aria-label={`حذف ${preset.label}`}>×</button></div>)}</div>}
+      </div>
+
+      <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای آماده بازار</h2><p className="text-xs text-slate-500">این فهرست‌ها مستقل‌اند؛ فیلترساز اختصاصی روی کل نمادهای کش ALL SYMBOLS اجرا می‌شود.</p></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; const active = selectedFilterId === item.id; return <button type="button" key={item.id} onClick={() => setSelectedFilterId(item.id)} aria-pressed={active} style={{ backgroundColor: palette, borderColor: active ? '#0f172a' : 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: active ? '0 0 0 3px rgba(56,189,248,0.35)' : '0 2px 7px rgba(15,23,42,0.12)' }} className="w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold transition hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-sky-400">{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></button>; })}</div></div>
@@ -410,14 +418,6 @@ const ProfessionalScreener: React.FC = () => {
             </table>
           </div>
         )}
-      </div>
-
-      <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای ذخیره‌شده</h2><p className="text-xs text-slate-500">در مرورگر شما ذخیره می‌شوند و وابسته به AI نیستند.</p></div>
-          <div className="flex gap-2"><input value={presetName} onChange={(e) => setPresetName(e.target.value)} placeholder="نام فیلتر جدید" className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-200" /><button onClick={savePreset} disabled={!presetName.trim()} className="rounded-xl bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-300 disabled:opacity-40">ذخیره</button></div>
-        </div>
-        {presets.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{presets.map((preset) => <div key={preset.id} className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03]"><button onClick={() => applyPreset(preset)} className="px-3 py-2 text-xs font-bold text-slate-300">{preset.label}</button><button onClick={() => removePreset(preset.id)} className="px-2 py-2 text-xs text-rose-300" aria-label={`حذف ${preset.label}`}>×</button></div>)}</div>}
       </div>
     </section>
   );
