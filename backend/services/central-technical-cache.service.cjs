@@ -499,6 +499,7 @@ async function getActiveTechnicalSnapshot(prisma, symbol) {
 
 
 const engineHistoryInFlight = new Map();
+const engineHistoryAttemptAt = new Map();
 const ENGINE_HISTORY_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 
 function toEngineCandle(row) {
@@ -556,9 +557,10 @@ async function getEngineTechnicalHistory({
     if (existingRow?.payloadJson) {
       try { previousAnalysis = JSON.parse(existingRow.payloadJson); } catch (_) {}
     }
-    const lastAttempt = Date.parse(previousAnalysis.historySupplementAttemptAt || '');
-    const inCooldown = Number.isFinite(lastAttempt) &&
-      Date.now() - lastAttempt < ENGINE_HISTORY_RETRY_COOLDOWN_MS;
+    const persistedAttempt = Date.parse(previousAnalysis.historySupplementAttemptAt || '');
+    const memoryAttempt = engineHistoryAttemptAt.get(key) || 0;
+    const lastAttempt = Math.max(Number.isFinite(persistedAttempt) ? persistedAttempt : 0, memoryAttempt);
+    const inCooldown = lastAttempt > 0 && Date.now() - lastAttempt < ENGINE_HISTORY_RETRY_COOLDOWN_MS;
     if (inCooldown) {
       const rows = await prisma.marketDaily.findMany({
         where: { symbol: name, date: { lt: supplementCutoff } },
@@ -568,8 +570,9 @@ async function getEngineTechnicalHistory({
       return rows.filter(isValidDailyCandle).map(toEngineCandle);
     }
 
-    // Persist the attempt timestamp before contacting BRS. This suppresses
-    // repeated retries across worker cycles and process restarts.
+    // Record before contacting BRS. The in-memory gate covers deployments
+    // without an active cache version; the payload marker survives restarts.
+    engineHistoryAttemptAt.set(key, Date.now());
     if (activeVersion) {
       const marker = JSON.stringify({ ...previousAnalysis, historySupplementAttemptAt: new Date().toISOString() });
       await prisma.marketTechnicalCacheSymbol.upsert({
