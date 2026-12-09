@@ -127,12 +127,12 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
     const realBuyVolume = finite(item && item.realBuyVolume);
     const realSellVolume = finite(item && item.realSellVolume);
     if (!symbol) { reject('MISSING_SYMBOL', { symbol: null }); continue; }
-    if (seenSymbols.has(symbol)) { reject('DUPLICATE_SYMBOL_IN_SNAPSHOT', { symbol }); continue; }
-    seenSymbols.add(symbol);
     if (!(lastPrice > 0)) { reject('INVALID_LAST_PRICE', { symbol, lastPrice: item && item.lastPrice }); continue; }
     if (realBuyVolume === null || realSellVolume === null) { reject('MISSING_REAL_FLOW_COUNTER', { symbol, realBuyVolume: item && item.realBuyVolume, realSellVolume: item && item.realSellVolume }); continue; }
     if (realBuyVolume < 0 || realSellVolume < 0) { reject('NEGATIVE_REAL_FLOW_COUNTER', { symbol, realBuyVolume, realSellVolume }); continue; }
     if (realBuyVolume + realSellVolume <= 0) { reject('ZERO_REAL_FLOW_COUNTERS', { symbol, realBuyVolume, realSellVolume }); continue; }
+    if (seenSymbols.has(symbol)) { reject('DUPLICATE_SYMBOL_IN_SNAPSHOT', { symbol }); continue; }
+    seenSymbols.add(symbol);
 
     const history = histories.get(symbol) || [];
     const previous = history[history.length - 1];
