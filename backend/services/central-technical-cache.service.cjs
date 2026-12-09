@@ -534,7 +534,9 @@ async function getEngineTechnicalHistory({
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
   const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 :
     historyField === 'scalpingHistoryCandles' ? 60 : Math.max(1, Number(minimumCandles) || 50);
-  const historyLimit = Math.max(2, Math.min(500, Number(minimumCandles) || CACHE_HISTORY_CANDLES));
+  const historyLimit = historyField === 'analysisHistoryCandles'
+    ? Math.max(2, Math.min(500, Number(minimumCandles) || 50))
+    : CACHE_HISTORY_CANDLES;
   const validCached = cachedRows.filter(isValidDailyCandle)
     .filter(row => new Date(row.date).getTime() < cutoff.getTime());
   const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
