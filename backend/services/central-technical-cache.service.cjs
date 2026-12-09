@@ -512,7 +512,8 @@ function toEngineCandle(row) {
 
 async function getEngineTechnicalHistory({
   prisma, brsService, symbol, marketDate, minimumCandles = 50,
-  includeCurrentSession = false, historyField = 'scalpingHistoryCandles'
+  includeCurrentSession = false, historyField = 'scalpingHistoryCandles',
+  onCacheHit, onSupplement
 }) {
   const name = String(symbol || '').trim();
   if (!name) return [];
@@ -527,6 +528,7 @@ async function getEngineTechnicalHistory({
   if (validCached.length >= minimumCandles && (!includeCurrentSession ||
       Number(snapshot?.analysis?.historyQuality?.currentSessionCandleStatus === 'AVAILABLE') ||
       cachedHasCurrent)) {
+    if (typeof onCacheHit === 'function') onCacheHit();
     return validCached;
   }
 
@@ -574,6 +576,7 @@ async function getEngineTechnicalHistory({
 
     let result;
     try {
+      if (typeof onSupplement === 'function') onSupplement();
       result = await ensureSymbolHistory({
         prisma, brsService, symbol: name, marketDate: date, currentSymbol
       });
