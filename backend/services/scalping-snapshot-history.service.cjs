@@ -114,6 +114,7 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
   const rejectionReasons = {};
   const rejectedSamples = [];
   const pending = [];
+  const seenSymbols = new Set();
   const reject = (reason, sample) => {
     rejected += 1;
     rejectionReasons[reason] = (rejectionReasons[reason] || 0) + 1;
@@ -126,6 +127,8 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
     const realBuyVolume = finite(item && item.realBuyVolume);
     const realSellVolume = finite(item && item.realSellVolume);
     if (!symbol) { reject('MISSING_SYMBOL', { symbol: null }); continue; }
+    if (seenSymbols.has(symbol)) { reject('DUPLICATE_SYMBOL_IN_SNAPSHOT', { symbol }); continue; }
+    seenSymbols.add(symbol);
     if (!(lastPrice > 0)) { reject('INVALID_LAST_PRICE', { symbol, lastPrice: item && item.lastPrice }); continue; }
     if (realBuyVolume === null || realSellVolume === null) { reject('MISSING_REAL_FLOW_COUNTER', { symbol, realBuyVolume: item && item.realBuyVolume, realSellVolume: item && item.realSellVolume }); continue; }
     if (realBuyVolume < 0 || realSellVolume < 0) { reject('NEGATIVE_REAL_FLOW_COUNTER', { symbol, realBuyVolume, realSellVolume }); continue; }
@@ -157,9 +160,6 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
       const existingSymbols = new Set(existing.map(row => row.symbol));
       const missing = pending.filter(row => !existingSymbols.has(row.symbol));
       if (missing.length) await prisma.scalpingSnapshotHistory.createMany({ data: missing });
-      if (existingSymbols.size === 0 && missing.length === pending.length) {
-        // The retry above succeeded, so the original error was not a duplicate.
-      }
     }
 
     // Only after SQL Server has acknowledged the batch do snapshots enter memory.
