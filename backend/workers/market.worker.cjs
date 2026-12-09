@@ -734,7 +734,7 @@ async function runMarketWorker(io = null) {
     ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots }))
     : false;
   const swingUpdated = effectiveOpen
-    ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, marketIndexSnapshots, getTechnicalSnapshot: symbol => centralTechnicalCache.getActiveTechnicalSnapshot(prisma, symbol) }))
+    ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, marketIndexSnapshots }))
     : false;
   if (effectiveOpen && intradayUpdated && swingUpdated) scalpingWorkerStatus.markCompleted(0);
   if (intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
