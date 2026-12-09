@@ -510,7 +510,7 @@ async function analyzeStock(params = {}) {
   const symbol = String(params.symbol || params.stock || '').trim();
   if (!symbol) throw Object.assign(new Error('نماد سهم برای تحلیل مشخص نیست.'), { statusCode: 400, code: 'SYMBOL_REQUIRED' });
 
-  const historyCount = Math.max(50, Math.min(500, Number(params.historyCount ?? params.dailyCount ?? 120)));
+  const historyCount = Math.max(50, Math.min(500, Number(params.historyCount ?? params.dailyCount ?? 50)));
 
   // /api/analyze/stock calls this service directly, without the controller
   // context. Therefore Fundamental data must be resolved here when the caller
@@ -644,6 +644,14 @@ async function analyzeStock(params = {}) {
     dailySummary: marketData.dailySummary,
     adjustedDailyCandle: marketData.adjustedDailyCandle,
     indicators: result.indicators,
+    // This is the raw-candle cache diagnostic. It is intentionally separate
+    // from technicalCache above, which describes cached indicator calculations.
+    technicalHistoryCache: {
+      source: data.sources?.history || 'unknown',
+      cacheHit: data.meta?.history?.cacheHit === true,
+      centralSupplementAttempted: data.meta?.history?.centralSupplementAttempted === true,
+      candleCount: data.candles.length,
+    },
     technicalCache: {
       used: !!cacheResult.analysis,
       reason: cacheResult.reason,

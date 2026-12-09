@@ -13,6 +13,7 @@ var prisma = require('../config/prisma.cjs');
 var marketHistoryDates = require('./market-daily-history.service.cjs');
 var sharedMarket = require('./sharedMarket.service.cjs');
 var allSymbolsSnapshot = require('./allSymbolsSnapshot.service.cjs');
+var centralTechnicalCache = require('./central-technical-cache.service.cjs');
 var codal = require('./codal.provider.cjs');
 var fundamental = require('./fundamental-analysis.v2.service.cjs');
 
@@ -500,26 +501,40 @@ async function getMarketData(symbol, options) {
       }
     : null;
 
-  // Read central raw history first. Only an insufficient symbol triggers a
-  // one-off BRS recovery; healthy symbols remain fully cache/DB-only.
+  // Raw technical candles are served by the central technical cache.
+  // Cache misses/short histories are supplemented only inside that service,
+  // with per-symbol in-flight deduplication and a persisted retry cooldown.
+  var historyCacheHit = false;
+  var historySupplementAttempted = false;
+  var marketDate = new Date(tehranDateKey(new Date()) + 'T00:00:00.000Z');
   var results = await Promise.all([
     getMarketResult(symbolClean),
-    sharedMarket.getSymbolHistory(symbolClean, historyCount),
+    centralTechnicalCache.getEngineTechnicalHistory({
+      prisma: prisma,
+      brsService: brs,
+      symbol: symbolClean,
+      marketDate: marketDate,
+      minimumCandles: historyCount,
+      historyField: 'analysisHistoryCandles',
+      onCacheHit: function () { historyCacheHit = true; },
+      onSupplement: function () { historySupplementAttempted = true; }
+    }),
     sharedMarket.getAdjustedSymbolHistory(symbolClean, historyCount),
     suppliedFundamental || getFundamentalData(symbolClean)
   ]);
 
   var marketResult = results[0];
-  var initialHistoryRows = Array.isArray(results[1]) ? results[1] : [];
-  var recoveredHistory = await recoverIncompleteHistory({
-    symbol: symbolClean,
-    historyCount: historyCount,
-    historyRows: initialHistoryRows
-  });
-  var historyRows = recoveredHistory.rows;
+  var historyRows = Array.isArray(results[1]) ? results[1] : [];
   var historyResult = {
-    data: historyRows.slice().reverse(),
-    _meta: recoveredHistory.meta
+    data: historyRows,
+    _meta: {
+      source: historyCacheHit ? 'MarketTechnicalCache' : 'CentralTechnicalCacheService',
+      stored: true,
+      count: historyRows.length,
+      cacheHit: historyCacheHit,
+      centralSupplementAttempted: historySupplementAttempted,
+      fallback: { used: false }
+    }
   };
   var adjustedHistoryRows = Array.isArray(results[2]) ? results[2] : [];
   var adjustedHistoryResult = {
@@ -547,7 +562,7 @@ async function getMarketData(symbol, options) {
     dataQuality: buildQuality(candles, history, marketResult, fundamentalStatus, historyMeta, fundamentalAnalysis),
     sources: {
       market: getMeta(marketResult) && getMeta(marketResult).source === 'all-symbols-snapshot' ? 'AllSymbolsSnapshot' : 'BRS',
-      history: 'MarketDaily',
+      history: historyCacheHit ? 'MarketTechnicalCache' : 'CentralTechnicalCacheService',
       adjustedHistory: 'MarketDailyAdjusted',
       fundamental: fundamentalStatus,
       fundamentalRequest: fundamentalResult.error

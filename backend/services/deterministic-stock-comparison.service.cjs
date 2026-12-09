@@ -90,7 +90,7 @@ async function compareStocksDeterministic(params = {}) {
   if (symbols.length < (allowSingle ? 1 : 2)) throw Object.assign(new Error('حداقل دو نماد برای مقایسه لازم است.'), { statusCode: 400, code: 'COMPARE_SYMBOLS_REQUIRED' });
   if (symbols.length > 5) throw Object.assign(new Error('حداکثر پنج نماد را می‌توان همزمان مقایسه کرد.'), { statusCode: 400, code: 'COMPARE_SYMBOLS_LIMIT' });
 
-  const historyCount = Math.max(50, Math.min(500, Number(params.historyCount ?? params.dailyCount ?? 120)));
+  const historyCount = Math.max(120, Math.min(500, Number(params.historyCount ?? params.dailyCount ?? 120)));
   const results = await Promise.all(symbols.map(async symbol => {
     try {
       return { symbol, result: await analyzeStock({ symbol, historyCount, lookback: params.lookback, rsiPeriod: params.rsiPeriod }) };

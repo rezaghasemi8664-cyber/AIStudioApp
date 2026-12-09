@@ -40,13 +40,14 @@ function toNonNegativeBigInt(value) {
   return Number.isFinite(number) && number > 0 ? BigInt(Math.trunc(number)) : BigInt(0);
 }
 
-async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentSymbol }) {
+async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentSymbol, historyLimit = CACHE_HISTORY_CANDLES }) {
+  const requestedHistoryLimit = Math.max(2, Math.min(500, Math.trunc(Number(historyLimit) || CACHE_HISTORY_CANDLES)));
   const currentVolume = currentSymbol && currentSymbol.volume;
   const cutoff = nextUtcDate(marketDate);
   let rows = await prisma.marketDaily.findMany({
     where: { symbol, date: { lt: cutoff } },
     orderBy: { date: 'desc' },
-    take: CACHE_HISTORY_CANDLES,
+    take: requestedHistoryLimit,
     select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
   });
   let currentCandle = rows.find(row =>
@@ -96,7 +97,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
     }
   }
 
-  const needsHistory = rows.filter(isValidDailyCandle).length < CACHE_HISTORY_CANDLES;
+  const needsHistory = rows.filter(isValidDailyCandle).length < requestedHistoryLimit;
   const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
 
   let historyProviderStatus = 'OK';
@@ -107,7 +108,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   if (needsHistory || needsCurrentCandle) {
     let history = null;
     try {
-      const response = await brsService.getSymbolHistory(symbol, CACHE_HISTORY_CANDLES);
+      const response = await brsService.getSymbolHistory(symbol, requestedHistoryLimit);
       history = response && Array.isArray(response.data) ? response.data : null;
       if (!history) throw new Error('INVALID_BRS_HISTORY_RESPONSE:' + symbol);
     } catch (error) {
@@ -166,7 +167,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
       rows = await prisma.marketDaily.findMany({
         where: { symbol, date: { lt: cutoff } },
         orderBy: { date: 'desc' },
-        take: CACHE_HISTORY_CANDLES,
+        take: requestedHistoryLimit,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
     }
@@ -295,6 +296,12 @@ async function buildAndPublishTechnicalCache({
         value: Number(candle.value || 0),
         trades: Number(candle.trades || 0)
       }));
+      const analysisHistoryCandles = validCandles.slice(-CACHE_HISTORY_CANDLES).reverse().map(candle => ({
+        date: new Date(candle.date).toISOString(),
+        open: Number(candle.open), high: Number(candle.high), low: Number(candle.low),
+        close: Number(candle.close), volume: Number(candle.volume),
+        value: Number(candle.value || 0), trades: Number(candle.trades || 0)
+      }));
       const valuableHistoryCandles = validCandles.slice(-40).reverse().map(candle => ({
         date: new Date(candle.date).toISOString(),
         open: Number(candle.open),
@@ -305,6 +312,7 @@ async function buildAndPublishTechnicalCache({
       }));
       const enrichedAnalysis = {
         ...analysis,
+        analysisHistoryCandles,
         valuableHistoryCandles,
         scalpingHistoryCandles,
         historySignature,
@@ -524,7 +532,11 @@ async function getEngineTechnicalHistory({
   const snapshot = await getActiveTechnicalSnapshot(prisma, name);
   const cachedAnalysis = snapshot?.analysis || {};
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
-  const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 : 60;
+  const requiredCacheCandles = historyField === 'valuableHistoryCandles' ? 40 :
+    historyField === 'scalpingHistoryCandles' ? 60 : Math.max(1, Number(minimumCandles) || 50);
+  const historyLimit = historyField === 'analysisHistoryCandles'
+    ? Math.max(2, Math.min(500, Number(minimumCandles) || 50))
+    : CACHE_HISTORY_CANDLES;
   const validCached = cachedRows.filter(isValidDailyCandle)
     .filter(row => new Date(row.date).getTime() < cutoff.getTime());
   const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
@@ -564,7 +576,7 @@ async function getEngineTechnicalHistory({
     if (inCooldown) {
       const rows = await prisma.marketDaily.findMany({
         where: { symbol: name, date: { lt: supplementCutoff } },
-        orderBy: { date: 'desc' }, take: CACHE_HISTORY_CANDLES,
+        orderBy: { date: 'desc' }, take: historyLimit,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
       return rows.filter(isValidDailyCandle).map(toEngineCandle);
@@ -589,14 +601,14 @@ async function getEngineTechnicalHistory({
     try {
       if (typeof onSupplement === 'function') onSupplement();
       result = await ensureSymbolHistory({
-        prisma, brsService, symbol: name, marketDate: date, currentSymbol
+        prisma, brsService, symbol: name, marketDate: date, currentSymbol, historyLimit
       });
     } catch (error) {
       if (typeof onSupplementError === 'function') onSupplementError(error);
       console.warn('[CENTRAL TECHNICAL CACHE] Engine history supplementation failed:', name, error.message);
       const rows = await prisma.marketDaily.findMany({
         where: { symbol: name, date: { lt: supplementCutoff } },
-        orderBy: { date: 'desc' }, take: CACHE_HISTORY_CANDLES,
+        orderBy: { date: 'desc' }, take: historyLimit,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
       return rows.filter(isValidDailyCandle).map(toEngineCandle);
@@ -612,8 +624,15 @@ async function getEngineTechnicalHistory({
       result.historyProviderStatus !== 'SYMBOL_UNAVAILABLE' ? 'READY' : 'LIMITED_HISTORY';
     const enriched = {
       ...(technical && technical.success === true ? technical : previousAnalysis),
-      valuableHistoryCandles: valid.slice(-40).reverse().map(toEngineCandle),
-      scalpingHistoryCandles: valid.slice(-60).reverse().map(toEngineCandle),
+      analysisHistoryCandles: valid.length >= historyLimit
+        ? valid.slice(-historyLimit).reverse().map(toEngineCandle)
+        : (Array.isArray(previousAnalysis.analysisHistoryCandles) ? previousAnalysis.analysisHistoryCandles : valid.slice().reverse().map(toEngineCandle)),
+      valuableHistoryCandles: valid.length >= 40
+        ? valid.slice(-40).reverse().map(toEngineCandle)
+        : (Array.isArray(previousAnalysis.valuableHistoryCandles) ? previousAnalysis.valuableHistoryCandles : valid.slice().reverse().map(toEngineCandle)),
+      scalpingHistoryCandles: valid.length >= 60
+        ? valid.slice(-60).reverse().map(toEngineCandle)
+        : (Array.isArray(previousAnalysis.scalpingHistoryCandles) ? previousAnalysis.scalpingHistoryCandles : valid.slice().reverse().map(toEngineCandle)),
       historySupplementAttemptAt: new Date().toISOString(),
       historyQuality: {
         status: historyQualityStatus, validCandleCount: valid.length,
