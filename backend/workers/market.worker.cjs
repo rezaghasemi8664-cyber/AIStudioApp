@@ -13,7 +13,6 @@ const centralCache = require('../services/centralMarketCache.service.cjs');
 const scalpingSnapshotHistory = require('../services/scalping-snapshot-history.service.cjs');
 const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
 const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
-const centralTechnicalCache = require('../services/central-technical-cache.service.cjs');
 const { loadMarketIndexSnapshots } = require('../services/scalping-relative-strength.service.cjs');
 
 const {
@@ -732,7 +731,7 @@ async function runMarketWorker(io = null) {
     ? await loadMarketIndexSnapshots(prisma, todayMarketDate)
     : [];
   const intradayUpdated = effectiveOpen
-    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots, getTechnicalSnapshot: symbol => centralTechnicalCache.getActiveTechnicalSnapshot(prisma, symbol) }))
+    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots }))
     : false;
   const swingUpdated = effectiveOpen
     ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, marketIndexSnapshots, getTechnicalSnapshot: symbol => centralTechnicalCache.getActiveTechnicalSnapshot(prisma, symbol) }))
