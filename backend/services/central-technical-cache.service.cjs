@@ -528,9 +528,7 @@ async function getEngineTechnicalHistory({
   const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
   const cacheFresh = cachedLatest >= date.getTime() - 7 * 24 * 60 * 60 * 1000;
   const cachedHasCurrent = validCached.some(row => new Date(row.date).getTime() === date.getTime());
-  if (validCached.length >= Math.max(requiredCacheCandles, Number(minimumCandles) || 0) && cacheFresh && (!includeCurrentSession ||
-      snapshot?.analysis?.historyQuality?.currentSessionCandleStatus === 'AVAILABLE' ||
-      cachedHasCurrent)) {
+  if (validCached.length >= Math.max(requiredCacheCandles, Number(minimumCandles) || 0) && cacheFresh && (!includeCurrentSession || cachedHasCurrent)) {
     if (typeof onCacheHit === 'function') onCacheHit();
     return validCached;
   }
