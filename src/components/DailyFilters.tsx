@@ -304,7 +304,6 @@ const ProfessionalScreener: React.FC = () => {
               </span>
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${dataStatus === 'LIVE' ? 'bg-emerald-500/10 text-emerald-300' : dataStatus === 'CACHED' ? 'bg-amber-500/10 text-amber-300' : 'bg-rose-500/10 text-rose-300'}`}>{dataStatus === 'LIVE' ? 'داده زنده' : dataStatus === 'CACHED' ? 'داده ذخیره‌شده' : 'داده در دسترس نیست'}</span>
             </div>
-            <p className="mt-1 text-xs text-slate-500">غربال نمادها با معیارهای قطعی بازار؛ بدون AI و بدون تولید داده مصنوعی{dataSource ? ` · منبع: ${dataSource}` : ''}</p>
           </div>
         </div>
       </header>
@@ -312,7 +311,7 @@ const ProfessionalScreener: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <article className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 lg:col-span-3">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div><h2 className="font-black text-[var(--color-text-primary)]">معیارهای غربال</h2><p className="text-xs text-slate-500">ترکیب معیارها روی تمام نمادهای snapshot مرکزی ALL SYMBOLS</p></div>
+            <div><h2 className="font-black text-[var(--color-text-primary)]">معیارهای غربال</h2></div>
             <button onClick={reset} className="text-xs font-bold text-sky-300">پاک‌سازی فیلترها</button>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
