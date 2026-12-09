@@ -4,7 +4,8 @@ jest.mock('../config/prisma.cjs', () => ({
   appConfig: {
     findUnique: jest.fn().mockResolvedValue(null),
     upsert: jest.fn().mockResolvedValue({})
-  }
+  },
+  marketCurrent: { findFirst: jest.fn().mockResolvedValue({ marketDate: new Date('2026-10-12T00:00:00.000Z') }) }
 }));
 jest.mock('../services/marketSnapshot.service.cjs', () => ({
   getActiveSnapshot: jest.fn().mockResolvedValue({
@@ -18,6 +19,8 @@ jest.mock('../services/sharedMarket.service.cjs', () => ({
   getSymbolHistory: jest.fn(),
   getActiveTechnicalSnapshot: jest.fn()
 }));
+jest.mock('../services/central-technical-cache.service.cjs', () => ({ getEngineTechnicalHistory: jest.fn().mockResolvedValue([]) }));
+jest.mock('../services/brs.service.cjs', () => ({ getSymbolHistory: jest.fn() }));
 jest.mock('../services/codalIntelligence.service.cjs', () => ({
   getReports: jest.fn()
 }));
@@ -28,6 +31,7 @@ jest.mock('../services/fundamental-analysis.v2.service.cjs', () => ({
 const market = require('../services/sharedMarket.service.cjs');
 const marketSnapshot = require('../services/marketSnapshot.service.cjs');
 const codal = require('../services/codalIntelligence.service.cjs');
+const centralTechnicalCache = require('../services/central-technical-cache.service.cjs');
 const fundamentalAnalysis = require('../services/fundamental-analysis.v2.service.cjs');
 const engine = require('../services/valuableSymbols.engine.cjs');
 const codalService = jest.requireActual('../services/codalIntelligence.service.cjs');
@@ -72,6 +76,7 @@ describe('Codal normalization compatibility', () => {
 describe('valuable symbols freshness guards', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValue([]);
   });
 
   test('accepts a recent price timestamp and rejects missing, future, and expired timestamps', () => {
@@ -116,12 +121,17 @@ describe('valuable symbols freshness guards', () => {
       symbol: 'CACHE', name: 'Cache test', lastPrice: 100, closePrice: 100,
       updatedAt: '2026-10-12T15:00:00.000Z', isStale: false
     }]);
-    market.getActiveTechnicalSnapshot.mockResolvedValue({
-      analysis: { valuableHistoryCandles: history, historyQuality: { status: 'READY' } }
+    centralTechnicalCache.getEngineTechnicalHistory.mockImplementationOnce(async options => {
+      options.onCacheHit();
+      return history;
     });
 
     await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
-    expect(market.getActiveTechnicalSnapshot).toHaveBeenCalledWith('CACHE');
+    expect(centralTechnicalCache.getEngineTechnicalHistory).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: 'CACHE', minimumCandles: 20, includeCurrentSession: false,
+      historyField: 'valuableHistoryCandles'
+    }));
+    expect(market.getActiveTechnicalSnapshot).not.toHaveBeenCalled();
     expect(market.getSymbolHistory).not.toHaveBeenCalled();
     expect(codal.getReports).not.toHaveBeenCalled();
   });
