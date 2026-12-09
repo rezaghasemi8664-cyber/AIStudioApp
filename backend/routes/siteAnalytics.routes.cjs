@@ -1,13 +1,28 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const auth = require('../middlewares/auth.middleware.cjs');
 const { recordVisit, heartbeat, getTodayStats } = require('../services/siteAnalytics.service.cjs');
 
-router.post('/visit', auth.optionalAuth, (req, res) => {
+function ensureLoginSessionId(req, res) {
+  const existing = req.cookies?.roniyaLoginSessionId;
+  if (existing) return existing;
+  const sessionId = crypto.randomBytes(24).toString('hex');
+  const host = String(req.headers.host || '').toLowerCase();
+  const local = host.includes('localhost') || host.startsWith('127.0.0.1');
+  const https = req.secure === true || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+  const secure = !local && https;
+  res.cookie('roniyaLoginSessionId', sessionId, { httpOnly: true, secure, sameSite: secure ? 'none' : 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
+  return sessionId;
+}
+
+
+router.post('/visit', auth, (req, res) => {
   try {
-    const result = recordVisit({ visitorId: req.cookies?.roniyaVisitorId, sessionId: req.cookies?.roniyaLoginSessionId, user: req.user });
+    const sessionId = ensureLoginSessionId(req, res);
+    const result = recordVisit({ visitorId: req.cookies?.roniyaVisitorId, sessionId, user: req.user });
     res.cookie('roniyaVisitorId', result.visitorId, {
       httpOnly: true,
       sameSite: 'lax',
@@ -23,9 +38,10 @@ router.post('/visit', auth.optionalAuth, (req, res) => {
   }
 });
 
-router.post('/heartbeat', auth.optionalAuth, (req, res) => {
+router.post('/heartbeat', auth, (req, res) => {
   try {
-    const result = heartbeat({ visitorId: req.cookies?.roniyaVisitorId, user: req.user });
+    const sessionId = ensureLoginSessionId(req, res);
+    const result = heartbeat({ visitorId: req.cookies?.roniyaVisitorId, sessionId, user: req.user });
     res.cookie('roniyaVisitorId', result.visitorId, {
       httpOnly: true,
       sameSite: 'lax',
