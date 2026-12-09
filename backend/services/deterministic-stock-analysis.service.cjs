@@ -644,6 +644,14 @@ async function analyzeStock(params = {}) {
     dailySummary: marketData.dailySummary,
     adjustedDailyCandle: marketData.adjustedDailyCandle,
     indicators: result.indicators,
+    // This is the raw-candle cache diagnostic. It is intentionally separate
+    // from technicalCache above, which describes cached indicator calculations.
+    technicalHistoryCache: {
+      source: data.sources?.history || 'unknown',
+      cacheHit: data.meta?.history?.cacheHit === true,
+      centralSupplementAttempted: data.meta?.history?.centralSupplementAttempted === true,
+      candleCount: data.candles.length,
+    },
     technicalCache: {
       used: !!cacheResult.analysis,
       reason: cacheResult.reason,
