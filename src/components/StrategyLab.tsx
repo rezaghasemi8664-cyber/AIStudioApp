@@ -227,7 +227,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
           آزمایشگاه استراتژی و بک‌تست
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-          اجرای آزمایش تاریخی کاملاً قطعی روی داده واقعی.
+          ساخت و مقایسه ۱۲ خانواده استراتژی روی کل بازار، فقط با تاریخچه ذخیره‌شده رونیا.
         </p>
       </div>
 
@@ -271,7 +271,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
       <form onSubmit={run} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-8 gap-3">
         <label className="lg:col-span-2 text-sm font-semibold">نوع استراتژی
           <select value={strategyType} onChange={e => setStrategyType(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent">
-            <option value="sma-crossover">۱. تقاطع میانگین متحرک (SMA / EMA)</option><option value="adx-dmi">۳. روند ADX/DMI</option><option value="macd">۴. MACD</option><option value="rsi">۵. RSI</option><option value="roc-momentum">۶. شتاب ROC</option><option value="donchian-breakout">۷. شکست دونچیان</option><option value="bollinger-squeeze">۸. شکست فشردگی بولینگر</option><option value="bollinger-mean-reversion">۹. بازگشت بولینگر</option><option value="stochastic-mean-reversion">۱۰. بازگشت استوکاستیک</option><option value="volume-confirmed-trend">۱۱. روند با تأیید حجم</option><option value="atr-trailing-stop">۱۲. حدضرر شناور ATR</option><option value="custom">استراتژی ترکیبی سفارشی</option>
+            <option value="sma-crossover">۱. تقاطع میانگین متحرک (SMA / EMA)</option><option value="adx-dmi">۲. روند ADX/DMI</option><option value="macd">۳. MACD</option><option value="rsi">۴. RSI</option><option value="roc-momentum">۵. شتاب ROC</option><option value="donchian-breakout">۶. شکست دونچیان</option><option value="bollinger-squeeze">۷. شکست فشردگی بولینگر</option><option value="bollinger-mean-reversion">۸. بازگشت بولینگر</option><option value="stochastic-mean-reversion">۹. بازگشت استوکاستیک</option><option value="volume-confirmed-trend">۱۰. روند با تأیید حجم</option><option value="atr-trailing-stop">۱۱. حدضرر شناور ATR</option><option value="custom">۱۲. استراتژی ترکیبی سفارشی</option>
           </select>
         </label>
         {strategyType === 'sma-crossover' && <label className="text-sm font-semibold">نوع میانگین
@@ -309,7 +309,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
           </button>
           {editingStrategyId && <button type="button" onClick={() => { setEditingStrategyId(null); setStrategyName(''); }} className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600">انصراف از ویرایش</button>}
           <button disabled={!isOnline || loading || optimizing || !symbol.trim()} className="px-5 py-2.5 rounded-lg bg-cyan-600 text-white font-bold disabled:opacity-50">
-            {loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />در حال محاسبه بک‌تست…</span> : 'اجرای بک‌تست'}
+            {loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />در حال محاسبه بک‌تست…</span> : 'بک‌تست تک‌نماد SMA'}
           </button>
           <button type="button" onClick={optimize} disabled={!isOnline || loading || optimizing || !symbol.trim()} className="px-5 py-2.5 rounded-lg border border-cyan-500 text-cyan-700 dark:text-cyan-300 font-bold disabled:opacity-50">
             {optimizing ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />در حال جستجوی پارامترها…</span> : 'جستجوی پارامترها'}
