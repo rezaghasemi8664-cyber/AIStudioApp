@@ -5,10 +5,11 @@ const {
   isUsableMarketSymbol,
   isValidDailyCandle
 } = require('./market-daily-history.service.cjs');
+const allSymbolsSnapshotService = require('./allSymbolsSnapshot.service.cjs');
 const { getTehranDateOnly } = require('./portfolio-history-backfill.service.cjs');
 
 const LOOKBACK_DAYS = 365;
-const RECENT_TOLERANCE_DAYS = 7;
+const MIN_HISTORY_DATE = new Date(Date.UTC(1900, 0, 1));
 const inFlight = new Map();
 
 function subtractDays(date, days) {
@@ -17,15 +18,24 @@ function subtractDays(date, days) {
   return result;
 }
 
-function isAfterTehranMarketClose(now = new Date()) {
+function getTehranMinuteOfDay(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false
   }).formatToParts(now);
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return Number(values.hour || 0) * 60 + Number(values.minute || 0) >= 19 * 60;
+  return Number(values.hour || 0) * 60 + Number(values.minute || 0);
 }
 
-function normalizeAdjustedCandle(source, symbol, startDate, marketDate, includeMarketDate = false) {
+function isAfterTehranMarketClose(now = new Date()) {
+  return getTehranMinuteOfDay(now) >= 19 * 60;
+}
+
+function isAdjustedHistoryWindowOpen(now = new Date()) {
+  const minute = getTehranMinuteOfDay(now);
+  return minute >= (19 * 60 + 30) && minute < 23 * 60;
+}
+
+function normalizeAdjustedCandle(source, symbol, startDate = MIN_HISTORY_DATE, marketDate = new Date(), includeMarketDate = false) {
   if (!source) return null;
   const date = parseMarketHistoryDate(
     source.date ?? source.d ?? source.tradeDate ?? source.jalaliDate ?? source.timestamp
@@ -39,18 +49,21 @@ function normalizeAdjustedCandle(source, symbol, startDate, marketDate, includeM
     close: Number(source.close ?? source.pc ?? source.lastClosePrice)
   };
   if (!isValidDailyCandle(candle)) return null;
-
   return { symbol, date, ...candle };
 }
 
-function isOneYearCovered(rows, startDate, marketDate) {
-  const dates = (Array.isArray(rows) ? rows : [])
-    .map(row => row.date instanceof Date ? row.date : new Date(row.date))
-    .filter(date => Number.isFinite(date.getTime()))
-    .sort((a, b) => a - b);
-  if (!dates.length) return false;
-  return dates[0].getTime() <= startDate.getTime() + RECENT_TOLERANCE_DAYS * 86400000 &&
-    dates[dates.length - 1].getTime() >= marketDate.getTime() - RECENT_TOLERANCE_DAYS * 86400000;
+function mapAdjustedResponse(response, symbol, marketDate, includeMarketDate) {
+  if (!Array.isArray(response && response.data)) {
+    throw new Error('INVALID_ADJUSTED_BRS_RESPONSE');
+  }
+  const byDate = new Map();
+  for (const source of response.data) {
+    const candle = normalizeAdjustedCandle(source, symbol, MIN_HISTORY_DATE, marketDate, includeMarketDate);
+    if (candle) byDate.set(candle.date.toISOString(), candle);
+  }
+  const candles = Array.from(byDate.values()).sort((a, b) => a.date - b.date);
+  if (!candles.length) throw new Error('NO_VALID_ADJUSTED_CANDLES');
+  return candles;
 }
 
 async function readAdjustedRows(prisma, symbol, startDate, marketDate, includeMarketDate = false) {
@@ -61,12 +74,13 @@ async function readAdjustedRows(prisma, symbol, startDate, marketDate, includeMa
   });
 }
 
-async function writeSyncState(prisma, symbol, marketDate, status, rows, successful) {
+function syncStateData(symbol, marketDate, status, rows, successful = false) {
   const dates = rows.map(row => row.date instanceof Date ? row.date : new Date(row.date))
     .filter(date => Number.isFinite(date.getTime()))
     .sort((a, b) => a - b);
   const now = new Date();
-  const data = {
+  return {
+    symbol,
     status,
     lastAttemptMarketDate: marketDate,
     oldestDate: dates[0] || null,
@@ -75,95 +89,136 @@ async function writeSyncState(prisma, symbol, marketDate, status, rows, successf
     lastAttemptAt: now,
     ...(successful ? { lastSuccessfulAt: now } : {})
   };
+}
+
+async function writeSyncState(prisma, symbol, marketDate, status, rows, successful = false) {
+  const data = syncStateData(symbol, marketDate, status, rows, successful);
   await prisma.marketDailyAdjustedSync.upsert({
     where: { symbol },
-    create: { symbol, ...data },
+    create: data,
     update: data
   });
 }
 
-async function syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), lookbackDays = LOOKBACK_DAYS, incremental = false, includeMarketDate = false, retryIncomplete = false }) {
+async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate = getTehranDateOnly(), includeMarketDate = false }) {
   const normalizedSymbol = String(symbol || '').trim().toUpperCase();
-  if (!isUsableMarketSymbol(normalizedSymbol)) return { symbol: normalizedSymbol, status: 'INVALID_SYMBOL', rows: [] };
+  if (!isUsableMarketSymbol(normalizedSymbol)) {
+    return { symbol: normalizedSymbol, status: 'INVALID_SYMBOL', candles: 0 };
+  }
   if (!brsService || typeof brsService.getAdjustedDailyCandlestick !== 'function') {
     throw new Error('brsService.getAdjustedDailyCandlestick is required');
   }
 
-  const startDate = subtractDays(marketDate, lookbackDays);
-  const existingRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate, includeMarketDate);
   const state = await prisma.marketDailyAdjustedSync.findUnique({ where: { symbol: normalizedSymbol } });
-
-  const hasFullCoverage = isOneYearCovered(existingRows, startDate, marketDate);
-  if (hasFullCoverage && !incremental) {
-    if (!state || state.status !== 'COMPLETE') {
-      await writeSyncState(prisma, normalizedSymbol, marketDate, 'COMPLETE', existingRows, false);
-    }
-    return { symbol: normalizedSymbol, status: 'ALREADY_COMPLETE', rows: existingRows };
-  }
-
-  // A failed or partial request is not repeated on every tab visit during the same Tehran day.
-  if (state?.lastAttemptMarketDate &&
+  if (state && state.lastAttemptMarketDate &&
       new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
-      !(retryIncomplete && state.status !== 'COMPLETE')) {
-    return { symbol: normalizedSymbol, status: state.status || 'ALREADY_ATTEMPTED', rows: existingRows };
+      (state.status === 'STAGED' || state.status === 'COMPLETE')) {
+    return { symbol: normalizedSymbol, status: state.status, candles: state.candleCount || 0, skipped: true };
   }
 
-  let response;
   try {
-    response = await brsService.getAdjustedDailyCandlestick(normalizedSymbol, 5000, { strict: true });
-  } catch (error) {
-    await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false);
-    return { symbol: normalizedSymbol, status: 'FAILED', reason: error.message, rows: existingRows };
-  }
+    const response = await brsService.getAdjustedDailyCandlestick(normalizedSymbol, 0, { strict: true });
+    const candles = mapAdjustedResponse(response, normalizedSymbol, marketDate, includeMarketDate);
+    const stageRows = candles.map(candle => ({ runDate: marketDate, ...candle }));
+    const stateData = syncStateData(normalizedSymbol, marketDate, 'STAGED', candles, false);
 
-  if (!Array.isArray(response?.data)) {
-    await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false);
-    return { symbol: normalizedSymbol, status: 'FAILED', reason: 'INVALID_ADJUSTED_BRS_RESPONSE', rows: existingRows };
-  }
-
-  const byDate = new Map();
-  for (const source of response.data) {
-    const candle = normalizeAdjustedCandle(source, normalizedSymbol, startDate, marketDate, includeMarketDate);
-    if (candle) byDate.set(candle.date.toISOString(), candle);
-  }
-  let candles = Array.from(byDate.values()).sort((a, b) => a.date - b.date);
-  if (incremental && existingRows.length) {
-    const newestStored = existingRows.reduce((latest, row) => {
-      const date = row.date instanceof Date ? row.date : new Date(row.date);
-      return !latest || date > latest ? date : latest;
-    }, null);
-    // BRS currently exposes the full adjusted-candlestick series without a
-    // documented from-date parameter. Keep writes bounded to a short overlap
-    // so recent gaps/corrections are repaired without rewriting old history.
-    const overlapStart = newestStored ? subtractDays(newestStored, 10) : startDate;
-    candles = candles.filter(candle => candle.date >= overlapStart);
-  }
-  if (!candles.length && incremental) {
-    await writeSyncState(prisma, normalizedSymbol, marketDate, hasFullCoverage ? 'COMPLETE' : 'PARTIAL', existingRows, true);
-    return { symbol: normalizedSymbol, status: hasFullCoverage ? 'NO_NEW_CANDLES' : 'PARTIAL', rows: existingRows, receivedCandles: response.data.length };
-  }
-  if (!candles.length) {
-    await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false);
-    return { symbol: normalizedSymbol, status: 'FAILED', reason: 'NO_VALID_ADJUSTED_CANDLES', rows: existingRows };
-  }
-
-  for (const candle of candles) {
-    await prisma.marketDailyAdjusted.upsert({
-      where: { symbol_date: { symbol: normalizedSymbol, date: candle.date } },
-      create: candle,
-      update: {
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close
-      }
+    // Stage first. The active history is untouched until a whole market pass
+    // succeeds or the 23:00 cutoff is reached.
+    await prisma.$transaction(async tx => {
+      await tx.marketDailyAdjustedStage.deleteMany({
+        where: { runDate: marketDate, symbol: normalizedSymbol }
+      });
+      await tx.marketDailyAdjustedStage.createMany({ data: stageRows });
+      await tx.marketDailyAdjustedSync.upsert({
+        where: { symbol: normalizedSymbol },
+        create: stateData,
+        update: stateData
+      });
     });
+    return { symbol: normalizedSymbol, status: 'STAGED', candles: candles.length };
+  } catch (error) {
+    const existingRows = await prisma.marketDailyAdjusted.findMany({
+      where: { symbol: normalizedSymbol },
+      orderBy: { date: 'asc' },
+      select: { date: true }
+    }).catch(() => []);
+    await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false);
+    return { symbol: normalizedSymbol, status: 'FAILED', reason: error.message, candles: 0 };
   }
+}
 
-  const finalRows = await readAdjustedRows(prisma, normalizedSymbol, startDate, marketDate, includeMarketDate);
-  const complete = isOneYearCovered(finalRows, startDate, marketDate);
-  await writeSyncState(prisma, normalizedSymbol, marketDate, complete ? 'COMPLETE' : 'PARTIAL', finalRows, true);
-  return { symbol: normalizedSymbol, status: complete ? 'COMPLETE' : 'PARTIAL', rows: finalRows, receivedCandles: response.data.length };
+async function commitStagedSymbol(prisma, symbol, runDate) {
+  const stagedRows = await prisma.marketDailyAdjustedStage.findMany({
+    where: { symbol, runDate },
+    orderBy: { date: 'asc' },
+    select: { symbol: true, date: true, open: true, high: true, low: true, close: true }
+  });
+  if (!stagedRows.length) return { symbol, status: 'NO_STAGED_DATA', candles: 0 };
+
+  const dates = stagedRows.map(row => row.date instanceof Date ? row.date : new Date(row.date))
+    .filter(date => Number.isFinite(date.getTime()))
+    .sort((a, b) => a - b);
+  const stateData = {
+    ...syncStateData(symbol, runDate, 'COMPLETE', stagedRows, true),
+    oldestDate: dates[0] || null,
+    newestDate: dates.length ? dates[dates.length - 1] : null
+  };
+
+  // Delete-and-replace is atomic per symbol. A failed insert rolls back the
+  // delete, so the last known-good active history remains available.
+  await prisma.$transaction(async tx => {
+    await tx.marketDailyAdjusted.deleteMany({ where: { symbol } });
+    await tx.marketDailyAdjusted.createMany({
+      data: stagedRows.map(row => ({
+        symbol: row.symbol, date: row.date,
+        open: row.open, high: row.high, low: row.low, close: row.close
+      }))
+    });
+    await tx.marketDailyAdjustedStage.deleteMany({ where: { symbol, runDate } });
+    await tx.marketDailyAdjustedSync.upsert({
+      where: { symbol },
+      create: stateData,
+      update: stateData
+    });
+  });
+  return { symbol, status: 'COMPLETE', candles: stagedRows.length };
+}
+
+async function commitStagedForDate(prisma, runDate) {
+  const states = await prisma.marketDailyAdjustedSync.findMany({
+    where: { status: 'STAGED', lastAttemptMarketDate: runDate },
+    select: { symbol: true }
+  });
+  const results = [];
+  for (const item of states) {
+    try {
+      results.push(await commitStagedSymbol(prisma, item.symbol, runDate));
+    } catch (error) {
+      results.push({ symbol: item.symbol, status: 'COMMIT_FAILED', reason: error.message });
+    }
+  }
+  return results;
+}
+
+async function commitPreviousStagedRuns(prisma, marketDate) {
+  const states = await prisma.marketDailyAdjustedSync.findMany({
+    where: { status: 'STAGED', lastAttemptMarketDate: { lt: marketDate } },
+    select: { symbol: true, lastAttemptMarketDate: true }
+  });
+  const groups = new Map();
+  for (const item of states) {
+    const key = new Date(item.lastAttemptMarketDate).toISOString().slice(0, 10);
+    if (!groups.has(key)) groups.set(key, { date: item.lastAttemptMarketDate, symbols: [] });
+    groups.get(key).symbols.push(item.symbol);
+  }
+  const results = [];
+  for (const group of groups.values()) {
+    for (const symbol of group.symbols) {
+      try { results.push(await commitStagedSymbol(prisma, symbol, group.date)); }
+      catch (error) { results.push({ symbol, status: 'COMMIT_FAILED', reason: error.message }); }
+    }
+  }
+  return results;
 }
 
 async function getPortfolioAdjustedHistory({ prisma, symbol, now = new Date() }) {
@@ -172,8 +227,7 @@ async function getPortfolioAdjustedHistory({ prisma, symbol, now = new Date() })
   const pending = inFlight.get(key);
   if (pending) return pending;
 
-  // Read-only request path: tab entry must never trigger a per-symbol BRS call.
-  // Bootstrap and daily refresh are handled only by the explicit backfill/cron jobs.
+  // Read-only request path: tab entry never triggers a BRS request.
   const load = (async () => {
     const marketDate = getTehranDateOnly(now);
     const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
@@ -186,83 +240,112 @@ async function getPortfolioAdjustedHistory({ prisma, symbol, now = new Date() })
   })().finally(() => {
     if (inFlight.get(key) === load) inFlight.delete(key);
   });
-
   inFlight.set(key, load);
   return load;
 }
 
-async function runPortfolioAdjustedHistoryBackfill({ prisma, brsService, now = new Date(), symbols: suppliedSymbols, onProgress }) {
-  const users = suppliedSymbols ? [] : await prisma.user.findMany({
-    where: { isDeleted: false },
-    select: { marketSummary: true }
+async function resolveTargetSymbols(prisma, suppliedSymbols) {
+  let symbols;
+  if (Array.isArray(suppliedSymbols)) {
+    symbols = suppliedSymbols;
+  } else {
+    const snapshot = await allSymbolsSnapshotService.getSnapshot();
+    if (!snapshot || snapshot.status !== 'FOUND' || !Array.isArray(snapshot.symbols) ||
+        snapshot.symbolCount !== snapshot.symbols.length) {
+      throw new Error('A valid active all-symbols MarketSnapshot is required');
+    }
+    symbols = snapshot.symbols.map(item => item && (item.symbol || item.l18));
+  }
+
+  const active = new Set(symbols.map(value => String(value || '').trim().toUpperCase()).filter(isUsableMarketSymbol));
+  // Retry previous failed symbols even if they have since left the active snapshot.
+  const failed = await prisma.marketDailyAdjustedSync.findMany({
+    where: { status: { in: ['FAILED', 'PARTIAL'] } },
+    select: { symbol: true }
   });
-  const symbols = suppliedSymbols
-    ? Array.from(new Set(suppliedSymbols.map(value => String(value || '').trim().toUpperCase()).filter(isUsableMarketSymbol))).sort()
-    : require('./portfolio-history-backfill.service.cjs').extractPortfolioSymbols(users);
+  for (const item of failed) {
+    const symbol = String(item.symbol || '').trim().toUpperCase();
+    if (isUsableMarketSymbol(symbol)) active.add(symbol);
+  }
+  return Array.from(active).sort();
+}
+
+async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = new Date(), symbols: suppliedSymbols, onProgress }) {
   const marketDate = getTehranDateOnly(now);
-  const includeMarketDate = isAfterTehranMarketClose(now);
+  const minuteOfDay = getTehranMinuteOfDay(now);
+  const canFetch = minuteOfDay >= (19 * 60 + 30) && minuteOfDay < 23 * 60;
+  const targetSymbols = await resolveTargetSymbols(prisma, suppliedSymbols);
+
+  // Recover staged successful symbols from a previous process interruption
+  // before beginning today's batch. Symbols outside the active snapshot remain.
+  const recovered = await commitPreviousStagedRuns(prisma, marketDate);
   const results = [];
-  for (const symbol of symbols) {
-    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, includeMarketDate });
-    results.push({ symbol, status: result.status, reason: result.reason || null, candles: result.rows?.length || 0 });
-    if (typeof onProgress === 'function') {
-      try { onProgress({ completed: results.length, total: symbols.length, result: results[results.length - 1] }); } catch (_) {}
+  let completed = 0;
+
+  if (canFetch) {
+    for (const symbol of targetSymbols) {
+      if (getTehranMinuteOfDay(new Date()) >= 23 * 60) break;
+      const state = await prisma.marketDailyAdjustedSync.findUnique({ where: { symbol } });
+      if (state && state.lastAttemptMarketDate &&
+          new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
+          (state.status === 'STAGED' || state.status === 'COMPLETE')) {
+        completed += 1;
+        continue;
+      }
+      const result = await stagePortfolioAdjustedSymbol({
+        prisma, brsService, symbol, marketDate,
+        includeMarketDate: isAfterTehranMarketClose(now)
+      });
+      results.push(result);
+      completed += 1;
+      if (typeof onProgress === 'function') {
+        try { onProgress({ completed, total: targetSymbols.length, result }); } catch (_) {}
+      }
     }
   }
+
+  const states = await prisma.marketDailyAdjustedSync.findMany({
+    where: { symbol: { in: targetSymbols } },
+    select: { symbol: true, status: true, lastAttemptMarketDate: true }
+  });
+  const stateBySymbol = new Map(states.map(item => [item.symbol, item]));
+  const allStaged = targetSymbols.every(symbol => {
+    const state = stateBySymbol.get(symbol);
+    return state && state.lastAttemptMarketDate &&
+      new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
+      (state.status === 'STAGED' || state.status === 'COMPLETE');
+  });
+  const cutoffReached = getTehranMinuteOfDay(new Date()) >= 23 * 60;
+  const committed = (allStaged || cutoffReached)
+    ? await commitStagedForDate(prisma, marketDate)
+    : [];
+
   return {
     marketDate: marketDate.toISOString().slice(0, 10),
-    totalSymbols: symbols.length,
-    complete: results.filter(item => item.status === 'COMPLETE' || item.status === 'ALREADY_COMPLETE').length,
-    partial: results.filter(item => item.status === 'PARTIAL').length,
-    failed: results.filter(item => item.status === 'FAILED').length,
+    totalSymbols: targetSymbols.length,
+    staged: states.filter(item => item.status === 'STAGED' && item.lastAttemptMarketDate &&
+      new Date(item.lastAttemptMarketDate).getTime() === marketDate.getTime()).length,
+    failed: states.filter(item => item.status === 'FAILED').length,
+    allSymbolsReceived: allStaged,
+    cutoffReached,
+    recoveredPreviousRun: recovered.length,
+    committed: committed.filter(item => item.status === 'COMPLETE').length,
+    commitFailed: committed.filter(item => item.status === 'COMMIT_FAILED').length,
     results
   };
 }
 
-async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = new Date(), onProgress, retryIncomplete = false }) {
-  const users = await prisma.user.findMany({
-    where: { isDeleted: false },
-    select: { marketSummary: true }
-  });
-  const symbols = require('./portfolio-history-backfill.service.cjs').extractPortfolioSymbols(users);
-  const marketDate = getTehranDateOnly(now);
-  const includeMarketDate = isAfterTehranMarketClose(now);
-  const results = [];
-  for (const symbol of symbols) {
-    const startDate = subtractDays(marketDate, LOOKBACK_DAYS);
-    const existingRows = await readAdjustedRows(prisma, symbol, startDate, marketDate, includeMarketDate);
-    const incremental = isOneYearCovered(existingRows, startDate, marketDate);
-    const result = await syncPortfolioAdjustedSymbol({ prisma, brsService, symbol, marketDate, incremental, includeMarketDate, retryIncomplete });
-    const summary = {
-      symbol,
-      status: result.status,
-      incremental,
-      candles: result.rows?.length || 0,
-      receivedCandles: result.receivedCandles || 0,
-      reason: result.reason || null
-    };
-    results.push(summary);
-    if (typeof onProgress === 'function') {
-      try { onProgress({ completed: results.length, total: symbols.length, result: summary }); } catch (_) {}
-    }
-  }
-  return {
-    marketDate: marketDate.toISOString().slice(0, 10),
-    totalSymbols: symbols.length,
-    incrementalSymbols: results.filter(item => item.incremental).length,
-    bootstrappedSymbols: results.filter(item => !item.incremental).length,
-    updated: results.filter(item => item.status === 'COMPLETE' || item.status === 'NO_NEW_CANDLES').length,
-    partial: results.filter(item => item.status === 'PARTIAL').length,
-    failed: results.filter(item => item.status === 'FAILED').length,
-    results
-  };
+async function runPortfolioAdjustedHistoryBackfill(options) {
+  return runPortfolioAdjustedHistoryRefresh(options);
 }
 
 module.exports = {
   normalizeAdjustedCandle,
   isAfterTehranMarketClose,
-  isOneYearCovered,
-  syncPortfolioAdjustedSymbol,
+  isAdjustedHistoryWindowOpen,
+  stagePortfolioAdjustedSymbol,
+  commitStagedSymbol,
+  syncPortfolioAdjustedSymbol: stagePortfolioAdjustedSymbol,
   getPortfolioAdjustedHistory,
   runPortfolioAdjustedHistoryBackfill,
   runPortfolioAdjustedHistoryRefresh
