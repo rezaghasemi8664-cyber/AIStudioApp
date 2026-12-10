@@ -9,8 +9,8 @@ const HISTORY_LIMIT = 500;
 const ALERTS = new Set([
   'targetPrice','stopLoss','profitPercent','lossPercent','dailyRise','dailyFall',
   'realMoneyInflow','realMoneyOutflow','volumeSurge','sma20Cross','sma50Cross',
-  'rsiOverbought','rsiOversold','supportBreak','resistanceBreak',
-  'radarEarly','radarConfirmed','radarInvalidated'
+  'rsiOverbought','rsiOversold','macdBullish','macdBearish','supportBreak','resistanceBreak',
+  'radarEarly','radarConfirmed','radarInvalidated','codalImportant'
 ]);
 const DEFAULTS = {
   targetPrice: { enabled: false, threshold: 0 },
@@ -26,22 +26,25 @@ const DEFAULTS = {
   sma50Cross: { enabled: false, threshold: 0 },
   rsiOverbought: { enabled: false, threshold: 70 },
   rsiOversold: { enabled: false, threshold: 30 },
+  macdBullish: { enabled: false, threshold: 0 },
+  macdBearish: { enabled: false, threshold: 0 },
   supportBreak: { enabled: false, threshold: 0 },
   resistanceBreak: { enabled: false, threshold: 0 },
   radarEarly: { enabled: false, threshold: 0 },
   radarConfirmed: { enabled: false, threshold: 0 },
-  radarInvalidated: { enabled: false, threshold: 0 }
+  radarInvalidated: { enabled: false, threshold: 0 },
+  codalImportant: { enabled: false, threshold: 0 }
 };
 const LABELS = {
   targetPrice: 'رسیدن به قیمت هدف', stopLoss: 'رسیدن به حد ضرر',
   profitPercent: 'رسیدن به درصد سود', lossPercent: 'رسیدن به درصد زیان',
   dailyRise: 'رشد روزانه غیرعادی', dailyFall: 'افت روزانه غیرعادی',
-  realMoneyInflow: 'ورود پول حقیقی', realMoneyOutflow: 'خروج پول حقیقی',
+  realMoneyInflow: 'خالص حجم خرید حقیقی', realMoneyOutflow: 'خالص حجم فروش حقیقی',
   volumeSurge: 'افزایش غیرعادی حجم', sma20Cross: 'عبور قیمت از SMA20',
   sma50Cross: 'عبور قیمت از SMA50', rsiOverbought: 'RSI در محدوده اشباع خرید',
   rsiOversold: 'RSI در محدوده اشباع فروش', supportBreak: 'شکست حمایت ۲۰روزه',
   resistanceBreak: 'شکست مقاومت ۲۰روزه', radarEarly: 'ورود به فرصت زودهنگام رادار',
-  radarConfirmed: 'ورود به فرصت تأییدشده رادار', radarInvalidated: 'از بین رفتن وضعیت تأیید رادار'
+  radarConfirmed: 'ورود به فرصت تأییدشده رادار', radarInvalidated: 'از بین رفتن وضعیت تأیید رادار', codalImportant: 'انتشار اطلاعیه مهم کدال'
 };
 
 function userIdFromRequest(req) {
@@ -151,6 +154,7 @@ function number(...values) {
   return null;
 }
 function average(values) { return values.length ? values.reduce((a,b)=>a+b,0)/values.length : null; }
+function ema(values, period) { if(values.length<period)return []; const k=2/(period+1); const result=[]; let current=average(values.slice(0,period)); result[period-1]=current; for(let i=period;i<values.length;i++){current=values[i]*k+current*(1-k);result[i]=current;} return result; }
 function rsi(closes, period = 14) {
   if (closes.length <= period) return null;
   let gain=0, loss=0;
@@ -179,6 +183,12 @@ function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now) 
   const sma20 = closes.length>=20 ? average(closes.slice(-20)) : null;
   const sma50 = closes.length>=50 ? average(closes.slice(-50)) : null;
   const rsi14 = rsi(closes,14);
+  const ema12=ema(closes,12), ema26=ema(closes,26);
+  const macdLine=closes.map((_,i)=>Number.isFinite(ema12[i])&&Number.isFinite(ema26[i])?ema12[i]-ema26[i]:null);
+  const validMacd=macdLine.filter(x=>x!==null);
+  const signalLine=ema(validMacd,9);
+  const macdBullish=validMacd.length>=2&&signalLine.length>=2?validMacd.at(-1)>signalLine.at(-1)&&validMacd.at(-2)<=signalLine.at(-2):null;
+  const macdBearish=validMacd.length>=2&&signalLine.length>=2?validMacd.at(-1)<signalLine.at(-1)&&validMacd.at(-2)>=signalLine.at(-2):null;
   const high20 = highs.length>=20 ? Math.max(...highs.slice(-20)) : null;
   const low20 = lows.length>=20 ? Math.min(...lows.slice(-20)) : null;
   const avgVolume = volumeHistory.length>=20 ? average(volumeHistory.slice(-20).map(x=>number(x.volume)).filter(x=>x!==null&&x>0)) : null;
@@ -200,6 +210,7 @@ function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now) 
     sma50Cross: price!==null&&sma50!==null ? price>sma50 : null,
     rsiOverbought: rsi14,
     rsiOversold: rsi14,
+    macdBullish, macdBearish,
     supportBreak: price!==null&&low20!==null ? price<low20*0.997 : null,
     resistanceBreak: price!==null&&high20!==null ? price>high20*1.003 : null,
     radarEarly: radarGroup==='early',
@@ -224,6 +235,8 @@ function isTriggered(key, state, values) {
     case 'sma50Cross': return values.sma50Cross===true;
     case 'rsiOverbought': return values.rsiOverbought!==null && values.rsiOverbought>=threshold;
     case 'rsiOversold': return values.rsiOversold!==null && values.rsiOversold<=threshold;
+    case 'macdBullish': return values.macdBullish===true;
+    case 'macdBearish': return values.macdBearish===true;
     case 'supportBreak': return values.supportBreak===true;
     case 'resistanceBreak': return values.resistanceBreak===true;
     case 'radarEarly': return values.radarEarly===true;
@@ -265,6 +278,18 @@ async function evaluateAllUsers() {
   const bySymbol=(rows)=>{const m=new Map();for(const row of rows){const key=normalizeSymbol(row.symbol);if(!m.has(key))m.set(key,[]);m.get(key).push(row);}return m;};
   const adjustedBy=bySymbol(adjustedRows), volumeBy=bySymbol(volumeRows);
   const radar=parseJson(radarRow?.value,{});
+  let codalSnapshot=null;
+  try { codalSnapshot=await require('./codalSnapshot.service.cjs').getCodalSnapshotFromCache(); } catch(error) { console.warn('[PORTFOLIO-ALERTS] CODAL cache read skipped:',error.message); }
+  const codalBySymbol=new Map();
+  if(codalSnapshot&&!codalSnapshot.stale&&Array.isArray(codalSnapshot.announcements)) {
+    for(const item of codalSnapshot.announcements) {
+      const symbol=normalizeSymbol(item.l18||item.symbol);
+      const title=String(item.title||'');
+      if(!symbol||!/(افشای اطلاعات بااهمیت|اطلاعات بااهمیت|توقف نماد|افزایش سرمایه|دعوت به مجمع)/i.test(title))continue;
+      if(!codalBySymbol.has(symbol))codalBySymbol.set(symbol,[]);
+      codalBySymbol.get(symbol).push(item);
+    }
+  }
   const radarBy=new Map([...(radar?.opportunities?.early||[]).map(x=>[normalizeSymbol(x.symbol),x]),...(radar?.opportunities?.confirmed||[]).map(x=>[normalizeSymbol(x.symbol),x])]);
   const prefs=new Map(preferenceRows.map(x=>[x.userId,normalizeConfig(parseJson(x.value,{}))]));
   let triggeredCount=0;
@@ -280,6 +305,21 @@ async function evaluateAllUsers() {
       const nextRadarGroup=radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null;
       if(saved.lastRadarGroup!==nextRadarGroup)changed=true;
       const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date());
+      const codalState=saved.alerts.codalImportant||{...DEFAULTS.codalImportant};
+      if(codalState.enabled&&codalSnapshot&&!codalSnapshot.stale) {
+        const announcements=codalBySymbol.get(symbol)||[];
+        const seen=new Set(Array.isArray(saved.lastCodalKeys)?saved.lastCodalKeys:[]);
+        const newItems=announcements.filter(item=>item._archiveKey&&!seen.has(item._archiveKey));
+        if(!Array.isArray(saved.lastCodalKeys))saved.lastCodalKeys=announcements.map(item=>item._archiveKey).filter(Boolean);
+        else if(newItems.length) {
+          for(const item of newItems) {
+            await prisma.notification.create({data:{userId:user.id,title:`اطلاعیه مهم کدال: ${symbol}`,message:`${symbol} — ${String(item.title||'اطلاعیه جدید')} · تاریخ انتشار: ${String(item.datePublish||item.dateSend||'نامشخص')}`,type:'portfolio-alert',isRead:false}});
+            triggeredCount++;
+          }
+          saved.lastCodalKeys=[...saved.lastCodalKeys,...newItems.map(item=>item._archiveKey)].slice(-1000);
+          changed=true;
+        }
+      }
       for(const key of ALERTS) {
         const state=saved.alerts[key]||{...DEFAULTS[key]};
         if(!state.enabled)continue;
