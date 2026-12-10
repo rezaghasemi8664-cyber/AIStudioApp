@@ -254,3 +254,45 @@
 .hor-early-filters__clear { border: 1px solid var(--color-border); color: var(--color-text-primary); background: var(--color-surface); }
 .hor-filter-empty { margin-top: 1rem; border: 1px dashed color-mix(in srgb,var(--hor-amber) 55%,var(--color-border)); border-radius: 14px; padding: 1.2rem; text-align: center; color: var(--color-text-primary); background: color-mix(in srgb,var(--hor-amber) 6%,var(--color-surface)); font-size: .76rem; font-weight: 850; }
 @media (max-width: 760px) { .hor-early-filters { grid-template-columns: minmax(0,1fr); } .hor-early-filters__actions { display: grid; grid-template-columns: 1fr 1fr; } }
+
+
+/* High-contrast early filters in light and dark themes. */
+.hidden-opportunities-radar .hor-early-filters {
+  border: 1.5px solid color-mix(in srgb, var(--hor-cyan) 58%, var(--color-text-primary));
+  background: color-mix(in srgb, var(--hor-cyan) 9%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+}
+.hidden-opportunities-radar .hor-early-filters__field input {
+  border: 1.5px solid color-mix(in srgb, var(--color-text-primary) 30%, var(--hor-cyan));
+  background: color-mix(in srgb, var(--color-surface) 90%, var(--hor-cyan));
+  color: var(--color-text-primary);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+}
+.hidden-opportunities-radar .hor-early-filters__field input:hover {
+  border-color: color-mix(in srgb, var(--hor-cyan) 72%, var(--color-text-primary));
+}
+.hidden-opportunities-radar .hor-early-filters__field input:focus-visible {
+  border-color: var(--hor-cyan);
+  outline: 2px solid color-mix(in srgb, var(--hor-cyan) 72%, transparent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hor-cyan) 18%, transparent);
+}
+.hidden-opportunities-radar .hor-early-filters__field input::placeholder {
+  color: var(--color-text-secondary, var(--color-text-primary));
+  opacity: 1;
+}
+.hidden-opportunities-radar .hor-early-filters__clear {
+  border: 1.5px solid color-mix(in srgb, var(--hor-cyan) 68%, var(--color-text-primary));
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--hor-cyan) 13%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+}
+.hidden-opportunities-radar .hor-early-filters__clear:hover {
+  border-color: var(--hor-cyan);
+  background: color-mix(in srgb, var(--hor-cyan) 24%, var(--color-surface));
+}
+.hidden-opportunities-radar .hor-early-filters__clear:focus-visible,
+.hidden-opportunities-radar .hor-early-filters__apply:focus-visible {
+  outline: 2px solid var(--hor-cyan);
+  outline-offset: 3px;
+}
