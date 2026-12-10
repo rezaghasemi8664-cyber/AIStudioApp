@@ -67,7 +67,8 @@ function normalizeConfig(input) {
         enabled: current.enabled === true,
         threshold: Number.isFinite(threshold) && threshold >= 0 ? threshold : fallback.threshold,
         active: current.active === true,
-        lastValue: Number.isFinite(Number(current.lastValue)) ? Number(current.lastValue) : null
+        lastValue: Number.isFinite(Number(current.lastValue)) ? Number(current.lastValue) : null,
+        wasConfirmed: current.wasConfirmed === true
       };
     }
     result[symbol] = { alerts, lastRadarGroup: raw.lastRadarGroup === 'confirmed' || raw.lastRadarGroup === 'early' ? raw.lastRadarGroup : null };
@@ -274,8 +275,10 @@ async function evaluateAllUsers() {
     for(const [symbol,holding] of holdings) {
       const quote=quoteMap.get(symbol);
       if(!quote||quote.isStale===true)continue;
-      const saved=config[symbol]||{alerts:{}};
+      const saved=config[symbol]||{alerts:{},lastRadarGroup:null};
       const radarItem=radarBy.get(symbol)||null;
+      const nextRadarGroup=radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null;
+      if(saved.lastRadarGroup!==nextRadarGroup)changed=true;
       const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date());
       for(const key of ALERTS) {
         const state=saved.alerts[key]||{...DEFAULTS[key]};
@@ -298,7 +301,7 @@ async function evaluateAllUsers() {
         state.wasConfirmed=values.radarConfirmed===true;
         saved.alerts[key]=state;
       }
-      saved.lastRadarGroup=radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null;
+      saved.lastRadarGroup=nextRadarGroup;
       config[symbol]=saved;
     }
     if(changed) {
