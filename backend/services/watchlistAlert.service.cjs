@@ -34,7 +34,7 @@ function normalizeRule(input, existing = {}) {
   const conditions = (sourceConditions || [legacy]).map(normalizeCondition).filter(Boolean);
   const referenceRaw = Object.prototype.hasOwnProperty.call(input || {}, 'referencePrice') ? input.referencePrice : existing.referencePrice;
   const referencePrice = referenceRaw === undefined || referenceRaw === null || referenceRaw === '' ? null : Number(referenceRaw);
-  if (!symbol || !conditions.length || conditions.length > 5 || !STATUSES.has(status) || !LOGICS.has(logic) || (referencePrice !== null && (!Number.isFinite(referencePrice) || referencePrice <= 0))) return null;
+  if (!symbol || !conditions.length || conditions.length > 10 || !STATUSES.has(status) || !LOGICS.has(logic) || (referencePrice !== null && (!Number.isFinite(referencePrice) || referencePrice <= 0))) return null;
   const primary = conditions[0]; const now = new Date().toISOString();
   return {
     id: String(existing.id || input?.id || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`), symbol,
