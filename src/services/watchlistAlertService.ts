@@ -12,6 +12,7 @@ export interface CreateWatchlistAlertInput {
   conditions?: WatchlistAlertCondition[];
   logic?: WatchlistAlertLogic;
   note?: string;
+  referencePrice?: number | null;
   status?: WatchlistAlertStatus;
 }
 

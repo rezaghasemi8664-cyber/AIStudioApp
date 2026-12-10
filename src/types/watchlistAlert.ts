@@ -3,7 +3,11 @@ export type WatchlistAlertMetric =
   | 'lastChangePercent'
   | 'volume'
   | 'closePrice'
-  | 'closeChangePercent';
+  | 'closeChangePercent'
+  | 'targetPrice' | 'stopLoss' | 'profitPercent' | 'lossPercent' | 'dailyRise' | 'dailyFall'
+  | 'realMoneyInflow' | 'realMoneyOutflow' | 'volumeSurge' | 'sma20Cross' | 'sma50Cross'
+  | 'rsiOverbought' | 'rsiOversold' | 'macdBullish' | 'macdBearish' | 'supportBreak' | 'resistanceBreak'
+  | 'radarEarly' | 'radarConfirmed' | 'radarInvalidated' | 'codalImportant';
 
 export type WatchlistAlertOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq';
 export type WatchlistAlertStatus = 'armed' | 'triggered' | 'disabled';
@@ -28,6 +32,7 @@ export interface WatchlistAlertRule {
   updatedAt: string;
   triggeredAt?: string | null;
   note?: string | null;
+  referencePrice?: number | null;
 }
 
 export interface WatchlistAlertSnapshot {
@@ -43,6 +48,17 @@ export const WATCHLIST_ALERT_METRICS: ReadonlyArray<{ value: WatchlistAlertMetri
   { value: 'volume', label: 'حجم معامله' },
   { value: 'closePrice', label: 'قیمت پایانی' },
   { value: 'closeChangePercent', label: 'درصد تغییر پایانی' },
+  { value: 'targetPrice', label: 'قیمت هدف' }, { value: 'stopLoss', label: 'حد ضرر' },
+  { value: 'profitPercent', label: 'درصد سود نسبت به قیمت مبنا' }, { value: 'lossPercent', label: 'درصد زیان نسبت به قیمت مبنا' },
+  { value: 'dailyRise', label: 'رشد روزانه' }, { value: 'dailyFall', label: 'افت روزانه' },
+  { value: 'realMoneyInflow', label: 'ورود پول حقیقی' }, { value: 'realMoneyOutflow', label: 'خروج پول حقیقی' },
+  { value: 'volumeSurge', label: 'افزایش غیرعادی حجم' }, { value: 'sma20Cross', label: 'قیمت بالاتر از SMA20' },
+  { value: 'sma50Cross', label: 'قیمت بالاتر از SMA50' }, { value: 'rsiOverbought', label: 'RSI اشباع خرید' },
+  { value: 'rsiOversold', label: 'RSI اشباع فروش' }, { value: 'macdBullish', label: 'تقاطع صعودی MACD' },
+  { value: 'macdBearish', label: 'تقاطع نزولی MACD' }, { value: 'supportBreak', label: 'شکست حمایت ۲۰روزه' },
+  { value: 'resistanceBreak', label: 'شکست مقاومت ۲۰روزه' }, { value: 'radarEarly', label: 'فرصت زودهنگام رادار' },
+  { value: 'radarConfirmed', label: 'فرصت تأییدشده رادار' }, { value: 'radarInvalidated', label: 'از بین رفتن تأیید رادار' },
+  { value: 'codalImportant', label: 'اطلاعیه مهم کدال' },
 ];
 
 export const WATCHLIST_ALERT_OPERATORS: ReadonlyArray<{ value: WatchlistAlertOperator; label: string }> = [
