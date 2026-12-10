@@ -74,7 +74,7 @@ function normalizeConfig(input) {
         wasConfirmed: current.wasConfirmed === true
       };
     }
-    result[symbol] = { alerts, lastRadarGroup: raw.lastRadarGroup === 'confirmed' || raw.lastRadarGroup === 'early' ? raw.lastRadarGroup : null };
+    result[symbol] = { alerts, lastRadarGroup: raw.lastRadarGroup === 'confirmed' || raw.lastRadarGroup === 'early' ? raw.lastRadarGroup : null, lastCodalKeys: Array.isArray(raw.lastCodalKeys) ? raw.lastCodalKeys.filter(x => typeof x === 'string').slice(-1000) : null };
   }
   return result;
 }
@@ -310,7 +310,7 @@ async function evaluateAllUsers() {
         const announcements=codalBySymbol.get(symbol)||[];
         const seen=new Set(Array.isArray(saved.lastCodalKeys)?saved.lastCodalKeys:[]);
         const newItems=announcements.filter(item=>item._archiveKey&&!seen.has(item._archiveKey));
-        if(!Array.isArray(saved.lastCodalKeys))saved.lastCodalKeys=announcements.map(item=>item._archiveKey).filter(Boolean);
+        if(!Array.isArray(saved.lastCodalKeys)){saved.lastCodalKeys=announcements.map(item=>item._archiveKey).filter(Boolean).slice(-1000);changed=true;}
         else if(newItems.length) {
           for(const item of newItems) {
             await prisma.notification.create({data:{userId:user.id,title:`اطلاعیه مهم کدال: ${symbol}`,message:`${symbol} — ${String(item.title||'اطلاعیه جدید')} · تاریخ انتشار: ${String(item.datePublish||item.dateSend||'نامشخص')}`,type:'portfolio-alert',isRead:false}});
