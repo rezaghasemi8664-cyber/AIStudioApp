@@ -273,6 +273,22 @@ model MarketDailyAdjustedSync {
   @@schema("dbo")
 }
 
+model MarketDailyAdjustedStage {
+  id      Int      @id @default(autoincrement())
+  runDate DateTime @db.Date
+  symbol  String   @db.NVarChar(64)
+  date    DateTime @db.Date
+  open    Float
+  high    Float
+  low     Float
+  close   Float
+
+  @@unique([runDate, symbol, date], name: "runDate_symbol_date")
+  @@index([runDate, symbol])
+  @@map("MarketDailyAdjustedStage")
+  @@schema("dbo")
+}
+
 model MarketSummary {
   id             Int      @id(map: "PK__MarketSu__3213E83FFABFB5FF") @default(autoincrement())
   date           DateTime @default(dbgenerated("sysdatetime()"), map: "DF__MarketSumm__date__6CC31A31")
