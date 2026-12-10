@@ -34,7 +34,7 @@ const PortfolioEnhanced: React.FC<PortfolioEnhancedProps> = ({ onAlertChange, cu
   return (
     <div dir="rtl" className="page-shell portfolio-enhanced-page space-y-5">
       <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--color-border)]">
-        <button type="button" onClick={() => setActiveSection('portfolio')} className={tabClass('portfolio') }><BriefcaseIcon className="h-5 w-5 shrink-0" />سبد سهام</button>
+        <button type="button" onClick={() => setActiveSection('portfolio')} className={tabClass('portfolio') }><BriefcaseIcon className="h-5 w-5 shrink-0" />مدیریت سبد</button>
         <button type="button" onClick={() => setActiveSection('portfolioPulse')} className={tabClass('portfolioPulse')}><span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">⌁</span>نبض سبد</button>
         <button type="button" onClick={() => setActiveSection('portfolioIntelligence')} className={tabClass('portfolioIntelligence') }><SparklesIcon className="h-5 w-5 shrink-0" />هوشمندی سبد</button>
         <button type="button" onClick={() => setActiveSection('portfolioHistory')} className={tabClass('portfolioHistory') }><CalendarDaysIcon className="h-5 w-5 shrink-0" />تاریخچه سرمایه</button>
