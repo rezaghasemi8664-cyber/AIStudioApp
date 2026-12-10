@@ -124,6 +124,15 @@ describe('hidden opportunities radar deterministic rules', () => {
     expect(saved.opportunities.early[0].symbol).toBe('AAA');
   });
 
+  test('does not start a scan outside the Tehran market session', async () => {
+    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-10T02:00:00.000Z') });
+    expect(result).toEqual({ status: 'MARKET_SESSION_CLOSED', updated: false });
+    expect(allSymbolsSnapshotService.getSnapshot).not.toHaveBeenCalled();
+    expect(prisma.marketDailyAdjusted.findMany).not.toHaveBeenCalled();
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(prisma.appConfig.upsert).not.toHaveBeenCalled();
+  });
+
   test('does not scan or overwrite results when the central market snapshot is stale', async () => {
     allSymbolsSnapshotService.getSnapshot.mockResolvedValue({
       status: 'FOUND',
