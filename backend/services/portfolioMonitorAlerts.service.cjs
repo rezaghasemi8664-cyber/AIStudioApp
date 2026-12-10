@@ -283,8 +283,10 @@ async function evaluateAllUsers() {
   const radarFresh = Number.isFinite(radarCalculatedAt) && radarCalculatedAt <= Date.now() && Date.now() - radarCalculatedAt <= 10 * 60 * 1000;
   let codalSnapshot=null;
   try { codalSnapshot=await require('./codalSnapshot.service.cjs').getCodalSnapshotFromCache(); } catch(error) { console.warn('[PORTFOLIO-ALERTS] CODAL cache read skipped:',error.message); }
+  const codalFetchedAt = new Date(codalSnapshot?.fetchedAt || 0).getTime();
+  const codalFresh = Boolean(codalSnapshot?.snapshotId && Number.isFinite(codalFetchedAt) && codalFetchedAt <= Date.now() && Date.now() - codalFetchedAt <= 36 * 60 * 60 * 1000);
   const codalBySymbol=new Map();
-  if(codalSnapshot&&!codalSnapshot.stale&&Array.isArray(codalSnapshot.announcements)) {
+  if(codalFresh&&Array.isArray(codalSnapshot.announcements)) {
     for(const item of codalSnapshot.announcements) {
       const symbol=normalizeSymbol(item.l18||item.symbol);
       const title=String(item.title||'');
@@ -309,7 +311,7 @@ async function evaluateAllUsers() {
       if(radarFresh&&saved.lastRadarGroup!==nextRadarGroup)changed=true;
       const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date(),radarFresh);
       const codalState=saved.alerts.codalImportant||{...DEFAULTS.codalImportant};
-      if(codalState.enabled&&codalSnapshot&&!codalSnapshot.stale) {
+      if(codalState.enabled&&codalFresh) {
         const announcements=codalBySymbol.get(symbol)||[];
         const seen=new Set(Array.isArray(saved.lastCodalKeys)?saved.lastCodalKeys:[]);
         const newItems=announcements.filter(item=>item._archiveKey&&!seen.has(item._archiveKey));
