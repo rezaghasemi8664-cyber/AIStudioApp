@@ -9,6 +9,7 @@ var marketRadarHistoryController = require('../controllers/marketRadarHistory.co
 var marketSummaryService = require('../services/marketSummary.service.cjs');
 var compactMarketSummaryService = require('../services/marketSummaryCompact.service.cjs');
 var allSymbolsSnapshotService = require('../services/allSymbolsSnapshot.service.cjs');
+var hiddenOpportunitiesRadarService = require('../services/hidden-opportunities-radar.service.cjs');
 
 // شاخص بازار
 router.get('/index', marketHistoryController.getMarketIndex);
@@ -150,6 +151,25 @@ router.get('/all-symbols/search', async function searchAllSymbolsSnapshot(req, r
     if (result.status === 'NOT_FOUND') return res.status(404).json({ success: false, code: 'SYMBOL_NOT_FOUND', message: 'نماد در آخرین اسنپ‌شات بازار پیدا نشد.', snapshotId: result.snapshotId, snapshotUpdatedAt: result.snapshotUpdatedAt, snapshotDate: result.snapshotDate });
     return res.json({ success: true, data: result.symbol, snapshot: { id: result.snapshotId, updatedAt: result.snapshotUpdatedAt, date: result.snapshotDate, symbolCount: result.symbolCount, source: result.source } });
   } catch (error) { return next(error); }
+});
+
+// خروجی آخرین محاسبه رادار؛ درخواست کاربر فقط داده ذخیره‌شده را می‌خواند و اسکن یا فراخوانی BRS انجام نمی‌دهد.
+router.get('/radar/opportunities', async function getHiddenOpportunitiesRadar(_req, res, next) {
+  try {
+    const data = await hiddenOpportunitiesRadarService.getLatestRadarSnapshot();
+    if (!data) {
+      return res.status(503).json({
+        success: false,
+        code: 'RADAR_SNAPSHOT_NOT_READY',
+        message: 'هنوز خروجی معتبر رادار تولید نشده است.'
+      });
+    }
+    const calculatedAt = new Date(data.calculatedAt).getTime();
+    const stale = !Number.isFinite(calculatedAt) || Date.now() - calculatedAt > 10 * 60 * 1000;
+    return res.json({ success: true, data, source: data.source, stale });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 // اطلاعات نماد
