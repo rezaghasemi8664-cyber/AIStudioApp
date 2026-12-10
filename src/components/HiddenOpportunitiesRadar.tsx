@@ -213,6 +213,7 @@ const HiddenOpportunitiesRadar: React.FC = () => {
       )}
 
       <div className="hor-groups">
+        <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="این بخش نمادهایی را نشان می‌دهد که علاوه بر برخورداری از نشانه‌های اولیه بهبود شرایط معاملاتی، تأییدیه‌های قوی‌تری مانند بهبود روند قیمت، افزایش حجم معاملات و عبور از مقاومت‌های مهم را نیز دریافت کرده‌اند. این شرایط نشان می‌دهد احتمال شکل‌گیری یا ادامه حرکت صعودی در آن‌ها از فرصت‌های زودهنگام بیشتر است؛ با این حال، همچنان احتمال تغییر روند و افت قیمت وجود دارد." items={confirmed} available={Boolean(snapshot)} />
         <OpportunityGroup
           kind="early"
           title="فرصت‌های زودهنگام"
@@ -229,7 +230,6 @@ const HiddenOpportunitiesRadar: React.FC = () => {
             </div>
           )}
         />
-        <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="این بخش نمادهایی را نشان می‌دهد که علاوه بر برخورداری از نشانه‌های اولیه بهبود شرایط معاملاتی، تأییدیه‌های قوی‌تری مانند بهبود روند قیمت، افزایش حجم معاملات و عبور از مقاومت‌های مهم را نیز دریافت کرده‌اند. این شرایط نشان می‌دهد احتمال شکل‌گیری یا ادامه حرکت صعودی در آن‌ها از فرصت‌های زودهنگام بیشتر است؛ با این حال، همچنان احتمال تغییر روند و افت قیمت وجود دارد." items={confirmed} available={Boolean(snapshot)} />
       </div>
 
       <footer className="hor-note">
