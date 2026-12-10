@@ -217,7 +217,7 @@ const HiddenOpportunitiesRadar: React.FC = () => {
           kind="early"
           title="فرصت‌های زودهنگام"
           subtitle="EARLY SIGNALS"
-          description="نشانه‌های اولیه با امتیاز محاسباتی؛ هنوز تمام شروط تأیید نهایی برقرار نیستند."
+          description="این بخش نمادهایی را نشان می‌دهد که نشانه‌های اولیه‌ای از بهبود شرایط معاملاتی و احتمال شکل‌گیری حرکت صعودی در آن‌ها دیده شده است؛ اما هنوز همه شروط لازم برای تأیید فرصت را ندارند."
           items={filteredEarly}
           available={Boolean(snapshot)}
           noMatchesMessage={earlyFilterActive ? 'نمادی با فیلتر انتخابی در لیست یافت نشد.' : undefined}
@@ -229,7 +229,7 @@ const HiddenOpportunitiesRadar: React.FC = () => {
             </div>
           )}
         />
-        <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="موقعیت‌هایی که هم‌زمان شروط روند، شکست، شتاب حجم و جریان حقیقی را پشت سر گذاشته‌اند." items={confirmed} available={Boolean(snapshot)} />
+        <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="این بخش نمادهایی را نشان می‌دهد که علاوه بر برخورداری از نشانه‌های اولیه بهبود شرایط معاملاتی، تأییدیه‌های قوی‌تری مانند بهبود روند قیمت، افزایش حجم معاملات و عبور از مقاومت‌های مهم را نیز دریافت کرده‌اند. این شرایط نشان می‌دهد احتمال شکل‌گیری یا ادامه حرکت صعودی در آن‌ها از فرصت‌های زودهنگام بیشتر است؛ با این حال، همچنان احتمال تغییر روند و افت قیمت وجود دارد." items={confirmed} available={Boolean(snapshot)} />
       </div>
 
       <footer className="hor-note">
