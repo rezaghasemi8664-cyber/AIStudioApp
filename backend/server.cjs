@@ -723,6 +723,8 @@ mountRoute('/api/v1/production-readiness', './routes/productionReadiness.routes.
 mountRoute('/api/v1/trader-performance', './routes/traderPerformance.routes.cjs', 'Trader Performance v1 alias');
 mountRoute('/api/v1/trader-journal', './routes/traderJournal.routes.cjs', 'Trader Journal v1 alias');
 mountRoute('/api/v1/portfolio', './routes/portfolio.routes.cjs',       'Portfolio v1 alias');
+mountRoute('/api/portfolio-monitor-alerts', './routes/portfolioMonitorAlerts.routes.cjs', 'Portfolio Monitor Alerts');
+mountRoute('/api/v1/portfolio-monitor-alerts', './routes/portfolioMonitorAlerts.routes.cjs', 'Portfolio Monitor Alerts v1 alias');
 
 mountRoute('/api/watchlist',    './routes/watchlist.routes.cjs',       'Watchlist');
 mountRoute('/api/watchlist-alerts', './routes/watchlistAlert.routes.cjs', 'Watchlist Alerts');

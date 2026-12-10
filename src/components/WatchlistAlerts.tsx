@@ -5,6 +5,16 @@ import { WATCHLIST_ALERT_METRICS, WATCHLIST_ALERT_OPERATORS } from '../types/wat
 import type { WatchlistAlertMetric, WatchlistAlertOperator, WatchlistAlertRule, WatchlistAlertLogic, WatchlistAlertCondition } from '../types/watchlistAlert';
 import type { WatchlistAlertHistoryItem } from '../services/watchlistAlertService';
 import * as watchlistService from '../services/watchlistService';
+import { get } from '../services/apiClient';
+
+type PortfolioAlertSummaryConfig = Record<string, { name?: string; alerts: Record<string, { enabled: boolean; threshold: number }> }>;
+const PORTFOLIO_MAIN_ALERTS = [
+  ['targetPrice','قیمت هدف'],['stopLoss','حد ضرر'],['profitPercent','درصد سود'],['lossPercent','درصد زیان'],
+  ['dailyRise','رشد روزانه'],['dailyFall','افت روزانه'],['realMoneyInflow','ورود پول حقیقی'],['realMoneyOutflow','خروج پول حقیقی'],
+  ['volumeSurge','افزایش غیرعادی حجم'],['sma20Cross','عبور از SMA20'],['sma50Cross','عبور از SMA50'],
+  ['rsiOverbought','RSI اشباع خرید'],['rsiOversold','RSI اشباع فروش'],['macdBullish','تقاطع صعودی MACD'],['macdBearish','تقاطع نزولی MACD'],['supportBreak','شکست حمایت'],['resistanceBreak','شکست مقاومت'],
+  ['radarEarly','فرصت زودهنگام رادار'],['radarConfirmed','فرصت تأییدشده رادار'],['radarInvalidated','از بین رفتن تأیید رادار'],['codalImportant','اطلاعیه مهم کدال'],
+] as const;
 
 interface Props { isOnline: boolean; focusAlertId?: string | null; onAlertFocused?: () => void; }
 const READ_HISTORY_KEY = 'roniya_watchlist_alert_history_read';
@@ -22,6 +32,7 @@ const WatchlistAlerts: React.FC<Props> = ({ isOnline, focusAlertId, onAlertFocus
   const [readIds, setReadIds] = useState<string[]>(readReadIds);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [symbols, setSymbols] = useState<watchlistService.WatchlistSymbol[]>([]);
+  const [portfolioAlertConfig, setPortfolioAlertConfig] = useState<PortfolioAlertSummaryConfig>({});
   const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [evaluating, setEvaluating] = useState(false); const [busyAlertActions, setBusyAlertActions] = useState<string[]>([]);
   const dataStatus = useMemo<alertService.WatchlistAlertDataStatus>(() => { const statuses = history.map(item => item.dataStatus || item.snapshot?.dataStatus).filter(Boolean) as alertService.WatchlistAlertDataStatus[]; return statuses.includes('LIVE') ? 'LIVE' : (statuses.includes('CACHED') ? 'CACHED' : 'UNAVAILABLE'); }, [history]);
   const [symbol, setSymbol] = useState('');
@@ -42,6 +53,13 @@ const WatchlistAlerts: React.FC<Props> = ({ isOnline, focusAlertId, onAlertFocus
   }, [addNotification, history.length]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    void get<PortfolioAlertSummaryConfig>('/portfolio-monitor-alerts').then(result => {
+      if (active && result.success && result.data) setPortfolioAlertConfig(result.data);
+    }).catch(error => console.warn('[WatchlistAlerts] portfolio alert summary unavailable:', error));
+    return () => { active = false; };
+  }, []);
   useEffect(() => { if (!isOnline) return undefined; const timer = window.setInterval(() => { void load(false); }, 60_000); return () => window.clearInterval(timer); }, [isOnline, load]);
 
   const stats = useMemo(() => ({ total: alerts.length, armed: alerts.filter(item => item.status === 'armed').length, triggered: alerts.filter(item => item.status === 'triggered').length, disabled: alerts.filter(item => item.status === 'disabled').length, unread: history.filter(item => !readIds.includes(item.id)).length }), [alerts, history, readIds]);
@@ -121,6 +139,20 @@ const WatchlistAlerts: React.FC<Props> = ({ isOnline, focusAlertId, onAlertFocus
       <div className={`col-span-2 md:col-span-5 rounded-2xl border p-3 watchlist-alert-data-${dataStatus}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="text-xs text-gray-500 dark:text-gray-400">وضعیت داده موتور هشدار</div><div className="font-black mt-1">{dataStatusLabel[dataStatus]}</div></div><div className="text-xs text-gray-500 dark:text-gray-400">هشدار فقط با داده واقعی بازار بررسی می‌شود؛ در نبود داده هیچ Trigger جعلی ایجاد نمی‌شود.</div></div></div>
       {[['کل هشدارها', stats.total], ['فعال', stats.armed], ['فعال‌شده', stats.triggered], ['غیرفعال', stats.disabled], ['خوانده‌نشده', stats.unread]].map(([label, value]) => <div key={String(label)} className={`rounded-2xl border p-4 ${label === 'خوانده‌نشده' && Number(value) > 0 ? 'border-amber-400 bg-amber-50/80 dark:bg-amber-950/20' : 'border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60'}`}><div className="text-xs text-gray-500 dark:text-gray-400">{label}</div><div className="mt-1 text-2xl font-black">{Number(value).toLocaleString('fa-IR')}</div></div>)}
     </div>
+
+    <section className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4 space-y-3">
+      <div><h3 className="font-black">هشدارهای اصلی پایش سبد سهام</h3><p className="text-xs text-gray-500 mt-1">این هشدارها برای نمادهای داخل کارت «پایش سبد سهام» تنظیم می‌شوند؛ مدیریت و تغییر تنظیمات فقط از همان کارت انجام می‌شود.</p></div>
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+        {PORTFOLIO_MAIN_ALERTS.map(([key,label]) => {
+          const enabledSymbols = Object.entries(portfolioAlertConfig).filter(([,item]) => item.alerts?.[key]?.enabled).map(([ticker]) => ticker);
+          return <div key={key} className="rounded-xl border border-[var(--color-border)] p-3 bg-gray-50/70 dark:bg-gray-800/40">
+            <div className="text-xs font-bold">{label}</div>
+            <div className="mt-1 text-lg font-black">{enabledSymbols.length.toLocaleString('fa-IR')} <span className="text-xs font-normal text-gray-500">نماد فعال</span></div>
+            <div className="mt-1 text-[11px] text-gray-500 truncate" title={enabledSymbols.join('، ')}>{enabledSymbols.length ? enabledSymbols.join('، ') : 'برای نمادی فعال نشده است'}</div>
+          </div>;
+        })}
+      </div>
+    </section>
 
     <form onSubmit={create} className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4 space-y-4">
       <div className="flex items-center justify-between gap-3"><div><h3 className="font-black">ایجاد هشدار چندشرطی</h3><p className="text-xs text-gray-500 mt-1">همه شروط با یک Snapshot واقعی بازار ارزیابی می‌شوند.</p></div><button type="button" onClick={evaluate} disabled={evaluating || !isOnline} className="px-3 py-2 rounded-xl bg-cyan-600 text-white text-sm font-bold disabled:opacity-50">{evaluating ? 'در حال بررسی…' : 'بررسی هشدارها'}</button></div>
