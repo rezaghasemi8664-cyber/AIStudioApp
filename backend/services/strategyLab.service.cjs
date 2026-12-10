@@ -3,6 +3,7 @@
 const prismaModule = require('../config/prisma.cjs');
 const prisma = prismaModule.prisma || prismaModule;
 const crypto = require('crypto');
+const marketEngine = require('./strategyLab.market.engine.cjs');
 const STRATEGIES_PREF_KEY = 'strategy_lab_saved_strategies_v1';
 
 async function loadAdjustedHistory(symbol, historyCount) {
@@ -40,9 +41,11 @@ function normalizeSavedStrategy(item) {
   const feePercent = Math.max(0, Math.min(0.1, Number(item.feePercent) || 0));
   const initialCapital = Math.max(100000, Number(item.initialCapital) || 100000000);
   if (!id || !name) return null;
+  const allowed = marketEngine.TYPES.has(String(item.strategy || 'sma-crossover')) ? String(item.strategy || 'sma-crossover') : 'sma-crossover';
   return {
-    id, name, strategy: 'sma-crossover', shortPeriod, longPeriod,
-    feePercent, initialCapital, active: item.active === true,
+    id, name, strategy: allowed, shortPeriod, longPeriod,
+    feePercent, initialCapital, params: item.params && typeof item.params === 'object' ? item.params : {},
+    active: item.active === true,
     createdAt: item.createdAt || new Date().toISOString(),
     updatedAt: item.updatedAt || item.createdAt || new Date().toISOString(),
   };
@@ -354,39 +357,36 @@ async function listUserStrategies(userId) {
 async function saveUserStrategy(userId, input = {}, strategyId = null) {
   const name = String(input.name || '').trim();
   if (!name) throw Object.assign(new Error('نام استراتژی را وارد کنید.'), { statusCode: 400, code: 'STRATEGY_NAME_REQUIRED' });
-  if (String(input.strategy || 'sma-crossover') !== 'sma-crossover') {
-    throw Object.assign(new Error('نوع استراتژی انتخاب‌شده پشتیبانی نمی‌شود.'), { statusCode: 400, code: 'STRATEGY_NOT_SUPPORTED' });
-  }
+  const strategy = String(input.strategy || 'sma-crossover');
+  if (!marketEngine.TYPES.has(strategy)) throw Object.assign(new Error('نوع استراتژی معتبر نیست.'), { statusCode: 400, code: 'STRATEGY_NOT_SUPPORTED' });
   const shortPeriod = Math.round(toNumber(input.shortPeriod) ?? 10);
   const longPeriod = Math.round(toNumber(input.longPeriod) ?? 30);
   const feePercent = toNumber(input.feePercent) ?? 0.001;
   const initialCapital = toNumber(input.initialCapital) ?? 100000000;
+  const params = input.params && typeof input.params === 'object' ? input.params : {};
   if (shortPeriod < 2 || shortPeriod > 100 || longPeriod <= shortPeriod || longPeriod > 250 ||
       feePercent < 0 || feePercent > 0.1 || initialCapital < 100000) {
     throw Object.assign(new Error('پارامترهای استراتژی معتبر نیستند.'), { statusCode: 400, code: 'STRATEGY_CONFIG_INVALID' });
+  }
+  if (strategy === 'custom') {
+    const validRules = rules => Array.isArray(rules) && rules.length > 0 && rules.length <= 8 && rules.every(x =>
+      ['rsi','roc','macd','adx','pdi','mdi','atr','s20','s50','e10','e30','stK','stD','width','volume','volAvg'].includes(String(x.indicator)) &&
+      ['<','<=','>','>=','crossAbove','crossBelow'].includes(String(x.operator)) && Number.isFinite(Number(x.value)));
+    if (!validRules(params.entryRules) || !validRules(params.exitRules) || !['AND','OR'].includes(params.entryMode || 'AND') || !['AND','OR'].includes(params.exitMode || 'AND')) {
+      throw Object.assign(new Error('قواعد ورود و خروج استراتژی ترکیبی معتبر نیستند.'), { statusCode: 400, code: 'STRATEGY_CUSTOM_RULES_INVALID' });
+    }
   }
   const strategies = await readUserStrategies(userId);
   const existing = strategyId ? strategies.find(item => item.id === strategyId) : null;
   if (strategyId && !existing) throw Object.assign(new Error('استراتژی موردنظر پیدا نشد.'), { statusCode: 404, code: 'STRATEGY_NOT_FOUND' });
   if (!existing && strategies.length >= 50) throw Object.assign(new Error('حداکثر ۵۰ استراتژی قابل ذخیره است.'), { statusCode: 400, code: 'STRATEGY_LIMIT_REACHED' });
   const now = new Date().toISOString();
-  const saved = {
-    id: existing?.id || crypto.randomUUID(),
-    name: name.slice(0, 80),
-    strategy: 'sma-crossover',
-    shortPeriod,
-    longPeriod,
-    feePercent,
-    initialCapital,
-    active: existing?.active === true,
-    createdAt: existing?.createdAt || now,
-    updatedAt: now,
-  };
+  const saved = { id: existing?.id || crypto.randomUUID(), name: name.slice(0, 80), strategy, shortPeriod, longPeriod,
+    feePercent, initialCapital, params, active: existing?.active === true, createdAt: existing?.createdAt || now, updatedAt: now };
   const next = existing ? strategies.map(item => item.id === strategyId ? saved : item) : [...strategies, saved];
   await writeUserStrategies(userId, next);
   return saved;
 }
-
 async function setUserStrategyActive(userId, strategyId, active) {
   const strategies = await readUserStrategies(userId);
   if (!strategies.some(item => item.id === strategyId)) {
@@ -408,47 +408,9 @@ async function deleteUserStrategy(userId, strategyId) {
 }
 
 async function compareActiveStrategies(userId, params = {}) {
-  const symbol = String(params.symbol || '').trim().toUpperCase();
-  if (!symbol) throw Object.assign(new Error('نماد سهم الزامی است.'), { statusCode: 400, code: 'STRATEGY_SYMBOL_REQUIRED' });
   const active = (await readUserStrategies(userId)).filter(item => item.active);
   if (!active.length) throw Object.assign(new Error('ابتدا حداقل یک استراتژی را اعمال کنید.'), { statusCode: 400, code: 'NO_ACTIVE_STRATEGIES' });
-  if (active.length > 20) throw Object.assign(new Error('برای مقایسه حداکثر ۲۰ استراتژی فعال مجاز است.'), { statusCode: 400, code: 'STRATEGY_COMPARE_LIMIT' });
-  const historyCount = Math.min(500, Math.max(...active.map(item => item.longPeriod + 10), 180));
-  const history = await loadAdjustedHistory(symbol, historyCount);
-  if (history.candles.length < Math.max(...active.map(item => item.longPeriod + 2))) {
-    throw Object.assign(new Error('تاریخچه تعدیل‌شده ذخیره‌شده برای مقایسه کافی نیست؛ هیچ درخواست خارجی ارسال نشد.'), {
-      statusCode: 422, code: 'STRATEGY_INSUFFICIENT_HISTORY', dataQuality: history.dataQuality,
-    });
-  }
-  const results = await Promise.all(active.map(async strategy => {
-    try {
-      const result = await runSmaCrossover({
-        symbol,
-        initialCapital: strategy.initialCapital,
-        shortPeriod: strategy.shortPeriod,
-        longPeriod: strategy.longPeriod,
-        feePercent: strategy.feePercent,
-        historyCount,
-        _candles: history.candles,
-      });
-      return { id: strategy.id, name: strategy.name, success: true, ...result, strategy: { ...result.strategy, name: strategy.name } };
-    } catch (error) {
-      return { id: strategy.id, name: strategy.name, success: false, error: error.message, code: error.code || 'STRATEGY_COMPARE_FAILED' };
-    }
-  }));
-  return {
-    symbol,
-    source: 'MarketDailyAdjusted (database)',
-    dataStatus: 'CACHED',
-    comparedAt: new Date().toISOString(),
-    results,
-    summary: results.filter(item => item.success).map(item => ({
-      id: item.id, name: item.name, returnPercent: item.returnPercent,
-      maxDrawdown: item.maxDrawdown, sharpe: item.sharpe,
-      winRate: item.winRate, tradeCount: item.tradeCount,
-      profitFactor: item.profitFactor,
-    })),
-  };
+  if (active.length > 12) throw Object.assign(new Error('برای مقایسه حداکثر ۱۲ استراتژی فعال مجاز است.'), { statusCode: 400, code: 'STRATEGY_COMPARE_LIMIT' });
+  return marketEngine.compareMarketStrategies(active, params);
 }
-
 module.exports = { backtestStrategy, optimizeSmaCrossover, listUserStrategies, saveUserStrategy, setUserStrategyActive, deleteUserStrategy, compareActiveStrategies };
