@@ -8,6 +8,7 @@ const { registerMarketTechnicalDailyCron } = require('./marketTechnicalDaily.cro
 const { registerValuableSymbolsCron } = require('./valuableSymbols.cron.cjs');
 const { registerCentralTechnicalCacheCron } = require('./centralTechnicalCache.cron.cjs');
 const { registerPortfolioAdjustedHistoryCron } = require('./portfolioAdjustedHistory.cron.cjs');
+const { registerHiddenOpportunitiesRadarCron } = require('./hiddenOpportunitiesRadar.cron.cjs');
 const { registerOptionsMarketCron } = require('./optionsMarket.cron.cjs');
 const { registerTelegramPublisherCron } = require('./telegramPublisher.cron.cjs');
 const { startCodalSnapshotCron } = require('../services/codalSnapshot.service.cjs');
@@ -64,6 +65,7 @@ function startCronJobs(io) {
     safeRegister('valuable-symbols-independent', () => registerValuableSymbolsCron(io)),
     safeRegister('central-technical-cache-19:00-tehran', registerCentralTechnicalCacheCron),
     safeRegister('portfolio-adjusted-history-19:30-tehran', registerPortfolioAdjustedHistoryCron),
+    safeRegister('hidden-opportunities-radar-5-minute', () => registerHiddenOpportunitiesRadarCron(io)),
     safeRegister('options-market-auto-refresh', () => registerOptionsMarketCron(io)),
     safeRegister('telegram-channel-publisher', registerTelegramPublisherCron),
     safeStart('codal-database-snapshot-08:00-13:30', startCodalSnapshotCron),
