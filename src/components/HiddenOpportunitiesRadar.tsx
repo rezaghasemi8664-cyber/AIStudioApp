@@ -47,7 +47,7 @@ const OpportunityGroup: React.FC<OpportunityGroupProps> = ({ kind, title, subtit
 );
 
 const HiddenOpportunitiesRadar: React.FC = () => (
-  <main className="hidden-opportunities-radar" dir="rtl">
+  <div className="hidden-opportunities-radar" dir="rtl">
     <header className="hor-hero">
       <div className="hor-hero__content">
         <div className="hor-kicker"><span className="hor-kicker__pulse" /> رادار هوشمند بازار <span className="hor-kicker__line" /></div>
