@@ -112,8 +112,8 @@ async function loadSymbolMetrics(symbol, snapshot) {
   let codalImportant=null;
   const codalFetched=new Date(codal?.fetchedAt||0).getTime(); if(codal?.snapshotId&&codalFetched<=Date.now()&&Date.now()-codalFetched<=36*3600000) codalImportant=(codal.announcements||[]).some(x=>normalizeSymbol(x.l18||x.symbol)===normalizeSymbol(symbol)&&/(افشای اطلاعات بااهمیت|اطلاعات بااهمیت|توقف نماد|افزایش سرمایه|دعوت به مجمع)/i.test(String(x.title||'')))?1:0;
   return {
-    symbol,lastPrice:price,lastChangePercent:change,volume,closePrice:close,closeChangePercent:closeChange,
-    targetPrice:price,stopLoss:price,dailyRise:change,dailyFall:change,
+    symbol,lastPrice:livePrice,lastChangePercent:quoteFresh?change:null,volume,closePrice:close,closeChangePercent:closeChange,
+    effectivePrice:price,targetPrice:price,stopLoss:price,dailyRise:change,dailyFall:change,
     realMoneyInflow:realNet,realMoneyOutflow:realNet,volumeSurge:volumeRatio,
     sma20Cross:price!==null&&sma20!==null?Number(price>sma20):null,sma50Cross:price!==null&&sma50!==null?Number(price>sma50):null,
     rsiOverbought:rsi,rsiOversold:rsi,macdBullish:bullish,macdBearish:bearish,
@@ -138,7 +138,7 @@ async function evaluateArmedRules(userId) {
     if(!metrics.has(cacheKey)){try{metrics.set(cacheKey,await getCachedSymbolMetrics(rule.symbol,snapshot));}catch(error){console.warn('[WATCHLIST-ALERT] metric load failed:',rule.symbol,error.message);metrics.set(cacheKey,null);}}
     const quote=metrics.get(cacheKey); if(!quote)continue;
     const values={...quote};
-    const pnl=quote.lastPrice!==null&&rule.referencePrice>0?((quote.lastPrice-rule.referencePrice)/rule.referencePrice)*100:null;
+    const pnl=quote.effectivePrice!==null&&quote.effectivePrice!==undefined&&rule.referencePrice>0?((quote.effectivePrice-rule.referencePrice)/rule.referencePrice)*100:null;
     values.profitPercent=pnl; values.lossPercent=pnl;
     if(quote.radarFresh){ if(quote.radarConfirmed===1&&!rule.wasConfirmed){rule.wasConfirmed=true;rulesChanged=true;} values.radarInvalidated=rule.wasConfirmed&&quote.radarConfirmed!==1?1:0; }
     const results=rule.conditions.map(condition=>({ ...condition, value:values[condition.metric]??null, matched:evaluate(values[condition.metric],condition.operator,condition.threshold) }));
