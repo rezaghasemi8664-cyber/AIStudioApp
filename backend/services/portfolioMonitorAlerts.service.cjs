@@ -70,7 +70,7 @@ function normalizeConfig(input) {
         lastValue: Number.isFinite(Number(current.lastValue)) ? Number(current.lastValue) : null
       };
     }
-    result[symbol] = { alerts };
+    result[symbol] = { alerts, lastRadarGroup: raw.lastRadarGroup === 'confirmed' || raw.lastRadarGroup === 'early' ? raw.lastRadarGroup : null };
   }
   return result;
 }
@@ -203,7 +203,7 @@ function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now) 
     resistanceBreak: price!==null&&high20!==null ? price>high20*1.003 : null,
     radarEarly: radarGroup==='early',
     radarConfirmed: radarGroup==='confirmed',
-    radarInvalidated: false,
+    radarInvalidated: radarGroup !== 'confirmed',
     context: { price, change, netFlow, volumeRatio, sma20, sma50, rsi14, low20, high20, pnlPercent }
   };
 }
@@ -227,7 +227,7 @@ function isTriggered(key, state, values) {
     case 'resistanceBreak': return values.resistanceBreak===true;
     case 'radarEarly': return values.radarEarly===true;
     case 'radarConfirmed': return values.radarConfirmed===true;
-    case 'radarInvalidated': return values.radarInvalidated===true;
+    case 'radarInvalidated': return state.wasConfirmed===true && values.radarInvalidated===true;
     default: return false;
   }
 }
@@ -235,6 +235,8 @@ function formatValue(value) { return value===null||value===undefined?'داده �
 async function evaluateAllUsers() {
   const snapshot=await snapshotService.getSnapshot();
   if(snapshot?.status!=='FOUND'||!Array.isArray(snapshot.symbols)||!snapshot.symbols.length)return {users:0,triggered:0};
+  const snapshotTime = new Date(snapshot.snapshotUpdatedAt || 0).getTime();
+  if (!Number.isFinite(snapshotTime) || Date.now() - snapshotTime > 180000 || Date.now() < snapshotTime) return {users:0,triggered:0,staleSnapshot:true};
   const quoteMap=new Map(snapshot.symbols.map(row=>[normalizeSymbol(row.symbol),row]));
   const users=await prisma.user.findMany({where:{marketSummary:{not:null}},select:{id:true,marketSummary:true}});
   const userIds=users.map(x=>x.id);
@@ -273,7 +275,8 @@ async function evaluateAllUsers() {
       const quote=quoteMap.get(symbol);
       if(!quote||quote.isStale===true)continue;
       const saved=config[symbol]||{alerts:{}};
-      const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarBy.get(symbol)||null,new Date());
+      const radarItem=radarBy.get(symbol)||null;
+      const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date());
       for(const key of ALERTS) {
         const state=saved.alerts[key]||{...DEFAULTS[key]};
         if(!state.enabled)continue;
@@ -292,8 +295,10 @@ async function evaluateAllUsers() {
         }
         if(state.active!==matched){state.active=matched;changed=true;}
         state.lastValue=values.context[key]??null;
+        state.wasConfirmed=values.radarConfirmed===true;
         saved.alerts[key]=state;
       }
+      saved.lastRadarGroup=radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null;
       config[symbol]=saved;
     }
     if(changed) {
