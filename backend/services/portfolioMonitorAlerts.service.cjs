@@ -257,7 +257,10 @@ async function evaluateAllUsers() {
   const snapshot=await snapshotService.getSnapshot();
   if(snapshot?.status!=='FOUND'||!Array.isArray(snapshot.symbols)||!snapshot.symbols.length)return {users:0,triggered:0};
   const snapshotTime = new Date(snapshot.snapshotUpdatedAt || 0).getTime();
-  if (!Number.isFinite(snapshotTime) || Date.now() - snapshotTime > 180000 || Date.now() < snapshotTime) return {users:0,triggered:0,staleSnapshot:true};
+  const snapshotTimeValid = Number.isFinite(snapshotTime) && snapshotTime <= Date.now() + 30000;
+  // Do not reject the entire snapshot by age: closing prices and adjusted daily
+  // history are still valid inputs for close-based and technical alerts.
+  const liveSnapshotFresh = snapshotTimeValid && Date.now() - snapshotTime <= 180000;
   const quoteMap=new Map(snapshot.symbols.map(row=>[normalizeSymbol(row.symbol),row]));
   const users=await prisma.user.findMany({where:{marketSummary:{not:null}},select:{id:true,marketSummary:true}});
   const portfolioMaps=new Map();
@@ -311,12 +314,30 @@ async function evaluateAllUsers() {
     let changed=false;
     for(const [symbol,holding] of holdings) {
       const quote=quoteMap.get(symbol);
-      if(!quote||quote.isStale===true)continue;
+      if(!quote)continue;
+      const quoteFresh=liveSnapshotFresh&&quote.isStale!==true;
+      const closingPrice=number(quote.closingPrice,quote.closePrice,quote.pc);
+      const closingChange=number(quote.closingChangePercent,quote.closeChangePercent,quote.pcp);
+      // Fall back to the last valid close for price/return and technical checks.
+      // Intraday-only fields are nulled and their alert states are left untouched.
+      const effectiveQuote=quoteFresh?quote:{
+        ...quote,
+        lastPrice:closingPrice,
+        lastTradedPrice:closingPrice,
+        lastChangePercent:closingChange,
+        changePercent:closingChange,
+        realBuyVolume:null,
+        buyRealVolume:null,
+        realSellVolume:null,
+        sellRealVolume:null,
+        tradeVolume:null,
+        volume:null
+      };
       const saved=config[symbol]||{alerts:{},lastRadarGroup:null};
       const radarItem=radarBy.get(symbol)||null;
       const nextRadarGroup=radarFresh?(radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null):saved.lastRadarGroup;
       if(radarFresh&&saved.lastRadarGroup!==nextRadarGroup)changed=true;
-      const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date(),radarFresh);
+      const values=evaluateAlerts(holding,effectiveQuote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date(),radarFresh);
       const codalState=saved.alerts.codalImportant||{...DEFAULTS.codalImportant};
       if(codalState.enabled&&codalFresh) {
         const announcements=codalBySymbol.get(symbol)||[];
@@ -335,6 +356,7 @@ async function evaluateAllUsers() {
       for(const key of ALERTS) {
         const state=saved.alerts[key]||{...DEFAULTS[key]};
         if(!state.enabled)continue;
+        if(!quoteFresh && ['realMoneyInflow','realMoneyOutflow','volumeSurge'].includes(key)) continue;
         const matched=isTriggered(key,state,values);
         if(matched&&!state.active) {
           const label=LABELS[key];
