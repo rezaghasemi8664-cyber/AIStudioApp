@@ -8,7 +8,7 @@ jest.mock('../config/prisma.cjs', () => ({
 }));
 jest.mock('../services/allSymbolsSnapshot.service.cjs', () => ({
   getSnapshot: jest.fn(),
-  tehranDateKey: jest.fn(() => '2026-12-10')
+  tehranDateKey: jest.fn(() => '2026-12-09')
 }));
 
 const prisma = require('../config/prisma.cjs');
@@ -23,7 +23,7 @@ const {
 describe('hidden opportunities radar deterministic rules', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    prisma.marketCurrent.findUnique.mockResolvedValue({ marketDate: new Date('2026-12-10T00:00:00.000Z') });
+    prisma.marketCurrent.findUnique.mockResolvedValue({ marketDate: new Date('2026-12-09T00:00:00.000Z') });
   });
 
   test('RSI returns 100 for uninterrupted gains and 50 for flat prices', () => {
@@ -36,8 +36,8 @@ describe('hidden opportunities radar deterministic rules', () => {
       close: 100 + index, high: 102 + index, low: 98 + index
     }));
     const volumes = Array.from({ length: 20 }, () => ({ volume: 1000 }));
-    expect(calculateIndicators(adjusted, volumes, { lastPrice: 160, tradeVolume: 3000 }, new Date('2026-12-10T06:30:00.000Z'))).toBeNull();
-    expect(calculateIndicators([...adjusted, { close: 155, high: 157, low: 153 }], volumes.slice(0, 19), { lastPrice: 160, tradeVolume: 3000 }, new Date('2026-12-10T06:30:00.000Z'))).toBeNull();
+    expect(calculateIndicators(adjusted, volumes, { lastPrice: 160, tradeVolume: 3000 }, new Date('2026-12-09T06:30:00.000Z'))).toBeNull();
+    expect(calculateIndicators([...adjusted, { close: 155, high: 157, low: 153 }], volumes.slice(0, 19), { lastPrice: 160, tradeVolume: 3000 }, new Date('2026-12-09T06:30:00.000Z'))).toBeNull();
   });
 
   test('keeps early signals separate until all confirmation conditions pass', () => {
@@ -91,7 +91,7 @@ describe('hidden opportunities radar deterministic rules', () => {
   });
 
   test('bulk-scans stored adjusted history and persists the computed snapshot without external requests', async () => {
-    const now = new Date('2026-12-10T06:30:00.000Z');
+    const now = new Date('2026-12-09T06:30:00.000Z');
     allSymbolsSnapshotService.getSnapshot.mockResolvedValue({
       status: 'FOUND',
       snapshotId: 123,
@@ -129,7 +129,7 @@ describe('hidden opportunities radar deterministic rules', () => {
   });
 
   test('does not start a scan outside the Tehran market session', async () => {
-    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-10T02:00:00.000Z') });
+    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-09T02:00:00.000Z') });
     expect(result).toEqual({ status: 'MARKET_SESSION_CLOSED', updated: false });
     expect(allSymbolsSnapshotService.getSnapshot).not.toHaveBeenCalled();
     expect(prisma.marketDailyAdjusted.findMany).not.toHaveBeenCalled();
@@ -139,7 +139,7 @@ describe('hidden opportunities radar deterministic rules', () => {
 
   test('does not scan on a weekday/session window without a persisted market session', async () => {
     prisma.marketCurrent.findUnique.mockResolvedValue(null);
-    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-10T06:30:00.000Z') });
+    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-09T06:30:00.000Z') });
     expect(result).toEqual({ status: 'MARKET_SESSION_NOT_CONFIRMED', updated: false });
     expect(allSymbolsSnapshotService.getSnapshot).not.toHaveBeenCalled();
     expect(prisma.marketDailyAdjusted.findMany).not.toHaveBeenCalled();
@@ -150,11 +150,11 @@ describe('hidden opportunities radar deterministic rules', () => {
   test('does not scan or overwrite results when the central market snapshot is stale', async () => {
     allSymbolsSnapshotService.getSnapshot.mockResolvedValue({
       status: 'FOUND',
-      snapshotUpdatedAt: '2026-12-10T05:00:00.000Z',
+      snapshotUpdatedAt: '2026-12-09T05:00:00.000Z',
       symbolCount: 1,
       symbols: [{ symbol: 'AAA', lastPrice: 100 }]
     });
-    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-10T06:30:00.000Z') });
+    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-09T06:30:00.000Z') });
     expect(result.status).toBe('STALE_MARKET_SNAPSHOT');
     expect(prisma.marketDailyAdjusted.findMany).not.toHaveBeenCalled();
     expect(prisma.appConfig.upsert).not.toHaveBeenCalled();
