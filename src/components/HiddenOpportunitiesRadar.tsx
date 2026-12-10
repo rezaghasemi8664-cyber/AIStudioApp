@@ -94,7 +94,7 @@ const HiddenOpportunitiesRadar: React.FC = () => (
       <span className="hor-note__icon" aria-hidden="true">i</span>
       <p><strong>اصل شفافیت رونیا:</strong> تا زمانی که داده و خروجی واقعی موتور رادار در دسترس نباشد، هیچ نماد، امتیاز، احتمال یا سیگنال نمایشی ساخته نمی‌شود.</p>
     </footer>
-  </main>
+  </div>
 );
 
 export default HiddenOpportunitiesRadar;
