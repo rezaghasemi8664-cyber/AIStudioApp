@@ -130,7 +130,7 @@ type Tab =
   | 'commodity'
   | 'comprehensiveGuide';
 
-const SUBSCRIPTION_RESTRICTED_TABS: Tab[] = ['analysis', 'scalping', 'comparison', 'dailyFilters'];
+const SUBSCRIPTION_RESTRICTED_TABS: Tab[] = ['analysis', 'scalping', 'comparison', 'dailyFilters', 'optionsMarket', 'strategyLab'];
 const isSubscriptionRestrictedTab = (tab: Tab): boolean => SUBSCRIPTION_RESTRICTED_TABS.includes(tab);
 
 const TIMING = {
@@ -1313,7 +1313,7 @@ const App: React.FC = () => {
             <TabButton tab="analysis" label="تحلیل سهام" icon={<MagnifyingGlassIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<ChartBarIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<PresentationChartLineIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('optionsMarket')} activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="commodity" label="کامودیتی" icon={<BuildingLibraryIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<SparklesIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="scalping" label="نوسان‌گیری" icon={<BoltIcon />} alertType={scalpingAlert ? 'cyan' : 'none'} locked={isExpired && isSubscriptionRestrictedTab('scalping')} activeTab={activeTab} onTabClick={handleTabClick} />
@@ -1321,7 +1321,7 @@ const App: React.FC = () => {
             <TabButton tab="traderJournal" label="دفترچه معاملات" icon={<ClipboardDocumentListIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="codalIntelligence" label="مرکز رویداد کدال" icon={<CalendarDaysIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="comparison" label="مقایسه" icon={<ArrowsPointingOutIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('comparison')} activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="strategyLab" label="آزمایشگاه استراتژی" icon={<CpuChipIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="strategyLab" label="آزمایشگاه استراتژی" icon={<CpuChipIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('strategyLab')} activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="dailyFilters" label="فیلترهای روزانه" icon={<FunnelIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('dailyFilters')} activeTab={activeTab} onTabClick={handleTabClick} />
             {currentUser.isAdmin && <><TabButton tab="users" label="پنل مدیریت" icon={<Cog6ToothIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /><TabButton tab="notifications" label="اطلاعیه‌ها" icon={<MegaphoneIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /></>}
             <TabButton tab="comprehensiveGuide" label="راهنمای جامع نرم‌افزار" icon={<ListBulletIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
@@ -1355,7 +1355,7 @@ const App: React.FC = () => {
                 <TabButton tab="analysis" label="تحلیل سهام" icon={<MagnifyingGlassIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<ChartBarIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<PresentationChartLineIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('optionsMarket')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="commodity" label="کامودیتی" icon={<BuildingLibraryIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<SparklesIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="scalping" label="نوسان‌گیری" icon={<BoltIcon />} alertType={scalpingAlert ? 'cyan' : 'none'} locked={isExpired && isSubscriptionRestrictedTab('scalping')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
@@ -1363,7 +1363,7 @@ const App: React.FC = () => {
                 <TabButton tab="traderJournal" label="دفترچه معاملات" icon={<ClipboardDocumentListIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="codalIntelligence" label="مرکز رویداد کدال" icon={<CalendarDaysIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="comparison" label="مقایسه" icon={<ArrowsPointingOutIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('comparison')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="strategyLab" label="آزمایشگاه استراتژی" icon={<CpuChipIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="strategyLab" label="آزمایشگاه استراتژی" icon={<CpuChipIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('strategyLab')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="dailyFilters" label="فیلترهای روزانه" icon={<FunnelIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('dailyFilters')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 {currentUser.isAdmin && <><TabButton tab="users" label="پنل مدیریت" icon={<Cog6ToothIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile /><TabButton tab="notifications" label="اطلاعیه‌ها" icon={<MegaphoneIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile /></>}
                 <TabButton tab="comprehensiveGuide" label="راهنمای جامع نرم‌افزار" icon={<ListBulletIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
