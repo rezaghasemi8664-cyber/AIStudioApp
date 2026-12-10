@@ -260,7 +260,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
         <p className="text-xs text-slate-500">تمام استراتژی‌ها روی یک نماد و یک تاریخچه مشترک مقایسه شده‌اند؛ نتایج تاریخی تضمین‌کننده عملکرد آینده نیستند.</p>
       </section>}
 
-      <form onSubmit={run} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <form onSubmit={run} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-8 gap-3">
         <label className="lg:col-span-2 text-sm font-semibold">
           نماد
           <input required value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder="مثلاً فملی" className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" />
@@ -281,7 +281,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
           کارمزد هر معامله ٪
           <input type="number" min="0" max="10" step="0.01" value={feePercent} onChange={e => setFeePercent(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" />
         </label>
-        <div className="lg:col-span-6 flex flex-wrap items-center gap-3">
+        <div className="lg:col-span-8 flex flex-wrap items-center gap-3">
           <button type="button" onClick={saveStrategy} disabled={!isOnline || savingStrategy || !strategyName.trim()} className="px-5 py-2.5 rounded-lg border border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold disabled:opacity-50">
             {savingStrategy ? 'در حال ذخیره…' : editingStrategyId ? 'ذخیره تنظیمات مجدد' : 'ذخیره استراتژی'}
           </button>
