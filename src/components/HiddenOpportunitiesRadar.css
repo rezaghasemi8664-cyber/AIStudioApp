@@ -238,3 +238,19 @@
 @media (max-width: 680px) {
   .hor-radar-art { left: -28px; bottom: 8px; opacity: .58; }
 }
+
+
+/* Early-opportunity filters: client-side only, scoped to the early group. */
+.hor-early-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto; align-items: end; gap: .7rem; margin-top: 1.15rem; padding: .85rem; border: 1px solid color-mix(in srgb,var(--hor-cyan) 24%,var(--color-border)); border-radius: 15px; background: color-mix(in srgb,var(--hor-cyan) 4%,var(--color-surface)); }
+.hor-early-filters__field { display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.hor-early-filters__field span { color: var(--color-text-primary); font-size: .68rem; font-weight: 850; }
+.hor-early-filters__field input { width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--color-border); border-radius: 10px; padding: .55rem .7rem; color: var(--color-text-primary); background: var(--color-surface); font: inherit; font-size: .75rem; outline: none; }
+.hor-early-filters__field input:focus { border-color: var(--hor-cyan); box-shadow: 0 0 0 3px color-mix(in srgb,var(--hor-cyan) 13%,transparent); }
+.hor-early-filters__field input::placeholder { color: var(--color-text-secondary); opacity: .8; }
+.hor-early-filters__actions { display: flex; gap: .45rem; }
+.hor-early-filters__actions button { min-height: 40px; border-radius: 10px; padding: .55rem .85rem; cursor: pointer; font: inherit; font-size: .7rem; font-weight: 900; white-space: nowrap; transition: transform .18s ease,opacity .18s ease; }
+.hor-early-filters__actions button:hover { transform: translateY(-1px); }
+.hor-early-filters__apply { border: 1px solid var(--hor-cyan); color: #07131d; background: var(--hor-cyan); }
+.hor-early-filters__clear { border: 1px solid var(--color-border); color: var(--color-text-primary); background: var(--color-surface); }
+.hor-filter-empty { margin-top: 1rem; border: 1px dashed color-mix(in srgb,var(--hor-amber) 55%,var(--color-border)); border-radius: 14px; padding: 1.2rem; text-align: center; color: var(--color-text-primary); background: color-mix(in srgb,var(--hor-amber) 6%,var(--color-surface)); font-size: .76rem; font-weight: 850; }
+@media (max-width: 760px) { .hor-early-filters { grid-template-columns: minmax(0,1fr); } .hor-early-filters__actions { display: grid; grid-template-columns: 1fr 1fr; } }
