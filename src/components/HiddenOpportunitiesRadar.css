@@ -14,7 +14,7 @@
 }
 .hor-hero {
   position: relative;
-  min-height: 340px;
+  min-height: 380px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--hor-cyan) 24%, var(--color-border));
   border-radius: 30px;
@@ -42,7 +42,7 @@
 .hor-live { display: inline-flex; align-items: center; gap: .55rem; color: var(--hor-green); }
 .hor-live i { width: 6px; height: 6px; }
 .hor-separator { height: 15px; width: 1px; background: var(--color-border); }
-.hor-radar-art { position: absolute; z-index: 1; width: clamp(210px, 30vw, 330px); aspect-ratio: 1; left: clamp(1rem, 6vw, 5rem); top: 50%; transform: translateY(-57%); border-radius: 50%; opacity: .88; }
+.hor-radar-art { position: absolute; z-index: 1; width: clamp(210px, 27vw, 300px); aspect-ratio: 1; left: clamp(1.25rem, 5vw, 4rem); top: 50%; transform: translateY(-50%); border-radius: 50%; opacity: .88; }
 .hor-radar-art__halo { position: absolute; inset: -12%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--hor-cyan) 13%, transparent), transparent 68%); animation: hor-halo 4s ease-in-out infinite; }
 .hor-radar-art__grid { position: absolute; inset: 0; border-radius: 50%; background: repeating-linear-gradient(0deg, transparent 0 24px, color-mix(in srgb, var(--hor-cyan) 10%, transparent) 25px), repeating-linear-gradient(90deg, transparent 0 24px, color-mix(in srgb, var(--hor-cyan) 10%, transparent) 25px); mask-image: radial-gradient(circle, black 45%, transparent 72%); }
 .hor-radar-art__circle { position: absolute; border: 1px solid color-mix(in srgb, var(--hor-cyan) 35%, transparent); border-radius: 50%; inset: 0; }
@@ -110,11 +110,11 @@
 @keyframes hor-orbit { to { transform: rotate(360deg); } }
 @keyframes hor-blip { 0%,100% { opacity: .5; transform: scale(.82); } 50% { opacity: 1; transform: scale(1.12); } }
 @keyframes hor-halo { 0%,100% { opacity: .5; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.05); } }
-@media (max-width: 900px) { .hor-radar-art { opacity: .35; left: -1rem; } .hor-hero__content { max-width: 75%; } }
+@media (max-width: 900px) { .hor-radar-art { opacity: .78; left: 1rem; top: 50%; transform: translateY(-50%); } .hor-hero__content { max-width: 75%; } }
 @media (max-width: 680px) {
   .hor-hero { min-height: 0; border-radius: 23px; padding: 1.15rem; }
   .hor-hero__content { max-width: 100%; }
-  .hor-radar-art { width: 170px; top: auto; bottom: 10px; left: -45px; transform: none; opacity: .16; }
+  .hor-radar-art { width: 150px; top: auto; bottom: 8px; left: 22px; transform: none; opacity: .32; }
   .hor-hero__bottom { gap: .9rem; margin-top: 1.2rem; }
   .hor-hero__principle { min-width: calc(50% - .5rem); }
   .hor-hero__principle:last-child { min-width: 100%; }
@@ -236,7 +236,7 @@
   .hor-radar-art { opacity: .78; }
 }
 @media (max-width: 680px) {
-  .hor-radar-art { left: -28px; bottom: 8px; opacity: .58; }
+  .hor-radar-art { left: 22px; bottom: 8px; opacity: .58; }
 }
 
 
