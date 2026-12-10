@@ -12,8 +12,8 @@ const PORTFOLIO_MAIN_ALERTS = [
   ['targetPrice','قیمت هدف'],['stopLoss','حد ضرر'],['profitPercent','درصد سود'],['lossPercent','درصد زیان'],
   ['dailyRise','رشد روزانه'],['dailyFall','افت روزانه'],['realMoneyInflow','ورود پول حقیقی'],['realMoneyOutflow','خروج پول حقیقی'],
   ['volumeSurge','افزایش غیرعادی حجم'],['sma20Cross','عبور از SMA20'],['sma50Cross','عبور از SMA50'],
-  ['rsiOverbought','RSI اشباع خرید'],['rsiOversold','RSI اشباع فروش'],['supportBreak','شکست حمایت'],['resistanceBreak','شکست مقاومت'],
-  ['radarEarly','فرصت زودهنگام رادار'],['radarConfirmed','فرصت تأییدشده رادار'],['radarInvalidated','از بین رفتن تأیید رادار'],
+  ['rsiOverbought','RSI اشباع خرید'],['rsiOversold','RSI اشباع فروش'],['macdBullish','تقاطع صعودی MACD'],['macdBearish','تقاطع نزولی MACD'],['supportBreak','شکست حمایت'],['resistanceBreak','شکست مقاومت'],
+  ['radarEarly','فرصت زودهنگام رادار'],['radarConfirmed','فرصت تأییدشده رادار'],['radarInvalidated','از بین رفتن تأیید رادار'],['codalImportant','اطلاعیه مهم کدال'],
 ] as const;
 
 interface Props { isOnline: boolean; focusAlertId?: string | null; onAlertFocused?: () => void; }
