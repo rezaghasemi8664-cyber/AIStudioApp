@@ -19,11 +19,14 @@ const ALERTS: Array<{ key: string; label: string; thresholdLabel?: string; defau
   { key: 'sma50Cross', label: 'عبور قیمت از SMA50' },
   { key: 'rsiOverbought', label: 'RSI اشباع خرید', thresholdLabel: 'حد RSI', defaultValue: 70 },
   { key: 'rsiOversold', label: 'RSI اشباع فروش', thresholdLabel: 'حد RSI', defaultValue: 30 },
+  { key: 'macdBullish', label: 'تقاطع صعودی MACD' },
+  { key: 'macdBearish', label: 'تقاطع نزولی MACD' },
   { key: 'supportBreak', label: 'شکست حمایت ۲۰روزه' },
   { key: 'resistanceBreak', label: 'شکست مقاومت ۲۰روزه' },
   { key: 'radarEarly', label: 'ورود به فرصت زودهنگام رادار' },
   { key: 'radarConfirmed', label: 'ورود به فرصت تأییدشده رادار' },
   { key: 'radarInvalidated', label: 'از بین رفتن تأیید رادار' },
+  { key: 'codalImportant', label: 'انتشار اطلاعیه مهم کدال' },
 ];
 
 const PortfolioMonitorAlerts: React.FC<{ symbols: Array<{ symbol: string; name: string }> }> = ({ symbols }) => {
