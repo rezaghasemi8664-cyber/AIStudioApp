@@ -5,6 +5,15 @@ import apiClient from '../api/apiClient';
 
 let cachedValuableSymbols: Awaited<ReturnType<typeof valuableSymbolsService.getSignals>> | null = null;
 
+const faDigits = (value: string) => value.replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+const fundamentalDate = (value?: string | null) => {
+  if (!value) return '';
+  const raw = value.trim();
+  const jalali = raw.match(/^(1[2-5]\d{2})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (jalali) return faDigits(jalali[1] + '/' + jalali[2].padStart(2, '0') + '/' + jalali[3].padStart(2, '0'));
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? faDigits(raw) : new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+};
 const price = (value: number | null | undefined) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
     ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value)
@@ -52,7 +61,7 @@ const ValuableSymbolCard: React.FC<{
       <div><span className="text-[var(--color-text-secondary)]">SMA 20: </span><strong>{price(item.sma20)}</strong></div>
     </div>
     <p className="mt-3 text-[10px] text-[var(--color-text-secondary)]">
-      بررسی بنیادی: داده کدال {item.fundamental?.reportTitle ? `· ${item.fundamental.reportTitle}` : ''}
+      بررسی بنیادی: داده کدال {item.fundamental?.reportTitle ? '· ' + faDigits(item.fundamental.reportTitle) : ''}{item.fundamental?.reportDate ? ' · تاریخ گزارش: ' + fundamentalDate(item.fundamental.reportDate) : ''}
     </p>
     <label className="mt-4 block text-sm text-[var(--color-text-secondary)]">تعداد واقعی سهام خریداری‌شده
       <input type="number" min="1" step="1" required value={quantity} onChange={event => setQuantity(event.target.value)} placeholder="تعداد سهم را وارد کنید" className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2" />

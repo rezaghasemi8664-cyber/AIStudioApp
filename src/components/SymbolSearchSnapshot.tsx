@@ -113,7 +113,6 @@ export default function SymbolSearchSnapshot() {
           {group.metrics.map((metric) => <Metric key={metric.label} {...metric} />)}
         </div>
       </div>)}
-      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">تاریخ اسنپ‌شات: {result.snapshot.date} · تعداد نمادهای ذخیره‌شده: {formatNumber(result.snapshot.symbolCount)}</p>
     </div> : null}
   </section>;
 }

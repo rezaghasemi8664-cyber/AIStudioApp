@@ -356,10 +356,6 @@ const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
       <div className="relative min-h-[300px]">
         {renderContent()}
       </div>
-
-      <div className="text-[10px] text-gray-400 text-center pt-4">
-        * سیگنال‌ها توسط موتور مرکزی رونیـا تولید و در پایگاه داده مشترک به‌روزرسانی می‌شوند.
-      </div>
       </>}
     </div>
   );
