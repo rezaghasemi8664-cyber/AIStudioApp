@@ -98,6 +98,7 @@ const UserManagement = lazy(() => import('./components/UserManagement'));
 const NotificationsManagement = lazy(() => import('./components/NotificationsManagement'));
 const Settings = lazy(() => import('./components/Settings'));
 const MarketIndicesDashboard = lazy(() => import('./components/MarketIndicesDashboard'));
+const HiddenOpportunitiesRadar = lazy(() => import('./components/HiddenOpportunitiesRadar'));
 const StrategyLab = lazy(() => import('./components/StrategyLab'));
 const PaperTrading = lazy(() => import('./components/PaperTrading'));
 const TraderPerformance = lazy(() => import('./components/TraderPerformance'));
@@ -120,6 +121,7 @@ type Tab =
   | 'notifications'
   | 'profile'
   | 'marketIndices'
+  | 'hiddenRadar'
   | 'strategyLab'
   | 'paperTrading'
   | 'traderPerformance'
@@ -381,6 +383,7 @@ const BackgroundTabLoader: React.FC<{
       { key: 'codalIntelligence', node: <CodalIntelligence isOnline={isOnline} /> },
       { key: 'comparison', node: <StockComparison currentUser={currentUser} isOnline={isOnline} /> },
       { key: 'marketIndices', node: <MarketIndicesDashboard /> },
+      { key: 'hiddenRadar', node: <HiddenOpportunitiesRadar /> },
       { key: 'strategyLab', node: <StrategyLab isOnline={isOnline} /> },
       { key: 'paperTrading', node: <PaperTrading isOnline={isOnline} /> },
       { key: 'traderPerformance', node: <TraderPerformance /> },
@@ -1176,6 +1179,7 @@ const App: React.FC = () => {
       case 'codalIntelligence': return <CodalIntelligence isOnline={isOnline} />;
       case 'comparison': return <StockComparison currentUser={currentUser} isOnline={isOnline} />;
       case 'marketIndices': return <MarketIndicesDashboard />;
+      case 'hiddenRadar': return <HiddenOpportunitiesRadar />;
       case 'optionsMarket': return <OptionsMarket />;
       case 'commodity': return <Commodity />;
       case 'strategyLab':
@@ -1308,6 +1312,7 @@ const App: React.FC = () => {
             <TabButton tab="dashboard" label="داشبورد" icon={<Squares2X2Icon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="analysis" label="تحلیل سهام" icon={<MagnifyingGlassIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<ChartBarIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<PresentationChartLineIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="commodity" label="کامودیتی" icon={<BuildingLibraryIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
             <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<SparklesIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
@@ -1334,7 +1339,7 @@ const App: React.FC = () => {
               <span className="flex min-w-0 items-center gap-2">
                 <span className="shrink-0 text-[var(--tab-active-color)]"><ChevronDownIcon className="h-4 w-4" /></span>
                 <span className="truncate">{({
-                  dashboard: 'داشبورد', analysis: 'تحلیل سهام', marketIndices: 'شاخص‌های بازار',
+                  dashboard: 'داشبورد', analysis: 'تحلیل سهام', marketIndices: 'شاخص‌های بازار', hiddenRadar: 'رادار فرصت‌های پنهان',
                   optionsMarket: 'بازار آپشن', commodity: 'کامودیتی', roniaAssistant: 'دستیار رونیا', scalping: 'نوسان‌گیری',
                   portfolio: 'سبد سهام', traderJournal: 'دفترچه معاملات', codalIntelligence: 'مرکز رویداد کدال',
                   comparison: 'مقایسه', strategyLab: 'آزمایشگاه استراتژی', dailyFilters: 'فیلترهای روزانه',
@@ -1349,6 +1354,7 @@ const App: React.FC = () => {
                 <TabButton tab="dashboard" label="داشبورد" icon={<Squares2X2Icon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="analysis" label="تحلیل سهام" icon={<MagnifyingGlassIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<ChartBarIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<PresentationChartLineIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="commodity" label="کامودیتی" icon={<BuildingLibraryIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
                 <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<SparklesIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
