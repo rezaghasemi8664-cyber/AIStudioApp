@@ -5,7 +5,7 @@ const prisma = prismaModule.prisma || prismaModule;
 const allSymbols = require('./allSymbolsSnapshot.service.cjs');
 
 const TYPES = new Set([
-  'sma-crossover','ema-crossover','adx-dmi','macd','rsi','roc-momentum',
+  'sma-crossover','adx-dmi','macd','rsi','roc-momentum',
   'donchian-breakout','bollinger-squeeze','bollinger-mean-reversion',
   'stochastic-mean-reversion','volume-confirmed-trend','atr-trailing-stop','custom'
 ]);
@@ -50,8 +50,7 @@ function signals(type,ind,cfg,i){
  const and=(p.entryMode||'AND')==='OR'?'some':'every';
  if(type==='sma-crossover')return {buy:ind.s20[i]!==null&&ind.smaFast?.[i],sell:false};
  switch(type){
- case 'sma-crossover': {const a=sma(ind.close,s),b=sma(ind.close,l);return {buy:a[i-1]<=b[i-1]&&a[i]>b[i],sell:a[i-1]>=b[i-1]&&a[i]<b[i]};}
- case 'ema-crossover': return {buy:ind.e10[i-1]<=ind.e30[i-1]&&ind.e10[i]>ind.e30[i],sell:ind.e10[i-1]>=ind.e30[i-1]&&ind.e10[i]<ind.e30[i]};
+ case 'sma-crossover': {const a=(p.averageType||'SMA')==='EMA'?ema(ind.close,s):sma(ind.close,s),b=(p.averageType||'SMA')==='EMA'?ema(ind.close,l):sma(ind.close,l);return {buy:a[i-1]<=b[i-1]&&a[i]>b[i],sell:a[i-1]>=b[i-1]&&a[i]<b[i]};}
  case 'adx-dmi': return {buy:ind.adx[i]>=20&&ind.pdi[i]>ind.mdi[i],sell:ind.pdi[i]<ind.mdi[i]||ind.adx[i]<16};
  case 'macd': return {buy:ind.macd[i-1]<=ind.signal[i-1]&&ind.macd[i]>ind.signal[i],sell:ind.macd[i-1]>=ind.signal[i-1]&&ind.macd[i]<ind.signal[i]};
  case 'rsi': return {buy:r0<=30&&r>30,sell:r>=70};
@@ -91,7 +90,9 @@ async function loadMarketUniverse(historyDays=400){
  for(let start=0;start<symbols.length;start+=80){
   const batch=symbols.slice(start,start+80);
   const rows=await prisma.marketDailyAdjusted.findMany({where:{symbol:{in:batch},date:{gte:cutoff}},select:{symbol:true,date:true,open:true,high:true,low:true,close:true},orderBy:[{symbol:'asc'},{date:'asc'}]});
-  for(const r of rows){if(!map.has(r.symbol))map.set(r.symbol,[]);map.get(r.symbol).push({date:r.date.toISOString().slice(0,10),open:Number(r.open),high:Number(r.high),low:Number(r.low),close:Number(r.close)});}
+  const volumes=await prisma.marketDaily.findMany({where:{symbol:{in:batch},date:{gte:cutoff}},select:{symbol:true,date:true,volume:true}});
+  for(const v of volumes){const key=v.symbol+'|'+v.date.toISOString().slice(0,10);volumeMap.set(key,Number(v.volume)||0);}
+  for(const r of rows){if(!map.has(r.symbol))map.set(r.symbol,[]);const date=r.date.toISOString().slice(0,10);map.get(r.symbol).push({date,open:Number(r.open),high:Number(r.high),low:Number(r.low),close:Number(r.close),volume:volumeMap.get(r.symbol+'|'+date)||0});}
  }
  return {symbols,snapshotUpdatedAt:snap.snapshotUpdatedAt||null,snapshotDate:snap.snapshotDate||null,histories:map};
 }
