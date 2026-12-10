@@ -201,7 +201,7 @@ async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } =
       return { status: 'STALE_MARKET_SNAPSHOT', updated: false, snapshotAgeMs: snapshotAge };
     }
 
-    const marketDate = dayKey(now);
+    const marketDate = allSymbolsSnapshotService.tehranDateKey(now);
     const startDate = new Date(now.getTime() - HISTORY_CALENDAR_DAYS * 86400000);
     const symbols = snapshot.symbols
       .map(item => item || {})
@@ -261,7 +261,7 @@ async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } =
     confirmed.sort(byScore);
     const payload = {
       schemaVersion: 1,
-      status: insufficientHistory === symbols.length ? 'INSUFFICIENT_HISTORY' : 'READY',
+      status: (symbols.length - insufficientHistory - missingCurrent) <= 0 ? 'INSUFFICIENT_HISTORY' : 'READY',
       calculatedAt,
       marketDate,
       snapshot: {
