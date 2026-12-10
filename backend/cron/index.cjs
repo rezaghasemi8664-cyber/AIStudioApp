@@ -64,7 +64,7 @@ function startCronJobs(io) {
     safeRegister('market-technical-daily', registerMarketTechnicalDailyCron),
     safeRegister('valuable-symbols-independent', () => registerValuableSymbolsCron(io)),
     safeRegister('central-technical-cache-19:00-tehran', registerCentralTechnicalCacheCron),
-    safeRegister('portfolio-adjusted-history-19:30-tehran', registerPortfolioAdjustedHistoryCron),
+    safeRegister('portfolio-adjusted-history-21:00-tehran', registerPortfolioAdjustedHistoryCron),
     safeRegister('hidden-opportunities-radar-5-minute', () => registerHiddenOpportunitiesRadarCron(io)),
     safeRegister('options-market-auto-refresh', () => registerOptionsMarketCron(io)),
     safeRegister('telegram-channel-publisher', registerTelegramPublisherCron),
