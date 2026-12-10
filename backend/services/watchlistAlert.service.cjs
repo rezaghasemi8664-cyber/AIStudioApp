@@ -158,4 +158,25 @@ async function evaluateArmedRules(userId) {
 }
 async function evaluateAllUsers(){try{const rows=await prisma.userPreference.findMany({where:{key:PREF_KEY},select:{userId:true}});const ids=[...new Set(rows.map(x=>Number(x.userId)).filter(x=>Number.isInteger(x)&&x>0))];for(const id of ids){try{await evaluateArmedRules(id);}catch(error){console.error(`[WATCHLIST-ALERT] auto evaluation failed for user ${id}:`,error.message);}}}catch(error){console.error('[WATCHLIST-ALERT] auto evaluation cycle failed:',error.message);}}
 if(!global.__roniyaWatchlistAlertScheduler){global.__roniyaWatchlistAlertScheduler=setInterval(()=>{void evaluateAllUsers();},AUTO_EVALUATE_MS);if(typeof global.__roniyaWatchlistAlertScheduler.unref==='function')global.__roniyaWatchlistAlertScheduler.unref();}
-module.exports={getUserId,readRules,readHistory,deleteHistoryItem,createRule,updateRule,deleteRule,evaluateArmedRules};
+async function getEngineDataStatus() {
+  let snapshot = null;
+  try { snapshot = await snapshotService.getSnapshot(); } catch (_) {}
+  if (!snapshot || snapshot.status !== 'FOUND' || !Array.isArray(snapshot.symbols) || !snapshot.symbols.length) {
+    return { dataStatus: 'UNAVAILABLE', source: null, capturedAt: null, stale: true, symbolCount: 0 };
+  }
+  const capturedAt = snapshot.snapshotUpdatedAt || null;
+  const snapshotTime = new Date(capturedAt || 0).getTime();
+  const timestampValid = Number.isFinite(snapshotTime) && snapshotTime > 0 && snapshotTime <= Date.now() + 30000;
+  const fresh = timestampValid && Date.now() - snapshotTime <= 180000;
+  const hasLiveQuote = snapshot.symbols.some(item =>
+    item.isStale !== true && num(item.lastPrice, item.lastTradedPrice, item.last, item.pl) !== null
+  );
+  return {
+    dataStatus: fresh && hasLiveQuote ? 'LIVE' : 'CACHED',
+    source: snapshot.source || 'versioned-market-snapshot',
+    capturedAt,
+    stale: !(fresh && hasLiveQuote),
+    symbolCount: snapshot.symbols.length
+  };
+}
+module.exports={getUserId,readRules,readHistory,deleteHistoryItem,createRule,updateRule,deleteRule,evaluateArmedRules,getEngineDataStatus};
