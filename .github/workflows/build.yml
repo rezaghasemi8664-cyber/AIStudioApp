@@ -36,3 +36,25 @@ jobs:
         run: npm run typecheck
       - name: Build frontend
         run: npm run build
+
+  backend-adjusted-history-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npx prisma generate --schema prisma/schema.prisma
+      - name: Test adjusted-history services
+        run: npm test -- --runInBand tests/portfolio-adjusted-history.service.test.cjs tests/portfolio-history-backfill.service.test.cjs
