@@ -70,9 +70,10 @@ type GroupProps = {
   subtitle: string;
   description: string;
   items: RadarOpportunity[];
+  available: boolean;
 };
 
-const OpportunityGroup: React.FC<GroupProps> = ({ kind, title, subtitle, description, items }) => (
+const OpportunityGroup: React.FC<GroupProps> = ({ kind, title, subtitle, description, items, available }) => (
   <section className={`hor-panel hor-panel--${kind}`} aria-labelledby={`hor-${kind}-title`}>
     <div className="hor-panel__topline">
       <span className="hor-panel__symbol" aria-hidden="true">
@@ -94,7 +95,7 @@ const OpportunityGroup: React.FC<GroupProps> = ({ kind, title, subtitle, descrip
     ) : (
       <div className="hor-empty">
         <div className="hor-empty__orbit" aria-hidden="true"><span className="hor-empty__orbit-ring" /><span className="hor-empty__orbit-core">{kind === 'early' ? '01' : '02'}</span><span className="hor-empty__orbit-dot" /></div>
-        <div className="hor-empty__copy"><strong>در آخرین محاسبه فرصتی در این گروه یافت نشد</strong><span>این وضعیت به معنی نبود سیگنال واجد شرایط است؛ هیچ نماد یا امتیاز نمایشی ساخته نمی‌شود.</span></div>
+        <div className="hor-empty__copy"><strong>{available ? 'در آخرین محاسبه فرصتی در این گروه یافت نشد' : 'در انتظار خروجی موتور رادار'}</strong><span>{available ? 'این وضعیت به معنی نبود سیگنال واجد شرایط است؛ هیچ نماد یا امتیاز نمایشی ساخته نمی‌شود.' : 'پس از تولید داده معتبر، نمادهای واقعی در این قسمت نمایش داده می‌شوند.'}</span></div>
       </div>
     )}
     <div className="hor-panel__footer"><span><b /> فقط خروجی قواعد محاسباتی</span><span>مرتب‌شده بر اساس امتیاز</span></div>
@@ -192,8 +193,8 @@ const HiddenOpportunitiesRadar: React.FC = () => {
       )}
 
       <div className="hor-groups">
-        <OpportunityGroup kind="early" title="فرصت‌های زودهنگام" subtitle="EARLY SIGNALS" description="نشانه‌های اولیه با امتیاز محاسباتی؛ هنوز تمام شروط تأیید نهایی برقرار نیستند." items={early} />
-        <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="موقعیت‌هایی که هم‌زمان شروط روند، شکست، شتاب حجم و جریان حقیقی را پشت سر گذاشته‌اند." items={confirmed} />
+        <OpportunityGroup kind="early" title="فرصت‌های زودهنگام" subtitle="EARLY SIGNALS" description="نشانه‌های اولیه با امتیاز محاسباتی؛ هنوز تمام شروط تأیید نهایی برقرار نیستند." items={early} available={Boolean(snapshot)} />
+        <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="موقعیت‌هایی که هم‌زمان شروط روند، شکست، شتاب حجم و جریان حقیقی را پشت سر گذاشته‌اند." items={confirmed} available={Boolean(snapshot)} />
       </div>
 
       <footer className="hor-note">
