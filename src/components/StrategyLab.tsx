@@ -66,6 +66,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
   const [optimizing, setOptimizing] = useState(false);
   const [strategyName, setStrategyName] = useState('');
   const [strategyType, setStrategyType] = useState('sma-crossover');
+  const [averageType, setAverageType] = useState('SMA');
   const [customRulesJson, setCustomRulesJson] = useState('{\"entryMode\":\"AND\",\"exitMode\":\"AND\",\"entryRules\":[{\"indicator\":\"rsi\",\"operator\":\"crossAbove\",\"value\":30}],\"exitRules\":[{\"indicator\":\"rsi\",\"operator\":\">=\",\"value\":70}]}');
   const [editingStrategyId, setEditingStrategyId] = useState<string | null>(null);
   const [savedStrategies, setSavedStrategies] = useState<any[]>([]);
@@ -98,7 +99,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
       const payload = {
         name: strategyName.trim(),
         strategy: strategyType,
-        params: strategyType === 'custom' ? JSON.parse(customRulesJson) : {},
+        params: strategyType === 'custom' ? JSON.parse(customRulesJson) : strategyType === 'sma-crossover' ? { averageType } : {},
         shortPeriod: Number(shortPeriod),
         longPeriod: Number(longPeriod),
         feePercent: Number(feePercent) / 100,
@@ -119,6 +120,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
     setEditingStrategyId(strategy.id);
     setStrategyName(strategy.name);
     setStrategyType(strategy.strategy || 'sma-crossover');
+    setAverageType(strategy.params?.averageType || 'SMA');
     setCustomRulesJson(JSON.stringify(strategy.params || {}, null, 2));
     setShortPeriod(String(strategy.shortPeriod));
     setLongPeriod(String(strategy.longPeriod));
@@ -242,7 +244,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
         {savedStrategies.length ? <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {savedStrategies.map(strategy => <div key={strategy.id} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
-              <div><div className="font-bold">{strategy.name}</div><div className="text-xs text-slate-500 mt-1">{({ 'sma-crossover':'تقاطع SMA','ema-crossover':'تقاطع EMA','adx-dmi':'روند ADX/DMI','macd':'MACD','rsi':'RSI','roc-momentum':'شتاب ROC','donchian-breakout':'شکست دونچیان','bollinger-squeeze':'شکست فشردگی بولینگر','bollinger-mean-reversion':'بازگشت بولینگر','stochastic-mean-reversion':'بازگشت استوکاستیک','volume-confirmed-trend':'روند با تأیید حجم','atr-trailing-stop':'حدضرر شناور ATR','custom':'استراتژی ترکیبی' } as any)[strategy.strategy] || strategy.strategy}</div></div>
+              <div><div className="font-bold">{strategy.name}</div><div className="text-xs text-slate-500 mt-1">{({ 'sma-crossover':'تقاطع SMA','adx-dmi':'روند ADX/DMI','macd':'MACD','rsi':'RSI','roc-momentum':'شتاب ROC','donchian-breakout':'شکست دونچیان','bollinger-squeeze':'شکست فشردگی بولینگر','bollinger-mean-reversion':'بازگشت بولینگر','stochastic-mean-reversion':'بازگشت استوکاستیک','volume-confirmed-trend':'روند با تأیید حجم','atr-trailing-stop':'حدضرر شناور ATR','custom':'استراتژی ترکیبی' } as any)[strategy.strategy] || strategy.strategy}</div></div>
               <span className={strategy.active ? 'text-xs rounded-full bg-emerald-100 text-emerald-700 px-2 py-1' : 'text-xs rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-slate-500'}>{strategy.active ? 'فعال' : 'لغوشده'}</span>
             </div>
             <div className="text-xs text-slate-500">سرمایه: {numberFa(strategy.initialCapital)} · کارمزد: {percentFa(Number(strategy.feePercent) * 100)}</div>
@@ -269,9 +271,12 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
       <form onSubmit={run} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-8 gap-3">
         <label className="lg:col-span-2 text-sm font-semibold">نوع استراتژی
           <select value={strategyType} onChange={e => setStrategyType(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent">
-            <option value="sma-crossover">۱. تقاطع SMA</option><option value="ema-crossover">۲. تقاطع EMA</option><option value="adx-dmi">۳. روند ADX/DMI</option><option value="macd">۴. MACD</option><option value="rsi">۵. RSI</option><option value="roc-momentum">۶. شتاب ROC</option><option value="donchian-breakout">۷. شکست دونچیان</option><option value="bollinger-squeeze">۸. شکست فشردگی بولینگر</option><option value="bollinger-mean-reversion">۹. بازگشت بولینگر</option><option value="stochastic-mean-reversion">۱۰. بازگشت استوکاستیک</option><option value="volume-confirmed-trend">۱۱. روند با تأیید حجم</option><option value="atr-trailing-stop">۱۲. حدضرر شناور ATR</option><option value="custom">استراتژی ترکیبی سفارشی</option>
+            <option value="sma-crossover">۱. تقاطع میانگین متحرک (SMA / EMA)</option><option value="adx-dmi">۳. روند ADX/DMI</option><option value="macd">۴. MACD</option><option value="rsi">۵. RSI</option><option value="roc-momentum">۶. شتاب ROC</option><option value="donchian-breakout">۷. شکست دونچیان</option><option value="bollinger-squeeze">۸. شکست فشردگی بولینگر</option><option value="bollinger-mean-reversion">۹. بازگشت بولینگر</option><option value="stochastic-mean-reversion">۱۰. بازگشت استوکاستیک</option><option value="volume-confirmed-trend">۱۱. روند با تأیید حجم</option><option value="atr-trailing-stop">۱۲. حدضرر شناور ATR</option><option value="custom">استراتژی ترکیبی سفارشی</option>
           </select>
         </label>
+        {strategyType === 'sma-crossover' && <label className="text-sm font-semibold">نوع میانگین
+          <select value={averageType} onChange={e => setAverageType(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent"><option value="SMA">SMA</option><option value="EMA">EMA</option></select>
+        </label>}
         <label className="lg:col-span-2 text-sm font-semibold">نام استراتژی
           <input value={strategyName} onChange={e => setStrategyName(e.target.value)} placeholder="نام دلخواه برای ذخیره" className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" />
         </label>
