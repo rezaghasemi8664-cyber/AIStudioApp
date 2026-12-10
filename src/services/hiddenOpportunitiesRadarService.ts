@@ -55,7 +55,7 @@ export async function getHiddenOpportunitiesRadar(): Promise<{ data: RadarSnapsh
   if (!response.success || !response.data) {
     throw new Error(response.message || 'خروجی رادار هنوز آماده نیست.');
   }
-  return { data: response.data, stale: Boolean(response.stale) };
+  return { data: response.data, stale: Boolean((response as unknown as { stale?: boolean }).stale) };
 }
 
 export function invalidateHiddenOpportunitiesRadarCache(): void {
