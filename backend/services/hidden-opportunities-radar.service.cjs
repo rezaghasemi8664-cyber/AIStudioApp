@@ -45,15 +45,22 @@ function average(values) {
 
 function calculateRsi(closes, period = 14) {
   if (!Array.isArray(closes) || closes.length < period + 1) return null;
-  const changes = [];
-  for (let index = closes.length - period; index < closes.length; index += 1) {
-    changes.push(closes[index] - closes[index - 1]);
+  let averageGain = 0;
+  let averageLoss = 0;
+  for (let index = 1; index <= period; index += 1) {
+    const change = closes[index] - closes[index - 1];
+    if (!Number.isFinite(change)) return null;
+    averageGain += Math.max(0, change);
+    averageLoss += Math.max(0, -change);
   }
-  const gains = changes.map(change => Math.max(0, change));
-  const losses = changes.map(change => Math.max(0, -change));
-  const averageGain = average(gains);
-  const averageLoss = average(losses);
-  if (averageGain === null || averageLoss === null) return null;
+  averageGain /= period;
+  averageLoss /= period;
+  for (let index = period + 1; index < closes.length; index += 1) {
+    const change = closes[index] - closes[index - 1];
+    if (!Number.isFinite(change)) return null;
+    averageGain = ((averageGain * (period - 1)) + Math.max(0, change)) / period;
+    averageLoss = ((averageLoss * (period - 1)) + Math.max(0, -change)) / period;
+  }
   if (averageLoss === 0) return averageGain > 0 ? 100 : 50;
   const relativeStrength = averageGain / averageLoss;
   return 100 - (100 / (1 + relativeStrength));
