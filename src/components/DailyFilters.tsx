@@ -375,7 +375,7 @@ const ProfessionalScreener: React.FC = () => {
 
       <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای آماده بازار</h2><p className="text-xs text-slate-500">این فهرست‌ها مستقل‌اند؛ فیلترساز اختصاصی روی کل نمادهای کش ALL SYMBOLS اجرا می‌شود.</p></div>
+          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای آماده بازار</h2><p className="text-xs text-slate-500">این فهرست‌ها مستقل‌اند؛ فیلترساز اختصاصی روی کل نمادهای بازار اعمال می‌شود.</p></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{filters.map((item, index) => { const palette = FILTER_CARD_PALETTE[index % FILTER_CARD_PALETTE.length]; const active = selectedFilterId === item.id; return <button type="button" key={item.id} onClick={() => setSelectedFilterId(item.id)} aria-pressed={active} style={{ backgroundColor: palette, borderColor: active ? '#0f172a' : 'rgba(15,23,42,0.22)', color: '#172033', boxShadow: active ? '0 0 0 3px rgba(56,189,248,0.35)' : '0 2px 7px rgba(15,23,42,0.12)' }} className="w-full min-w-0 rounded-xl border-2 px-3 py-2 text-center text-xs font-extrabold transition hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-sky-400">{item.label} <span style={{ backgroundColor: 'rgba(15,23,42,0.14)', color: '#172033' }} className="mr-1 inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 font-extrabold">{fmt(item.count)}</span></button>; })}</div></div>
 
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
