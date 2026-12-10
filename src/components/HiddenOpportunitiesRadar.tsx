@@ -19,7 +19,7 @@ const dateTime = (value: string | null | undefined): string => {
   if (!value) return 'نامشخص';
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+    ? new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-arabext', { timeZone: 'Asia/Tehran', calendar: 'persian', numberingSystem: 'arabext', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
     : 'نامشخص';
 };
 
