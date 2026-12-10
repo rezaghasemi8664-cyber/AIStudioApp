@@ -46,7 +46,7 @@ const PortfolioEnhanced: React.FC<PortfolioEnhancedProps> = ({ onAlertChange, cu
         <button type="button" onClick={() => setActiveSection('portfolioCorrelation')} className={tabClass('portfolioCorrelation') }><ArrowsPointingOutIcon className="h-5 w-5 shrink-0" />همبستگی سبد</button>
         <button type="button" onClick={() => setActiveSection('portfolioRiskContribution')} className={tabClass('portfolioRiskContribution') }><ScaleIcon className="h-5 w-5 shrink-0" />سهم ریسک نمادها</button>
         <button type="button" onClick={() => setActiveSection('watchlist')} className={tabClass('watchlist') }><EyeIcon className="h-5 w-5 shrink-0" />دیده‌بان حرفه‌ای</button>
-        <button type="button" onClick={() => setActiveSection('alerts')} className={tabClass('alerts') }><BellAlertIcon className="h-5 w-5 shrink-0" />هشدارهای سبد سهام</button>
+        <button type="button" onClick={() => setActiveSection('alerts')} className={tabClass('alerts') }><BellAlertIcon className="h-5 w-5 shrink-0" />هشدارهای دیده‌بان</button>
         <button type="button" onClick={() => setActiveSection('profile')} className={tabClass('profile') }><UserCircleIcon className="h-5 w-5 shrink-0" />پروفایل سهم</button>
         <button type="button" onClick={() => setActiveSection('smartScore')} className={tabClass('smartScore') }><CpuChipIcon className="h-5 w-5 shrink-0" />امتیاز هوشمند</button>
         <button type="button" onClick={() => setActiveSection('codal')} className={tabClass('codal') }><BuildingLibraryIcon className="h-5 w-5 shrink-0" />هوش کدال</button>
