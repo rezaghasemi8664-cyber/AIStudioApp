@@ -116,7 +116,7 @@ function scoreOpportunity(indicators) {
   const score = factors.reduce((sum, factor) => sum + (indicators[factor.key] ? factor.points : 0), 0);
   const reasons = factors.filter(factor => indicators[factor.key]).map(factor => factor.label);
   const missing = factors.filter(factor => !indicators[factor.key]).map(factor => factor.label);
-  const confirmed = indicators.breakout && indicators.strongVolume &&
+  const confirmed = indicators.breakout && indicators.strongVolume && indicators.priceAboveSma20 &&
     indicators.sma20AboveSma50 && indicators.rsiConfirmed && indicators.positiveRealFlow && score >= 75;
   if (!confirmed && score < 55) return null;
 
