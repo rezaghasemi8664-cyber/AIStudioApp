@@ -117,7 +117,7 @@ async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, market
   }
 
   try {
-    const response = await brsService.getAdjustedDailyCandlestick(normalizedSymbol, 5000, { strict: true });
+    const response = await brsService.getAdjustedDailyCandlestick(normalizedSymbol, 0, { strict: true });
     const candles = mapAdjustedResponse(response, normalizedSymbol, marketDate, includeMarketDate);
     const stageRows = candles.map(candle => ({ runDate: marketDate, ...candle }));
     const stateData = syncStateData(normalizedSymbol, marketDate, 'STAGED', candles, false);
