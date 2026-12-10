@@ -296,3 +296,44 @@
   outline: 2px solid var(--hor-cyan);
   outline-offset: 3px;
 }
+
+
+/* Force persistent, high-contrast borders for early-radar filters.
+   These borders must remain visible before focus and in both themes. */
+.hidden-opportunities-radar .hor-early-filters__field input {
+  border: 2px solid #0e7490 !important;
+  outline: 1px solid color-mix(in srgb, #0e7490 28%, transparent) !important;
+  outline-offset: -1px;
+  background-color: var(--color-surface) !important;
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, .12) !important;
+}
+.hidden-opportunities-radar .hor-early-filters__field input:focus,
+.hidden-opportunities-radar .hor-early-filters__field input:focus-visible {
+  border-color: #0891b2 !important;
+  outline: 2px solid #0891b2 !important;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px rgba(8, 145, 178, .18) !important;
+}
+.hidden-opportunities-radar .hor-early-filters__clear {
+  border: 2px solid #0e7490 !important;
+  outline: 1px solid rgba(14, 116, 144, .28) !important;
+  outline-offset: -1px;
+  background-color: var(--color-surface) !important;
+  color: var(--color-text-primary) !important;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .10) !important;
+}
+.hidden-opportunities-radar .hor-early-filters__clear:hover {
+  border-color: #0891b2 !important;
+  background-color: color-mix(in srgb, #22d3ee 18%, var(--color-surface)) !important;
+}
+.hidden-opportunities-radar .hor-early-filters {
+  border: 2px solid #0e7490 !important;
+  box-shadow: inset 0 0 0 1px rgba(14, 116, 144, .12) !important;
+}
+@media (prefers-color-scheme: dark) {
+  .hidden-opportunities-radar .hor-early-filters__field input,
+  .hidden-opportunities-radar .hor-early-filters__clear,
+  .hidden-opportunities-radar .hor-early-filters {
+    border-color: #22d3ee !important;
+  }
+}
