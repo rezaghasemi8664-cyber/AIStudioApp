@@ -3,7 +3,8 @@
 jest.mock('../config/prisma.cjs', () => ({
   appConfig: { findUnique: jest.fn(), upsert: jest.fn() },
   marketDailyAdjusted: { findMany: jest.fn() },
-  marketDaily: { findMany: jest.fn() }
+  marketDaily: { findMany: jest.fn() },
+  marketCurrent: { findUnique: jest.fn() }
 }));
 jest.mock('../services/allSymbolsSnapshot.service.cjs', () => ({
   getSnapshot: jest.fn(),
@@ -20,7 +21,10 @@ const {
 } = require('../services/hidden-opportunities-radar.service.cjs');
 
 describe('hidden opportunities radar deterministic rules', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.marketCurrent.findUnique.mockResolvedValue({ marketDate: new Date('2026-12-10T00:00:00.000Z') });
+  });
 
   test('RSI returns 100 for uninterrupted gains and 50 for flat prices', () => {
     expect(calculateRsi(Array.from({ length: 16 }, (_, index) => 100 + index), 14)).toBe(100);
@@ -127,6 +131,16 @@ describe('hidden opportunities radar deterministic rules', () => {
   test('does not start a scan outside the Tehran market session', async () => {
     const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-10T02:00:00.000Z') });
     expect(result).toEqual({ status: 'MARKET_SESSION_CLOSED', updated: false });
+    expect(allSymbolsSnapshotService.getSnapshot).not.toHaveBeenCalled();
+    expect(prisma.marketDailyAdjusted.findMany).not.toHaveBeenCalled();
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(prisma.appConfig.upsert).not.toHaveBeenCalled();
+  });
+
+  test('does not scan on a weekday/session window without a persisted market session', async () => {
+    prisma.marketCurrent.findUnique.mockResolvedValue(null);
+    const result = await runHiddenOpportunitiesRadarScan({ now: new Date('2026-12-10T06:30:00.000Z') });
+    expect(result).toEqual({ status: 'MARKET_SESSION_NOT_CONFIRMED', updated: false });
     expect(allSymbolsSnapshotService.getSnapshot).not.toHaveBeenCalled();
     expect(prisma.marketDailyAdjusted.findMany).not.toHaveBeenCalled();
     expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
