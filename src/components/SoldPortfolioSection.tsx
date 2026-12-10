@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PortfolioApiItem, SoldTrade } from '../services/portfolioService';
 import { deleteSoldTrade, getSoldTrades, recordSale } from '../services/portfolioService';
-import { TrashIcon } from './Icons';
+import { TrashIcon, ArrowUturnLeftIcon } from './Icons';
 import JalaliDatePicker from './JalaliDatePicker';
 
 interface Props {
@@ -146,7 +146,7 @@ export default function SoldPortfolioSection({ lots, isOnline, onChanged }: Prop
 
   return <section className="sold-portfolio-workstation mt-10 p-5 rounded-xl shadow-md bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700">
     <div className="mb-5">
-      <h3 className="text-xl font-bold text-cyan-600 dark:text-cyan-400">سهام فروخته‌شده و معاملات بسته‌شده</h3>
+      <h3 className="flex items-center gap-2 text-xl font-bold text-cyan-600 dark:text-cyan-400"><ArrowUturnLeftIcon className="h-6 w-6 shrink-0" />سهام فروخته‌شده و معاملات بسته‌شده</h3>
       <p className="text-sm text-gray-500 mt-1">هر فروش می‌تواند از چند Lot خرید با قیمت و تاریخ متفاوت تشکیل شود. تخصیص فروش به‌صورت دستی انجام می‌شود.</p>
     </div>
 
