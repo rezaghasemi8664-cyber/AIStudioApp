@@ -48,7 +48,7 @@ const PortfolioEnhanced: React.FC<PortfolioEnhancedProps> = ({ onAlertChange, cu
         <button type="button" onClick={() => setActiveSection('watchlist')} className={tabClass('watchlist') }><EyeIcon className="h-5 w-5 shrink-0" />دیده‌بان حرفه‌ای</button>
         <button type="button" onClick={() => setActiveSection('alerts')} className={tabClass('alerts') }><BellAlertIcon className="h-5 w-5 shrink-0" />هشدارهای دیده‌بان</button>
         <button type="button" onClick={() => setActiveSection('profile')} className={tabClass('profile') }><UserCircleIcon className="h-5 w-5 shrink-0" />پروفایل سهم</button>
-        <button type="button" onClick={() => setActiveSection('smartScore')} className={tabClass('smartScore') }><CpuChipIcon className="h-5 w-5 shrink-0" />Smart Score</button>
+        <button type="button" onClick={() => setActiveSection('smartScore')} className={tabClass('smartScore') }><CpuChipIcon className="h-5 w-5 shrink-0" />امتیاز هوشمند</button>
         <button type="button" onClick={() => setActiveSection('codal')} className={tabClass('codal') }><BuildingLibraryIcon className="h-5 w-5 shrink-0" />هوش کدال</button>
         <button type="button" onClick={() => setActiveSection('codalSensitive')} className={tabClass('codalSensitive') }><ExclamationTriangleIcon className="h-5 w-5 shrink-0" style={{ width: '1.25rem', height: '1.25rem' }} />رویدادهای حساس کدال</button>
         <button type="button" onClick={() => setActiveSection('codalAnalysis')} className={tabClass('codalAnalysis') }><DocumentTextIcon className="h-5 w-5 shrink-0" />تحلیل دوره‌ای کدال</button>
