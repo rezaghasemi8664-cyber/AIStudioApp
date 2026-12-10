@@ -80,7 +80,7 @@ function calculateIndicators(adjustedRows, volumeRows, current, now = new Date()
   const currentVolume = finite(current.tradeVolume ?? current.volume ?? current.tvol);
   const averageVolume20 = average(dailyVolumes.slice(-20));
   if (!(sma20 > 0) || !(sma50 > 0) || !(recentHigh20 > 0) || !(recentLow20 > 0) ||
-      !(currentPrice > 0) || !(currentVolume >= 0) || !(averageVolume20 > 0) || rsi14 === null) return null;
+      !(currentPrice > 0) || currentVolume === null || currentVolume < 0 || !(averageVolume20 > 0) || rsi14 === null) return null;
 
   const volumePaceRatio = currentVolume / (averageVolume20 * getSessionProgress(now));
   const realBuyVolume = finite(current.realBuyVolume ?? current.buy_I_Volume ?? current.Buy_I_Volume);
