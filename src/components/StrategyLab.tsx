@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { appApiFetch } from '../services/apiConfigService';
 
 interface StrategyLabProps {
@@ -64,11 +64,96 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
   const [error, setError] = useState<string | null>(null);
   const [optimization, setOptimization] = useState<any | null>(null);
   const [optimizing, setOptimizing] = useState(false);
+  const [strategyName, setStrategyName] = useState('');
+  const [editingStrategyId, setEditingStrategyId] = useState<string | null>(null);
+  const [savedStrategies, setSavedStrategies] = useState<any[]>([]);
+  const [savingStrategy, setSavingStrategy] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [comparison, setComparison] = useState<any | null>(null);
+
+  const unwrap = (response: any) => response?.data?.data ?? response?.data ?? response;
+  const loadSavedStrategies = async () => {
+    try {
+      const response = await appApiFetch<any>('/strategy/strategies');
+      const data = unwrap(response);
+      setSavedStrategies(Array.isArray(data?.strategies) ? data.strategies : []);
+    } catch (e: any) {
+      setError(e?.message || 'دریافت استراتژی‌های ذخیره‌شده ناموفق بود.');
+    }
+  };
+
+  useEffect(() => { if (isOnline) void loadSavedStrategies(); }, [isOnline]);
 
   const equityPreview = useMemo(
     () => (result?.equityCurve || []).slice(-60),
     [result],
   );
+
+  const saveStrategy = async () => {
+    if (!strategyName.trim()) { setError('برای ذخیره، نام استراتژی را وارد کنید.'); return; }
+    setSavingStrategy(true); setError(null);
+    try {
+      const payload = {
+        name: strategyName.trim(),
+        strategy: 'sma-crossover',
+        shortPeriod: Number(shortPeriod),
+        longPeriod: Number(longPeriod),
+        feePercent: Number(feePercent) / 100,
+        initialCapital: Number(capital),
+      };
+      const response = await appApiFetch<any>(editingStrategyId ? `/strategy/strategies/${editingStrategyId}` : '/strategy/strategies', {
+        method: editingStrategyId ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (unwrap(response)?.success === false) throw new Error(unwrap(response)?.message || 'ذخیره استراتژی ناموفق بود.');
+      setEditingStrategyId(null); setStrategyName('');
+      await loadSavedStrategies();
+    } catch (e: any) { setError(e?.message || 'ذخیره استراتژی ناموفق بود.'); }
+    finally { setSavingStrategy(false); }
+  };
+
+  const editStrategy = (strategy: any) => {
+    setEditingStrategyId(strategy.id);
+    setStrategyName(strategy.name);
+    setShortPeriod(String(strategy.shortPeriod));
+    setLongPeriod(String(strategy.longPeriod));
+    setFeePercent(String(Number(strategy.feePercent || 0) * 100));
+    setCapital(String(strategy.initialCapital));
+    setComparison(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const changeStrategyState = async (strategy: any, action: 'apply' | 'cancel') => {
+    try {
+      await appApiFetch<any>(`/strategy/strategies/${strategy.id}/${action}`, { method: 'POST' });
+      await loadSavedStrategies();
+    } catch (e: any) { setError(e?.message || 'تغییر وضعیت استراتژی ناموفق بود.'); }
+  };
+
+  const removeStrategy = async (strategy: any) => {
+    if (!window.confirm(`استراتژی «${strategy.name}» حذف شود؟`)) return;
+    try {
+      await appApiFetch<any>(`/strategy/strategies/${strategy.id}`, { method: 'DELETE' });
+      await loadSavedStrategies();
+      setComparison(null);
+      if (editingStrategyId === strategy.id) { setEditingStrategyId(null); setStrategyName(''); }
+    } catch (e: any) { setError(e?.message || 'حذف استراتژی ناموفق بود.'); }
+  };
+
+  const compareStrategies = async () => {
+    if (!symbol.trim()) { setError('برای مقایسه، ابتدا نماد را وارد کنید.'); return; }
+    setComparing(true); setError(null);
+    try {
+      const response = await appApiFetch<any>('/strategy/compare', {
+        method: 'POST',
+        body: JSON.stringify({ symbol: symbol.trim().toUpperCase() }),
+      });
+      const data = unwrap(response);
+      if (response?.success === false || data?.success === false) throw new Error(response?.message || data?.message || 'مقایسه ناموفق بود.');
+      setComparison(data);
+    } catch (e: any) { setComparison(null); setError(e?.message || 'مقایسه استراتژی‌ها ناموفق بود.'); }
+    finally { setComparing(false); }
+  };
 
   const optimize = async () => {
     if (!symbol.trim()) return;
@@ -140,6 +225,41 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
         </p>
       </div>
 
+      <section className="rounded-2xl border border-cyan-200 dark:border-cyan-900 bg-cyan-50/60 dark:bg-cyan-950/20 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-black text-lg">استراتژی‌های شخصی من</h3>
+            <p className="text-xs text-slate-500 mt-1">هر استراتژی را جداگانه اعمال یا لغو کنید؛ چند استراتژی می‌توانند هم‌زمان فعال باشند.</p>
+          </div>
+          <button type="button" onClick={compareStrategies} disabled={!isOnline || comparing || !savedStrategies.some(item => item.active) || !symbol.trim()} className="rounded-lg bg-cyan-600 px-4 py-2 text-white font-bold disabled:opacity-50">
+            {comparing ? 'در حال مقایسه…' : 'مقایسه استراتژی‌های فعال'}
+          </button>
+        </div>
+        {savedStrategies.length ? <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {savedStrategies.map(strategy => <div key={strategy.id} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div><div className="font-bold">{strategy.name}</div><div className="text-xs text-slate-500 mt-1">SMA {numberFa(strategy.shortPeriod)} / {numberFa(strategy.longPeriod)}</div></div>
+              <span className={strategy.active ? 'text-xs rounded-full bg-emerald-100 text-emerald-700 px-2 py-1' : 'text-xs rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-slate-500'}>{strategy.active ? 'فعال' : 'لغوشده'}</span>
+            </div>
+            <div className="text-xs text-slate-500">سرمایه: {numberFa(strategy.initialCapital)} · کارمزد: {percentFa(Number(strategy.feePercent) * 100)}</div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => changeStrategyState(strategy, strategy.active ? 'cancel' : 'apply')} className="rounded-lg px-3 py-1.5 text-xs font-bold border border-cyan-500 text-cyan-700 dark:text-cyan-300">{strategy.active ? 'لغو استراتژی' : 'اعمال استراتژی'}</button>
+              <button type="button" onClick={() => editStrategy(strategy)} className="rounded-lg px-3 py-1.5 text-xs border border-slate-300 dark:border-slate-600">تنظیم مجدد</button>
+              <button type="button" onClick={() => removeStrategy(strategy)} className="rounded-lg px-3 py-1.5 text-xs border border-red-300 text-red-600">حذف</button>
+            </div>
+          </div>)}
+        </div> : <div className="text-sm text-slate-500">هنوز استراتژی شخصی ذخیره نکرده‌اید. پس از تنظیم پارامترها، نامی انتخاب و آن را ذخیره کنید.</div>}
+      </section>
+
+      {comparison && <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black text-lg">مقایسه نتایج · {comparison.symbol}</h3><span className="text-xs text-slate-500">منبع: تاریخچه تعدیل‌شده ذخیره‌شده رونیا</span></div>
+        <div className="overflow-x-auto"><table className="w-full text-sm min-w-[680px]">
+          <thead><tr className="bg-slate-100 dark:bg-slate-800"><th className="p-2 text-right">استراتژی</th><th className="p-2">بازده</th><th className="p-2">حداکثر افت</th><th className="p-2">Sharpe</th><th className="p-2">موفقیت</th><th className="p-2">تعداد معاملات</th><th className="p-2">وضعیت</th></tr></thead>
+          <tbody>{(comparison.results || []).map((row: any) => <tr key={row.id} className="border-t border-slate-100 dark:border-slate-800"><td className="p-2 font-bold">{row.name}</td><td className="p-2">{row.success ? percentFa(row.returnPercent) : '—'}</td><td className="p-2">{row.success ? percentFa(row.maxDrawdown) : '—'}</td><td className="p-2">{row.success ? numberFa(row.sharpe, 2) : '—'}</td><td className="p-2">{row.success ? percentFa(row.winRate) : '—'}</td><td className="p-2">{row.success ? numberFa(row.tradeCount) : '—'}</td><td className="p-2">{row.success ? 'محاسبه شد' : row.error || 'ناموفق'}</td></tr>)}</tbody>
+        </table></div>
+        <p className="text-xs text-slate-500">تمام استراتژی‌ها روی یک نماد و یک تاریخچه مشترک مقایسه شده‌اند؛ نتایج تاریخی تضمین‌کننده عملکرد آینده نیستند.</p>
+      </section>}
+
       <form onSubmit={run} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <label className="lg:col-span-2 text-sm font-semibold">
           نماد
@@ -161,7 +281,11 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
           کارمزد هر معامله ٪
           <input type="number" min="0" max="10" step="0.01" value={feePercent} onChange={e => setFeePercent(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" />
         </label>
-        <div className="lg:col-span-6 flex items-center gap-3">
+        <div className="lg:col-span-6 flex flex-wrap items-center gap-3">
+          <button type="button" onClick={saveStrategy} disabled={!isOnline || savingStrategy || !strategyName.trim()} className="px-5 py-2.5 rounded-lg border border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold disabled:opacity-50">
+            {savingStrategy ? 'در حال ذخیره…' : editingStrategyId ? 'ذخیره تنظیمات مجدد' : 'ذخیره استراتژی'}
+          </button>
+          {editingStrategyId && <button type="button" onClick={() => { setEditingStrategyId(null); setStrategyName(''); }} className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600">انصراف از ویرایش</button>}
           <button disabled={!isOnline || loading || optimizing || !symbol.trim()} className="px-5 py-2.5 rounded-lg bg-cyan-600 text-white font-bold disabled:opacity-50">
             {loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />در حال محاسبه بک‌تست…</span> : 'اجرای بک‌تست'}
           </button>
@@ -202,7 +326,7 @@ const StrategyLab: React.FC<StrategyLabProps> = ({ isOnline }) => {
 
 
 
-      {result && <div className="mb-4 flex flex-wrap items-center gap-2 text-xs"><span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{result.dataStatus === 'LIVE' ? 'داده زنده' : result.dataStatus === 'CACHED' ? 'داده ذخیره‌شده' : 'داده در دسترس نیست'}</span><span className="text-slate-500">منبع: {result.source || 'BRS History API'}</span></div>}
+      {result && <div className="mb-4 flex flex-wrap items-center gap-2 text-xs"><span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{result.dataStatus === 'LIVE' ? 'داده زنده' : result.dataStatus === 'CACHED' ? 'داده ذخیره‌شده' : 'داده در دسترس نیست'}</span><span className="text-slate-500">منبع: {result.source || 'تاریخچه تعدیل‌شده ذخیره‌شده رونیا'}</span></div>}
       {result && (
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
