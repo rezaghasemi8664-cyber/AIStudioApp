@@ -199,6 +199,17 @@ async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } =
   if (!isMarketSessionOpenNow(now)) {
     return { status: 'MARKET_SESSION_CLOSED', updated: false };
   }
+  // A trading weekday and clock window alone do not prove the exchange actually
+  // held a session (for example, on an exchange holiday). MarketCurrent is the
+  // persisted confirmation used by the adjusted-history scheduler as well.
+  const marketDateDate = new Date(require('./market-session-clock.service.cjs').tehranDateKey(now) + 'T00:00:00.000Z');
+  const marketSession = await prisma.marketCurrent.findUnique({
+    where: { marketDate: marketDateDate },
+    select: { marketDate: true }
+  });
+  if (!marketSession) {
+    return { status: 'MARKET_SESSION_NOT_CONFIRMED', updated: false };
+  }
   if (scanInFlight) return scanInFlight;
   scanInFlight = (async () => {
     const snapshot = await allSymbolsSnapshotService.getSnapshot();
