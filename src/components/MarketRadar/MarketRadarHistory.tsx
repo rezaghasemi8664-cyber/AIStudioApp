@@ -45,7 +45,7 @@ function ChartLine({ values, secondaryValues, width = 760, height = 270, padding
     })}
     <polyline points={buildPoints(values)} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     {singlePoint && (() => { const point = toPoint(valid[0].value, valid[0].index); return <circle cx={point.x} cy={point.y} r="7" fill="currentColor" stroke="var(--color-surface)" strokeWidth="3" />; })()}
-    {secondaryValues && <polyline points={buildPoints(secondaryValues)} fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="3" strokeDasharray="7 5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+    {secondaryValues && <polyline points={buildPoints(secondaryValues)} fill="none" stroke="#ec4899" strokeWidth="3" strokeDasharray="7 5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
     {values.map((value, index) => valueIsValid(value) ? (() => {
       const point = toPoint(value, index);
       const pointDate = pointDates[index] ?? '—';
@@ -156,12 +156,12 @@ const MarketRadarHistory: React.FC = () => {
                   <rect x={cardX} y={cardY} width={cardWidth} height={cardHeight} rx="12" fill="#111827" stroke="#64748b" strokeOpacity="0.85" />
                   <text x={textX} y={cardY + 24} textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="700" direction="rtl">روز و تاریخ: {pointDateLabel(hoveredPoint.timestamp)}</text>
                   <text x={textX} y={cardY + 51} textAnchor="middle" fill="#7dd3fc" fontSize="14" fontWeight="900" direction="rtl">{selectedMetric.label}: {valueLabel(hoveredValue)}</text>
-                  {metric === 'index' && compareIndex && <text x={textX} y={cardY + 79} textAnchor="middle" fill="#c4b5fd" fontSize="14" fontWeight="900" direction="rtl">هم‌وزن: {fa(hoveredEqual, 2)}</text>}
+                  {metric === 'index' && compareIndex && <text x={textX} y={cardY + 79} textAnchor="middle" fill="#f472b6" fontSize="14" fontWeight="900" direction="rtl">هم‌وزن: {fa(hoveredEqual, 2)}</text>}
                 </>;
               })()}
             </g>}
           </svg>
-          {metric === 'index' && compareIndex && <div className="flex justify-center gap-5 pb-2 text-sm font-black text-slate-700 dark:text-slate-300"><span className="inline-flex items-center gap-2"><i className="h-2 w-6 rounded-full bg-sky-400" /> شاخص کل</span><span className="inline-flex items-center gap-2"><i className="h-0.5 w-6 border-t-2 border-dashed border-violet-400" /> شاخص هم‌وزن</span></div>}
+          {metric === 'index' && compareIndex && <div className="flex justify-center gap-5 pb-2 text-sm font-black text-slate-700 dark:text-slate-300"><span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-sky-400" /> شاخص کل</span><span className="inline-flex items-center gap-2"><i className="h-0.5 w-6 border-t-2 border-dashed border-pink-400" /> شاخص هم‌وزن</span></div>}
         </div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-6">

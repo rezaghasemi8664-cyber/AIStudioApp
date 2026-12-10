@@ -233,7 +233,7 @@ const MarketIndicesDashboard: React.FC = () => {
     <article className={card}>
       <div className="mb-4">
         <h2 className="text-lg font-black text-[var(--color-text-primary)]">نقشه حرارتی صنایع</h2>
-        <p className="mt-1 text-xs text-slate-500">تعداد کل نمادها از اسنپ‌شات ذخیره‌شده AllSymbols در دیتابیس خوانده می‌شود. برای مشاهده قیمت و درصد تغییر نمادها روی کارت صنعت کلیک کنید.</p>
+        <p className="mt-1 text-xs text-slate-500">برای مشاهده قیمت و درصد تغییر نمادها روی کارت صنعت کلیک کنید.</p>
       </div>
       <IndustryHeatmap rows={breadth?.sectors.rows ?? []} symbols={industrySymbols} symbolsLoading={industrySymbolsLoading} symbolsAvailable={industrySymbolsAvailable} />
     </article>

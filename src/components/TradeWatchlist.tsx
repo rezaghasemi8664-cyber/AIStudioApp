@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../api/apiClient';
 import { getSocket } from '../services/socketService';
+import { formatPortfolioDate } from '../utils/portfolioDate';
 
 type ListType = 'scalping' | 'valuable';
 type ScalpingEngine = 'INTRADAY' | 'SWING' | 'UNKNOWN';
@@ -226,7 +227,7 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
             <tbody>{sortedItems.map(item => <><tr key={item.id} className={`border-t border-[var(--color-border)] ${item.tradeIntent === 'BUY' ? 'bg-emerald-500/10' : 'bg-amber-500/5'}`}>
               <td className="p-3"><input type="checkbox" aria-label={`انتخاب ${item.symbol} برای حذف`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelected(item.id)} disabled={saving} className="h-4 w-4 accent-red-600" /></td><td className="p-3 font-bold">{item.symbol}<div className="text-xs font-normal text-[var(--color-text-secondary)]">{item.name}</div></td>
               {listType === 'scalping' && <td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${item.engine === 'INTRADAY' ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300' : item.engine === 'SWING' ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'bg-gray-500/15 text-gray-600'}`}>{engineLabels[item.engine === 'INTRADAY' || item.engine === 'SWING' ? item.engine : 'UNKNOWN']}</span></td>}<td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${item.tradeIntent === 'BUY' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>{item.tradeIntent === 'BUY' ? 'خرید' : 'پایش'}</span></td>
-              <td className="whitespace-nowrap p-3">{item.entryDate}</td><td className="p-3">{money(item.quantity)}</td><td className="p-3"><div>{money(item.entryPrice)}</div>{item.entryPriceTriggered && <div className="mt-1 text-xs font-bold text-emerald-600">تاچ شد</div>}</td>
+              <td className="whitespace-nowrap p-3">{formatPortfolioDate(item.entryDate)}</td><td className="p-3">{money(item.quantity)}</td><td className="p-3"><div>{money(item.entryPrice)}</div>{item.entryPriceTriggered && <div className="mt-1 text-xs font-bold text-emerald-600">تاچ شد</div>}</td>
               <td className="p-3">{money(item.targetPrice)}</td><td className="p-3">{money(item.stopLoss)}</td><td className="p-3">{money(item.currentPrice)}</td>
               <td className={`p-3 font-bold ${(item.pnl ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{money(item.pnl)}</td>
               <td className={`p-3 font-bold ${(item.pnlPercent ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{item.pnlPercent == null ? '—' : `${money(item.pnlPercent)}٪`}</td>
@@ -243,7 +244,7 @@ const TradeWatchlist: React.FC<{ listType: ListType; isOnline: boolean }> = ({ l
           </table>
         </div>
       )}
-      <p className="text-xs text-[var(--color-text-secondary)]">{items.length > 0 && items.every(item => !item.quoteAvailable) ? 'قیمت قابل استفاده در اسنپ‌شات مرکزی موجود نیست؛ هیچ درخواست مستقیم به BRS ارسال نمی‌شود.' : 'قیمت‌ها از آخرین اسنپ‌شات ذخیره‌شده خوانده می‌شوند؛ سود و زیان تحقق‌نیافته است و کارمزد معاملات را شامل نمی‌شود.'}</p>
+      {items.length > 0 && items.every(item => !item.quoteAvailable) && <p className="text-xs text-[var(--color-text-secondary)]">قیمت قابل استفاده در اسنپ‌شات مرکزی موجود نیست؛ هیچ درخواست مستقیم به BRS ارسال نمی‌شود.</p>}
     </section>
   );
 };

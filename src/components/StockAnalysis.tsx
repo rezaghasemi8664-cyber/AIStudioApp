@@ -6,6 +6,7 @@ import { exportElementToPdf } from '../utils/exportToPdf';
 import AnalysisDataQualityCard from './AnalysisDataQualityCard';
 import SymbolSearchSnapshot from './SymbolSearchSnapshot';
 import toast from 'react-hot-toast';
+import { formatPortfolioDate } from '../utils/portfolioDate';
 import * as analysisHistoryService from '../services/analysisHistoryService';
 import {
   getAnalysisHistory,
@@ -1485,7 +1486,7 @@ function CandleChart({
             if (index % step !== 0 && index !== candles.length - 1) return null;
             return (
               <text key={`date-${index}-${candle.date}`} x={xFor(index)} y={height - 12} textAnchor="middle" fontSize="12" fontWeight="600" fill={isDark ? '#e2e8f0' : '#334155'}>
-                {candle.date}
+                {formatPortfolioDate(candle.date)}
               </text>
             );
           })}
@@ -3274,7 +3275,7 @@ const clearCurrentAnalysis = () => {
                       subtitle="تحلیل مرتبط با کیفیت متغیرهای مالی، ارزش‌گذاری و وضعیت سهم"
                     />
                     <div className="whitespace-pre-wrap text-[14px] font-medium leading-8 text-slate-800">
-                      {historySummaryText(
+                      {faNumber(historySummaryText(
                         analysisData.fundamentalAnalysis &&
                         typeof analysisData.fundamentalAnalysis === 'object' &&
                         analysisData.fundamentalAnalysis.scoreStatus === 'calculated'
@@ -3282,7 +3283,7 @@ const clearCurrentAnalysis = () => {
                             analysisData.fundamentalAnalysis.explanation ??
                             analysisData.explanations?.fundamental
                           : analysisData.explanations?.fundamental
-                      ) || '—'}
+                      ) || '—')}
                     </div>
                   </div>
 
@@ -3432,11 +3433,6 @@ const clearCurrentAnalysis = () => {
                             ? 'داده ذخیره‌شده'
                             : 'داده در دسترس نیست'}
                       </span>
-                      {item.source ? (
-                        <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-300">
-                          منبع: {historySummaryText(item.source)}
-                        </span>
-                      ) : null}
                       {item.stale ? (
                         <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">قدیمی</span>
                       ) : null}

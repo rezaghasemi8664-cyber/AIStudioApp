@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { getCodalReports, CodalReportsResult } from '../services/codalIntelligenceService';
 
 interface Props { isOnline: boolean; }
+const faText = (value: unknown) => value == null ? '—' : String(value).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
 const labels: Record<string, string> = {
   'capital-increase': 'افزایش سرمایه',
@@ -39,18 +40,18 @@ const CodalPeriodAnalysis: React.FC<Props> = ({ isOnline }) => {
       {error && <div className="rounded-2xl border border-red-300 bg-red-50 dark:bg-red-950/20 p-4 text-red-700 dark:text-red-300">{error}</div>}
       {result && trend && sensitive && <>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {sensitive.categories.map(category => <div key={category} className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><div className="text-xs text-gray-500">{labels[category] || category}</div><div className="text-2xl font-black mt-1">{sensitive.counts[category] || 0}</div><div className="text-xs text-gray-500 mt-1">در بازه فعلی</div></div>)}
+          {sensitive.categories.map(category => <div key={category} className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><div className="text-xs text-gray-500">{labels[category] || category}</div><div className="text-2xl font-black mt-1">{faText(sensitive.counts[category] || 0)}</div><div className="text-xs text-gray-500 mt-1">در بازه فعلی</div></div>)}
         </div>
         <div className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4">
-          <div className="flex flex-wrap justify-between gap-3 mb-4"><div className="font-black">مقایسه دوره‌های انتشار</div><div className="text-sm text-gray-500">{trend.previousPeriod || '—'} ← {trend.latestPeriod || '—'}</div></div>
+          <div className="flex flex-wrap justify-between gap-3 mb-4"><div className="font-black">مقایسه دوره‌های انتشار</div><div className="text-sm text-gray-500">{faText(trend.previousPeriod)} ← {faText(trend.latestPeriod)}</div></div>
           <div className="grid md:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-[var(--color-border)] p-4"><div className="text-xs text-gray-500">دوره اخیر</div><div className="text-2xl font-black mt-1">{trend.latestReports}</div><div className="text-sm mt-1">{trend.latestPeriod || '—'}</div></div>
-            <div className="rounded-xl border border-[var(--color-border)] p-4"><div className="text-xs text-gray-500">دوره قبل</div><div className="text-2xl font-black mt-1">{trend.previousReports ?? '—'}</div><div className="text-sm mt-1">{trend.previousPeriod || '—'}</div></div>
+            <div className="rounded-xl border border-[var(--color-border)] p-4"><div className="text-xs text-gray-500">دوره اخیر</div><div className="text-2xl font-black mt-1">{faText(trend.latestReports)}</div><div className="text-sm mt-1">{faText(trend.latestPeriod)}</div></div>
+            <div className="rounded-xl border border-[var(--color-border)] p-4"><div className="text-xs text-gray-500">دوره قبل</div><div className="text-2xl font-black mt-1">{faText(trend.previousReports)}</div><div className="text-sm mt-1">{faText(trend.previousPeriod)}</div></div>
           </div>
-          {trend.changePercent != null && <div className="mt-4 rounded-xl border border-[var(--color-border)] p-4"><span className="text-sm text-gray-500">تغییر تعداد اطلاعیه‌ها:</span> <b>{trend.changePercent.toFixed(2)}٪</b></div>}
+          {trend.changePercent != null && <div className="mt-4 rounded-xl border border-[var(--color-border)] p-4"><span className="text-sm text-gray-500">تغییر تعداد اطلاعیه‌ها:</span> <b>{faText(trend.changePercent.toFixed(2))}٪</b></div>}
         </div>
-        <div className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><div className="font-black mb-4">روند شش دوره اخیر</div><div className="flex items-end gap-3 h-40">{recentPeriods.map(point => <div key={point.period} className="flex-1 h-full flex flex-col justify-end items-center gap-1"><div className="text-xs">{point.reports}</div><div className="w-full max-w-12 rounded-t-lg bg-cyan-600/80" style={{ height: `${Math.max((point.reports / max) * 80, 6)}%` }} /><div className="text-[10px] text-gray-500 whitespace-nowrap">{point.period}</div></div>)}</div></div>
-        <div className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><div className="font-black mb-3">آخرین رویداد حساس هر دسته</div><div className="grid md:grid-cols-2 gap-3">{sensitive.categories.map(category => { const item = sensitive.latest[category]; return <div key={category} className="rounded-xl border border-[var(--color-border)] p-3"><div className="text-sm font-bold">{labels[category] || category}</div><div className="text-sm mt-2">{item?.title || 'اطلاعیه‌ای در این دسته موجود نیست.'}</div><div className="text-xs text-gray-500 mt-1">{item?.publishDate || '—'} {item?.symbol ? `• ${item.symbol}` : ''}</div></div>; })}</div></div>
+        <div className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><div className="font-black mb-4">روند شش دوره اخیر</div><div className="flex items-end gap-3 h-40">{recentPeriods.map(point => <div key={faText(point.period)} className="flex-1 h-full flex flex-col justify-end items-center gap-1"><div className="text-xs">{faText(point.reports)}</div><div className="w-full max-w-12 rounded-t-lg bg-cyan-600/80" style={{ height: `${Math.max((point.reports / max) * 80, 6)}%` }} /><div className="text-[10px] text-gray-500 whitespace-nowrap">{faText(point.period)}</div></div>)}</div></div>
+        <div className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><div className="font-black mb-3">آخرین رویداد حساس هر دسته</div><div className="grid md:grid-cols-2 gap-3">{sensitive.categories.map(category => { const item = sensitive.latest[category]; return <div key={category} className="rounded-xl border border-[var(--color-border)] p-3"><div className="text-sm font-bold">{labels[category] || category}</div><div className="text-sm mt-2">{item?.title ? faText(item.title) : 'اطلاعیه‌ای در این دسته موجود نیست.'}</div><div className="text-xs text-gray-500 mt-1">{faText(item?.publishDate)} {item?.symbol ? `• ${faText(item.symbol)}` : ''}</div></div>; })}</div></div>
       </>}
     </section>
   );

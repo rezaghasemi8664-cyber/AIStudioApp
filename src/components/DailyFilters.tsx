@@ -332,7 +332,7 @@ const ProfessionalScreener: React.FC = () => {
             <label className="text-xs text-slate-500">گروه صنعت<input value={sector} onChange={(e) => setSector(e.target.value)} placeholder="جستجوی گروه صنعت" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 outline-none" /></label>
           </div>
           <div className="mt-4 rounded-2xl border border-violet-400/20 bg-violet-400/5 p-3">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-black text-violet-200">معیارهای تکنیکال · کش مرکزی</h3><span className="text-[11px] text-slate-400">محاسبه‌شده از ۱۲۰ کندل؛ بدون درخواست تاریخچه هنگام فیلتر</span></div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-black text-violet-200">معیارهای تکنیکال · کش مرکزی</h3></div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-xs text-slate-400">حداقل RSI<input value={minRsi} onChange={(e) => setMinRsi(e.target.value)} type="number" min="0" max="100" step="1" placeholder="مثلاً ۴۰" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200" /></label>
               <label className="text-xs text-slate-400">حداکثر RSI<input value={maxRsi} onChange={(e) => setMaxRsi(e.target.value)} type="number" min="0" max="100" step="1" placeholder="مثلاً ۷۰" className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200" /></label>
