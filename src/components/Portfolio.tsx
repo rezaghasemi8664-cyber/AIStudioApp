@@ -10,6 +10,7 @@ import { PlusIcon, TrashIcon, SparklesIcon, ChevronDownIcon, CheckCircleIcon, XC
 import SoldPortfolioSection from './SoldPortfolioSection';
 import JalaliDatePicker from './JalaliDatePicker';
 import { formatPortfolioDate, formatPortfolioDateTime } from '../utils/portfolioDate';
+import PortfolioMonitorAlerts from './PortfolioMonitorAlerts';
 
 interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
 interface PortfolioOptimizationView extends PortfolioOptimizationResult { totalCurrentValue: number; totalCost: number; totalPnl: number; totalPnlPercent: number; symbolCount: number; realizedPnl: number; realizedPnlPercent: number; realizedCostBasis: number; realizedTradeCount: number; }
@@ -97,6 +98,7 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
           <td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChange)}`}>{changeText(row.market?.closingChange)}</td><td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChangePercent)}`}>{changeText(row.market?.closingChangePercent, true)}</td>
           <td className="px-3 py-3 text-center">{row.currentValue == null ? '—' : numberText(row.currentValue)}</td><td className={`px-3 py-3 text-center font-semibold ${changeClass(row.pnl)}`}>{row.pnl == null ? '—' : numberText(row.pnl)}</td><td className={`px-3 py-3 text-center font-semibold ${changeClass(row.pnlPercent)}`}>{row.pnlPercent == null ? '—' : changeText(row.pnlPercent, true)}</td>
         </tr>)}</tbody></table></div>}
+    <PortfolioMonitorAlerts symbols={holdings.map(item => ({ symbol: item.symbol, name: item.name }))} />
   </section>;
 };
 
