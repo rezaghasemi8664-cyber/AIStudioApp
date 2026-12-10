@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   contract: 'قرارداد',
 };
 const fa = (value: number | string) => String(value).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+const faText = (value: unknown) => value == null ? '—' : String(value).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
 const CodalSensitiveEvents: React.FC<Props> = ({ isOnline }) => {
   const [items, setItems] = useState<CodalReport[]>([]);
@@ -35,7 +36,7 @@ const CodalSensitiveEvents: React.FC<Props> = ({ isOnline }) => {
 
   return <section dir="rtl" className="page-shell codal-sensitive-events-page space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4">
-      <div><h3 className="font-black text-lg">رویدادهای حساس کدال</h3><p className="text-xs text-gray-500 mt-1">فقط بر اساس دسته‌بندی قطعی اطلاعیه‌های واقعی کدال؛ بدون تحلیل هوش مصنوعی</p></div>
+      <div><h3 className="font-black text-lg">رویدادهای حساس کدال</h3></div>
       <button type="button" onClick={() => void load()} disabled={loading} className="rounded-xl bg-cyan-600 text-white px-4 py-2 font-bold disabled:opacity-50">{loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />در حال دریافت رویدادها…</span> : 'به‌روزرسانی'}</button>
     </div>
     {error && <div className="rounded-2xl border border-red-300 bg-red-50 dark:bg-red-950/20 p-4 text-red-700 dark:text-red-300">{error}</div>}
@@ -45,7 +46,7 @@ const CodalSensitiveEvents: React.FC<Props> = ({ isOnline }) => {
     </div>
     <div className="flex gap-2 overflow-x-auto pb-1"><button type="button" onClick={() => setSelectedCategory('all')} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold border ${selectedCategory === 'all' ? 'bg-cyan-600 text-white border-cyan-600' : 'border-[var(--color-border)]'}`}>همه ({fa(items.length)})</button>{Object.entries(labels).map(([key, label]) => <button key={key} type="button" onClick={() => setSelectedCategory(key)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold border ${selectedCategory === key ? 'bg-cyan-600 text-white border-cyan-600' : 'border-[var(--color-border)]'}`}>{label} ({fa(count(key))})</button>)}</div>
     <div className="rounded-2xl border border-[var(--color-border)] overflow-hidden bg-white/80 dark:bg-gray-900/60">
-      {visible.length === 0 ? <div className="p-8 text-center text-gray-500">رویداد حساسی برای نمایش وجود ندارد.</div> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right border-b border-[var(--color-border)]"><th className="p-3">نوع رویداد</th><th className="p-3">نماد</th><th className="p-3">عنوان</th><th className="p-3">تاریخ انتشار</th><th className="p-3">وضعیت</th></tr></thead><tbody>{visible.map((item, index) => <tr key={`${item.symbol}-${item.publishDate}-${index}`} className="border-b border-[var(--color-border)] hover:bg-gray-50 dark:hover:bg-gray-800/60"><td className="p-3 font-bold">{labels[item.category]}</td><td className="p-3">{item.symbol || '—'}</td><td className="p-3 font-bold min-w-[300px]">{item.title || '—'}</td><td className="p-3">{item.publishDate || '—'}</td><td className="p-3">{item.audited ? 'حسابرسی‌شده' : 'عادی'}{item.attachment ? ' • پیوست' : ''}</td></tr>)}</tbody></table></div>}
+      {visible.length === 0 ? <div className="p-8 text-center text-gray-500">رویداد حساسی برای نمایش وجود ندارد.</div> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right border-b border-[var(--color-border)]"><th className="p-3">نوع رویداد</th><th className="p-3">نماد</th><th className="p-3">عنوان</th><th className="p-3">تاریخ انتشار</th><th className="p-3">وضعیت</th></tr></thead><tbody>{visible.map((item, index) => <tr key={`${item.symbol}-${item.publishDate}-${index}`} className="border-b border-[var(--color-border)] hover:bg-gray-50 dark:hover:bg-gray-800/60"><td className="p-3 font-bold">{labels[item.category]}</td><td className="p-3">{faText(item.symbol)}</td><td className="p-3 font-bold min-w-[300px]">{faText(item.title)}</td><td className="p-3">{faText(item.publishDate)}</td><td className="p-3">{item.audited ? 'حسابرسی‌شده' : 'عادی'}{item.attachment ? ' • پیوست' : ''}</td></tr>)}</tbody></table></div>}
     </div>
   </section>;
 };

@@ -101,7 +101,7 @@ const GoldSilverFundsCard: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 px-4 py-3 dark:bg-gray-800">
         <div>
           <h2 className="font-bold">صندوقهای طلا و نقره</h2>
-          <p className="mt-1 text-xs text-gray-500">اطلاعات معاملاتی از آخرین اسنپ‌شات All Symbols</p>
+
         </div>
         <div className="text-xs text-gray-500">
           {snapshot?.snapshotUpdatedAt ? 'آخرین به‌روزرسانی: ' + new Date(snapshot.snapshotUpdatedAt).toLocaleString('fa-IR') : ''}

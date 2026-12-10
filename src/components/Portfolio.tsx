@@ -82,7 +82,7 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
   const changeText = (value: unknown, percent = false) => value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value) > 0 ? '+' : ''}${numberText(value)}${percent ? '٪' : ''}`;
   return <section className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700" dir="rtl">
     <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 px-4 py-3 dark:bg-gray-800">
-      <div><h3 className="font-bold text-lg">پایش سبد سهام</h3><p className="mt-1 text-xs text-gray-500">تجمیع نمادهای تکراری · قیمت‌ها از کش مرکزی All Symbols</p></div>
+      <div><h3 className="font-bold text-lg">پایش سبد سهام</h3><p className="mt-1 text-xs text-gray-500">تجمیع سبد سهام</p></div>
       <div className="text-xs text-gray-500">{snapshot?.snapshotUpdatedAt ? `آخرین به‌روزرسانی: ${formatPortfolioDateTime(snapshot.snapshotUpdatedAt)}` : ''}</div>
     </div>
     {loading && !snapshot ? <div className="p-5 text-center text-sm text-gray-500">در حال دریافت اطلاعات بازار…</div> : error && !snapshot ? <div className="p-5 text-center text-sm text-amber-600">{error}</div> : holdings.length === 0 ? <div className="p-5 text-center text-sm text-gray-500">سبد سهام برای پایش خالی است.</div> :
