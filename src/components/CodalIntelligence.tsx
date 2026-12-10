@@ -60,9 +60,9 @@ const CodalReportsPanel: React.FC<Props> = ({ isOnline }) => {
 };
 const CodalIntelligence: React.FC<Props> = ({ isOnline }) => {
   const [activeView, setActiveView] = useState<'reports' | 'sensitive' | 'periodic'>('reports');
-  const tabClass = (key: typeof activeView) => 'rounded-xl px-4 py-2.5 text-sm font-bold whitespace-nowrap transition ' + (activeView === key ? 'bg-cyan-600 text-white' : 'border border-[var(--color-border)] bg-white/70 text-[var(--color-text-primary)] dark:bg-gray-900/60');
+  const tabClass = (key: typeof activeView) => 'w-full min-w-0 whitespace-normal break-words text-center leading-6 rounded-xl px-3 py-3 text-sm font-bold transition ' + (activeView === key ? 'bg-cyan-600 text-white' : 'border border-[var(--color-border)] bg-white/70 text-[var(--color-text-primary)] dark:bg-gray-900/60');
   return <section dir="rtl" className="page-shell space-y-4">
-    <div className="flex gap-2 overflow-x-auto border-b border-[var(--color-border)] pb-2">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b border-[var(--color-border)] pb-3">
       <button type="button" onClick={() => setActiveView('reports')} className={tabClass('reports')}>مرکز رویداد کدال</button>
       <button type="button" onClick={() => setActiveView('sensitive')} className={tabClass('sensitive')}>رویدادهای حساس کدال</button>
       <button type="button" onClick={() => setActiveView('periodic')} className={tabClass('periodic')}>تحلیل دوره‌ای کدال</button>

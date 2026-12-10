@@ -333,7 +333,6 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                 <div className="mb-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-gray-800 shadow-sm overflow-hidden" dir="rtl">
                     <div className="px-5 py-4 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
                         <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100">مقایسه حرفه‌ای چندنمادی</h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">موتور قطعی مقایسه؛ بدون وابستگی به Gemini</p>
                     </div>
 
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-5">
@@ -349,7 +348,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                                 <div className="font-bold text-slate-800 dark:text-slate-100">مرتب‌سازی و رتبه‌بندی</div>
-                                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">رتبه کارت‌ها و جدول بر اساس شاخص انتخابی محاسبه می‌شود؛ کاملاً قطعی و بدون AI.</div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">رتبه کارت‌ها و جدول بر اساس شاخص انتخابی محاسبه می‌شود.</div>
                             </div>
                             <div className="flex flex-col sm:flex-row gap-2">
                                 <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="rounded-lg border px-3 py-2 bg-white dark:bg-gray-800 border-slate-300 dark:border-slate-600">
@@ -439,7 +438,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                     <LineChart data={historicalChartData}>
                                         <CartesianGrid strokeDasharray="3 3" />
                                         <XAxis dataKey="date" type="category" allowDuplicatedCategory={false} tickFormatter={(value) => formatPortfolioDate(String(value))} />
-                                        <YAxis domain={['auto', 'auto']} tickFormatter={(value) => toPersianDigits(formatNumber(Number(value), 0))} />
+                                        <YAxis orientation="left" width={72} tickMargin={10} tick={{ textAnchor: 'end' }} domain={['auto', 'auto']} tickFormatter={(value) => toPersianDigits(formatNumber(Number(value), 0))} />
                                         <Tooltip labelFormatter={(label) => formatPortfolioDate(String(label))} formatter={(value) => formatNumber(Number(value), 0)} />
                                         {sortedRows.map((row) => <Line key={row.symbol} type="monotone" dataKey={`series${sortedRows.indexOf(row)}`} name={row.symbol} dot={false} strokeWidth={2} connectNulls />)}
                                     </LineChart>
@@ -483,7 +482,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                     <div className="px-5 pb-5">
                         <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/30 p-4">
                             <div className="font-bold text-slate-800 dark:text-slate-100 mb-1">بازدهی تعدیل‌شده با ریسک</div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 mb-3">مقایسه بازده سالانه‌شده، نسبت شارپ و نوسان نزولی از تاریخچه واقعی؛ بدون نرخ بهره فرضی و بدون AI.</div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mb-3">مقایسه بازده سالانه‌شده، نسبت شارپ و نوسان نزولی از تاریخچه واقعی.</div>
                             <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
                                 <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center whitespace-nowrap">بازده سالانه‌شده</th><th className="px-3 py-3 text-center whitespace-nowrap">نسبت شارپ</th><th className="px-3 py-3 text-center whitespace-nowrap">نوسان نزولی</th>
@@ -498,7 +497,7 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                     <div className="px-5 pb-5">
                         <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/30 p-4">
                             <div className="font-bold text-slate-800 dark:text-slate-100 mb-1">مقایسه نقدشوندگی و کیفیت معاملات</div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 mb-3">حجم و ارزش معاملات واقعی، گردش ارزش معاملات نسبت به ارزش بازار و شدت جریان پول خالص؛ بدون داده ساختگی و بدون AI.</div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mb-3">حجم و ارزش معاملات واقعی، گردش ارزش معاملات نسبت به ارزش بازار و شدت جریان پول خالص.</div>
                             <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
                                 <table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-700/80">
                                     <th className="px-3 py-3 text-center">رتبه</th><th className="px-3 py-3 text-center">نماد</th><th className="px-3 py-3 text-center whitespace-nowrap">حجم معاملات</th><th className="px-3 py-3 text-center whitespace-nowrap">ارزش معاملات</th><th className="px-3 py-3 text-center whitespace-nowrap">نسبت ارزش معاملات به ارزش بازار</th><th className="px-3 py-3 text-center whitespace-nowrap">شدت جریان پول خالص</th>
@@ -557,9 +556,6 @@ const StockComparison: React.FC<StockComparisonProps> = ({ currentUser, isOnline
                                         <td className="px-3 py-3 text-center font-bold">{item.pressure}</td>
                                     </tr>)}</tbody>
                                 </table>
-                            </div>
-                            <div className="text-xs text-slate-500 mt-2">
-                                «فشار بازار» فقط از علامت جریان پول خالص همان روز استخراج شده است. در صورت نبود داده معتبر، مقدار به‌صورت «داده ناکافی» نمایش داده می‌شود.
                             </div>
                         </div>
                     </div>
