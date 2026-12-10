@@ -7,6 +7,17 @@ const alertService = require('../services/watchlistAlert.service.cjs');
 
 router.use(authMiddleware);
 
+router.get('/status', async (req, res) => {
+  try {
+    const userId = alertService.getUserId(req);
+    if (!userId) return res.status(401).json({ success: false, message: 'کاربر احراز هویت نشده است.' });
+    return res.json({ success: true, data: await alertService.getEngineDataStatus() });
+  } catch (error) {
+    console.error('[WATCHLIST-ALERT] STATUS failed:', error);
+    return res.status(500).json({ success: false, message: 'دریافت وضعیت داده موتور هشدار ناموفق بود.' });
+  }
+});
+
 router.get('/', async (req, res) => {
   try {
     const userId = alertService.getUserId(req);

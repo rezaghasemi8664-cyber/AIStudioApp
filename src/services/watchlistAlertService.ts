@@ -18,6 +18,14 @@ export interface CreateWatchlistAlertInput {
 
 export type WatchlistAlertDataStatus = 'LIVE' | 'CACHED' | 'UNAVAILABLE';
 
+export interface WatchlistAlertEngineStatus {
+  dataStatus: WatchlistAlertDataStatus;
+  source: string | null;
+  capturedAt: string | null;
+  stale: boolean;
+  symbolCount: number;
+}
+
 export interface WatchlistAlertHistoryItem {
   id: string;
   ruleId: string;
@@ -35,6 +43,7 @@ export interface WatchlistAlertHistoryItem {
   snapshot?: { symbol: string; lastPrice: number | null; lastChangePercent: number | null; volume: number | null; closePrice: number | null; closeChangePercent: number | null; metric: WatchlistAlertMetric; value: number | null; capturedAt: string; dataStatus?: WatchlistAlertDataStatus; source?: string; stale?: boolean };
 }
 
+export async function getEngineDataStatus(): Promise<WatchlistAlertEngineStatus> { const response = await api.get(`${BASE_PATH}/status`); return unwrap<WatchlistAlertEngineStatus>(response); }
 export async function getAlerts(): Promise<WatchlistAlertRule[]> { const response = await api.get(BASE_PATH); const data = unwrap<{ alerts?: WatchlistAlertRule[] }>(response); return Array.isArray(data?.alerts) ? data.alerts : []; }
 export async function getAlertHistory(): Promise<WatchlistAlertHistoryItem[]> { const response = await api.get(`${BASE_PATH}/history`); const data = unwrap<{ history?: WatchlistAlertHistoryItem[] }>(response); return Array.isArray(data?.history) ? data.history : []; }
 export async function deleteAlertHistoryItem(id: string): Promise<void> { await api.delete(`${BASE_PATH}/history/${encodeURIComponent(id)}`); }

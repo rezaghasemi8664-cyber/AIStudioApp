@@ -24,7 +24,9 @@ const WatchlistAlerts: React.FC<Props> = ({ isOnline, focusAlertId, onAlertFocus
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [symbols, setSymbols] = useState<watchlistService.WatchlistSymbol[]>([]);
   const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [evaluating, setEvaluating] = useState(false); const [busyAlertActions, setBusyAlertActions] = useState<string[]>([]);
-  const dataStatus = useMemo<alertService.WatchlistAlertDataStatus>(() => { const statuses = history.map(item => item.dataStatus || item.snapshot?.dataStatus).filter(Boolean) as alertService.WatchlistAlertDataStatus[]; return statuses.includes('LIVE') ? 'LIVE' : (statuses.includes('CACHED') ? 'CACHED' : 'UNAVAILABLE'); }, [history]);
+  const [engineDataStatus, setEngineDataStatus] = useState<alertService.WatchlistAlertDataStatus | null>(null);
+  const historyDataStatus = useMemo<alertService.WatchlistAlertDataStatus>(() => { const statuses = history.map(item => item.dataStatus || item.snapshot?.dataStatus).filter(Boolean) as alertService.WatchlistAlertDataStatus[]; return statuses.includes('LIVE') ? 'LIVE' : (statuses.includes('CACHED') ? 'CACHED' : 'UNAVAILABLE'); }, [history]);
+  const dataStatus = engineDataStatus || historyDataStatus;
   const [symbol, setSymbol] = useState('');
   const [logic, setLogic] = useState<WatchlistAlertLogic>('AND');
   const [conditions, setConditions] = useState<WatchlistAlertCondition[]>([{ metric: 'lastPrice', operator: 'gte', threshold: 0 }]);
@@ -35,8 +37,8 @@ const WatchlistAlerts: React.FC<Props> = ({ isOnline, focusAlertId, onAlertFocus
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
     try {
-      const [loadedAlerts, loadedHistory, lists] = await Promise.all([alertService.getAlerts(), alertService.getAlertHistory(), watchlistService.getWatchlists()]);
-      setAlerts(loadedAlerts); setHistory(loadedHistory);
+      const [loadedAlerts, loadedHistory, lists, engineStatus] = await Promise.all([alertService.getAlerts(), alertService.getAlertHistory(), watchlistService.getWatchlists(), alertService.getEngineDataStatus().catch(() => null)]);
+      setAlerts(loadedAlerts); setHistory(loadedHistory); setEngineDataStatus(engineStatus?.dataStatus || null);
       const knownReadIds = readReadIds(); const newItems = loadedHistory.filter(item => !knownReadIds.includes(item.id));
       if (newItems.length && history.length) addNotification(`${newItems.length.toLocaleString('fa-IR')} هشدار جدید در مرکز اعلان‌ها ثبت شد.`, 'info');
       const map = new Map<string, watchlistService.WatchlistSymbol>(); lists.forEach(list => list.symbols.forEach(item => map.set(item.symbol, item))); setSymbols(Array.from(map.values()));
