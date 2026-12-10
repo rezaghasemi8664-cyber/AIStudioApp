@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const prismaModule = require('../config/prisma.cjs');
 const prisma = prismaModule.prisma || prismaModule;
@@ -78,9 +78,12 @@ function calcRsi(closes, period=14) { if(closes.length<=period)return null; let 
 function sessionProgress(now) { const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(x=>[x.type,x.value])); const m=Number(p.hour)*60+Number(p.minute); return Math.max(.08,Math.min(1,(m-540)/210)); }
 async function loadSymbolMetrics(symbol, snapshot) {
   const quote = snapshot.symbols.find(item => normalizeSymbol(item.symbol) === normalizeSymbol(symbol));
-  if (!quote || quote.isStale === true) return null;
+  if (!quote) return null;
   const now = new Date(); const snapshotTime = new Date(snapshot.snapshotUpdatedAt || 0).getTime();
-  if (!Number.isFinite(snapshotTime) || Date.now()-snapshotTime > 180000 || snapshotTime > Date.now()+30000) return null;
+  // Snapshot age only controls intraday fields. The last valid close and adjusted
+  // daily history remain usable outside market hours and on non-trading days.
+  const snapshotTimeValid = Number.isFinite(snapshotTime) && snapshotTime <= Date.now() + 30000;
+  const quoteFresh = quote.isStale !== true && snapshotTimeValid && Date.now() - snapshotTime <= 180000;
   const from = new Date(Date.now()-120*86400000);
   const [history, volumeRows] = await Promise.all([
     prisma.marketDailyAdjusted.findMany({ where:{symbol, date:{gte:from}}, orderBy:{date:'asc'}, select:{date:true,high:true,low:true,close:true} }),
@@ -88,9 +91,15 @@ async function loadSymbolMetrics(symbol, snapshot) {
   ]);
   const closes=history.map(x=>num(x.close)).filter(x=>x!==null&&x>0), highs=history.map(x=>num(x.high)).filter(x=>x!==null&&x>0), lows=history.map(x=>num(x.low)).filter(x=>x!==null&&x>0);
   const volumes=volumeRows.map(x=>num(x.volume)).filter(x=>x!==null&&x>0);
-  const price=num(quote.lastPrice,quote.lastTradedPrice,quote.last,quote.pl), close=num(quote.closingPrice,quote.closePrice,quote.pc);
-  const change=num(quote.lastChangePercent,quote.changePercent,quote.plp), closeChange=num(quote.closingChangePercent,quote.closeChangePercent,quote.pcp);
-  const volume=num(quote.tradeVolume,quote.volume,quote.tvol), realBuy=num(quote.realBuyVolume,quote.buyRealVolume), realSell=num(quote.realSellVolume,quote.sellRealVolume), realNet=realBuy!==null&&realSell!==null?realBuy-realSell:null;
+  const livePrice=quoteFresh?num(quote.lastPrice,quote.lastTradedPrice,quote.last,quote.pl):null;
+  const close=num(quote.closingPrice,quote.closePrice,quote.pc);
+  const price=livePrice??close;
+  const change=quoteFresh?num(quote.lastChangePercent,quote.changePercent,quote.plp):num(quote.closingChangePercent,quote.closeChangePercent,quote.pcp);
+  const closeChange=num(quote.closingChangePercent,quote.closeChangePercent,quote.pcp);
+  const volume=quoteFresh?num(quote.tradeVolume,quote.volume,quote.tvol):null;
+  const realBuy=quoteFresh?num(quote.realBuyVolume,quote.buyRealVolume):null;
+  const realSell=quoteFresh?num(quote.realSellVolume,quote.sellRealVolume):null;
+  const realNet=realBuy!==null&&realSell!==null?realBuy-realSell:null;
   const sma20=closes.length>=20?average(closes.slice(-20)):null, sma50=closes.length>=50?average(closes.slice(-50)):null, rsi=calcRsi(closes);
   const e12=ema(closes,12),e26=ema(closes,26), macd=closes.map((_,i)=>Number.isFinite(e12[i])&&Number.isFinite(e26[i])?e12[i]-e26[i]:null).filter(x=>x!==null), signal=ema(macd,9);
   const bullish=macd.length>=10&&signal.length>=10?Number(macd.at(-1)>signal.at(-1)&&macd.at(-2)<=signal.at(-2)):null;
@@ -111,7 +120,7 @@ async function loadSymbolMetrics(symbol, snapshot) {
     supportBreak:price!==null&&low20!==null?Number(price<low20*.997):null,resistanceBreak:price!==null&&high20!==null?Number(price>high20*1.003):null,
     radarEarly:radarFresh?Number(radarItem?.group==='early'):null,radarConfirmed:radarFresh?Number(radarItem?.group==='confirmed'):null,
     radarInvalidated:null,codalImportant,
-    capturedAt:snapshot.snapshotUpdatedAt,dataStatus:'CACHED',source:'active-market-snapshot',stale:false,sma20,sma50,rsi14:rsi,volumeRatio,netFlow:realNet,radarFresh
+    capturedAt:snapshot.snapshotUpdatedAt,dataStatus:'CACHED',source:quoteFresh?'active-market-snapshot':'last-valid-close-and-daily-history',stale:!quoteFresh,sma20,sma50,rsi14:rsi,volumeRatio,netFlow:realNet,radarFresh
   };
 }
 const METRIC_CACHE_TTL_MS=45000;
