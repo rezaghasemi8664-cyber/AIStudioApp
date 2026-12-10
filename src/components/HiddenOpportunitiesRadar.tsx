@@ -15,6 +15,8 @@ const fa = (value: number | null | undefined, digits = 0): string =>
 const price = (value: number | null | undefined): string => fa(value, 0);
 const percent = (value: number | null | undefined): string =>
   value == null || !Number.isFinite(value) ? '—' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${fa(Math.abs(value), 2)}٪`;
+const normalizeFilterText = (value: string): string => value.normalize('NFKC').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064B-\u065F\u0670]/g, '').replace(/\s+/g, '').toLocaleLowerCase('fa-IR');
+
 const dateTime = (value: string | null | undefined): string => {
   if (!value) return 'نامشخص';
   const date = new Date(value);
@@ -71,9 +73,11 @@ type GroupProps = {
   description: string;
   items: RadarOpportunity[];
   available: boolean;
+  filterControls?: React.ReactNode;
+  noMatchesMessage?: string;
 };
 
-const OpportunityGroup: React.FC<GroupProps> = ({ kind, title, subtitle, description, items, available }) => (
+const OpportunityGroup: React.FC<GroupProps> = ({ kind, title, subtitle, description, items, available, filterControls, noMatchesMessage }) => (
   <section className={`hor-panel hor-panel--${kind}`} aria-labelledby={`hor-${kind}-title`}>
     <div className="hor-panel__topline">
       <span className="hor-panel__symbol" aria-hidden="true">
@@ -90,8 +94,11 @@ const OpportunityGroup: React.FC<GroupProps> = ({ kind, title, subtitle, descrip
       <div><h2 id={`hor-${kind}-title`}>{title}</h2><p>{description}</p></div>
       <span className="hor-panel__state"><i /> {items.length ? 'خروجی محاسبه‌شده' : 'فرصتی شناسایی نشد'}</span>
     </div>
+    {filterControls}
     {items.length ? (
       <div className="hor-opportunity-list">{items.map(item => <OpportunityCard key={item.symbol} item={item} />)}</div>
+    ) : noMatchesMessage ? (
+      <div className="hor-filter-empty" role="status">{noMatchesMessage}</div>
     ) : (
       <div className="hor-empty">
         <div className="hor-empty__orbit" aria-hidden="true"><span className="hor-empty__orbit-ring" /><span className="hor-empty__orbit-core">{kind === 'early' ? '01' : '02'}</span><span className="hor-empty__orbit-dot" /></div>
@@ -107,6 +114,10 @@ const HiddenOpportunitiesRadar: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [symbolFilterInput, setSymbolFilterInput] = useState('');
+  const [industryFilterInput, setIndustryFilterInput] = useState('');
+  const [appliedSymbolFilter, setAppliedSymbolFilter] = useState('');
+  const [appliedIndustryFilter, setAppliedIndustryFilter] = useState('');
 
   const refresh = useCallback(async () => {
     try {
@@ -145,6 +156,15 @@ const HiddenOpportunitiesRadar: React.FC = () => {
 
   const early = useMemo(() => snapshot?.opportunities.early ?? [], [snapshot]);
   const confirmed = useMemo(() => snapshot?.opportunities.confirmed ?? [], [snapshot]);
+  const filteredEarly = useMemo(() => {
+    const symbolQuery = normalizeFilterText(appliedSymbolFilter);
+    const industryQuery = normalizeFilterText(appliedIndustryFilter);
+    if (!symbolQuery && !industryQuery) return early;
+    return early.filter(item => (!symbolQuery || normalizeFilterText(item.symbol).includes(symbolQuery)) && (!industryQuery || normalizeFilterText(item.sector || '').includes(industryQuery)));
+  }, [early, appliedSymbolFilter, appliedIndustryFilter]);
+  const earlyFilterActive = Boolean(appliedSymbolFilter || appliedIndustryFilter);
+  const applyEarlyFilters = () => { setAppliedSymbolFilter(symbolFilterInput.trim()); setAppliedIndustryFilter(industryFilterInput.trim()); };
+  const clearEarlyFilters = () => { setSymbolFilterInput(''); setIndustryFilterInput(''); setAppliedSymbolFilter(''); setAppliedIndustryFilter(''); };
   const updatedLabel = dateTime(snapshot?.calculatedAt);
 
   return (
@@ -193,7 +213,22 @@ const HiddenOpportunitiesRadar: React.FC = () => {
       )}
 
       <div className="hor-groups">
-        <OpportunityGroup kind="early" title="فرصت‌های زودهنگام" subtitle="EARLY SIGNALS" description="نشانه‌های اولیه با امتیاز محاسباتی؛ هنوز تمام شروط تأیید نهایی برقرار نیستند." items={early} available={Boolean(snapshot)} />
+        <OpportunityGroup
+          kind="early"
+          title="فرصت‌های زودهنگام"
+          subtitle="EARLY SIGNALS"
+          description="نشانه‌های اولیه با امتیاز محاسباتی؛ هنوز تمام شروط تأیید نهایی برقرار نیستند."
+          items={filteredEarly}
+          available={Boolean(snapshot)}
+          noMatchesMessage={earlyFilterActive ? 'نمادی با فیلتر انتخابی در لیست یافت نشد.' : undefined}
+          filterControls={(
+            <div className="hor-early-filters" aria-label="فیلتر فرصت‌های زودهنگام">
+              <label className="hor-early-filters__field"><span>نام نماد</span><input value={symbolFilterInput} onChange={event => setSymbolFilterInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') applyEarlyFilters(); }} placeholder="مثلاً خودرو" /></label>
+              <label className="hor-early-filters__field"><span>نام صنعت</span><input value={industryFilterInput} onChange={event => setIndustryFilterInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') applyEarlyFilters(); }} placeholder="مثلاً خودرو و ساخت قطعات" /></label>
+              <div className="hor-early-filters__actions"><button type="button" className="hor-early-filters__apply" onClick={applyEarlyFilters}>اعمال فیلتر</button><button type="button" className="hor-early-filters__clear" onClick={clearEarlyFilters}>حذف فیلتر</button></div>
+            </div>
+          )}
+        />
         <OpportunityGroup kind="confirmed" title="فرصت‌های تأییدشده" subtitle="CONFIRMED SETUPS" description="موقعیت‌هایی که هم‌زمان شروط روند، شکست، شتاب حجم و جریان حقیقی را پشت سر گذاشته‌اند." items={confirmed} available={Boolean(snapshot)} />
       </div>
 
