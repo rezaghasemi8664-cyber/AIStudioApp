@@ -203,10 +203,14 @@ async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } =
 
     const marketDate = allSymbolsSnapshotService.tehranDateKey(now);
     const startDate = new Date(now.getTime() - HISTORY_CALENDAR_DAYS * 86400000);
-    const symbols = snapshot.symbols
-      .map(item => item || {})
-      .filter(item => String(item.symbol || item.l18 || '').trim().length > 0);
-    const symbolNames = [...new Set(symbols.map(item => String(item.symbol || item.l18).trim().toUpperCase()))];
+    const symbolsByKey = new Map();
+    for (const item of snapshot.symbols) {
+      const row = item || {};
+      const key = String(row.symbol || row.l18 || '').trim().toUpperCase();
+      if (key && !symbolsByKey.has(key)) symbolsByKey.set(key, row);
+    }
+    const symbols = Array.from(symbolsByKey.values());
+    const symbolNames = Array.from(symbolsByKey.keys());
     if (!symbolNames.length) return { status: 'EMPTY_MARKET_SNAPSHOT', updated: false };
 
     // Historical adjusted OHLC and historical traded volume are read in two
@@ -247,7 +251,7 @@ async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } =
       const adjusted = adjustedBySymbol.get(key) || [];
       const volumes = volumeBySymbol.get(key) || [];
       const currentPrice = finite(symbol.lastPrice ?? symbol.last ?? symbol.pl ?? symbol.closingPrice ?? symbol.closePrice ?? symbol.pc);
-      if (!(currentPrice > 0)) { missingCurrent += 1; continue; }
+      if (!(currentPrice > 0) || symbol.isStale === true) { missingCurrent += 1; continue; }
       const indicators = calculateIndicators(adjusted, volumes, symbol, now);
       if (!indicators) { insufficientHistory += 1; continue; }
       const scored = scoreOpportunity(indicators);
@@ -265,7 +269,7 @@ async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } =
       calculatedAt,
       marketDate,
       snapshot: {
-        id: snapshot.snapshotId || snapshot.snapshotId,
+        id: snapshot.snapshotId ?? null,
         updatedAt: new Date(snapshotUpdatedAt).toISOString(),
         symbolCount: snapshot.symbolCount
       },
