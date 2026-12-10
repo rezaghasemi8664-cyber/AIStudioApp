@@ -141,7 +141,7 @@ async function saveSymbolSettings(userId, symbolValue, input) {
       lastValue: current.enabled === true && previous.alerts[key]?.enabled === true ? previous.alerts[key].lastValue ?? null : null
     };
   }
-  config[symbol] = { alerts };
+  config[symbol] = { alerts, lastRadarGroup: previous.lastRadarGroup ?? null, lastCodalKeys: previous.lastCodalKeys ?? null };
   await writeConfig(userId, config);
   return (await getSettings(userId))[symbol];
 }
