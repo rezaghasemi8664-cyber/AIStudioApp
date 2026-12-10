@@ -19,7 +19,8 @@ function indicators(c){
  const close=c.map(x=>x.close), high=c.map(x=>x.high), low=c.map(x=>x.low), volume=c.map(x=>x.volume||0);
  const s20=sma(close,20),s50=sma(close,50),e10=ema(close,10),e30=ema(close,30);
  const ema12=ema(close,12),ema26=ema(close,26),macd=close.map((_,i)=>ema12[i]===null||ema26[i]===null?null:ema12[i]-ema26[i]);
- const signal=ema(macd.map(x=>x===null?0:x),9).map((x,i)=>macd[i]===null?null:x);
+ const signal=Array(close.length).fill(null), macdStart=macd.findIndex(x=>x!==null);
+ if(macdStart>=0&&macdStart+8<macd.length){let sig=avg(macd.slice(macdStart,macdStart+9));signal[macdStart+8]=sig;for(let i=macdStart+9;i<macd.length;i++){sig=macd[i]*(2/10)+sig*(1-2/10);signal[i]=sig;}}
  const rsi=Array(close.length).fill(null);let gain=0,loss=0;
  for(let i=1;i<close.length;i++){const d=close[i]-close[i-1];if(i<=14){gain+=Math.max(0,d);loss+=Math.max(0,-d);if(i===14)rsi[i]=loss===0?100:100-100/(1+gain/14/(loss/14));}else{gain=(gain*13+Math.max(0,d))/14;loss=(loss*13+Math.max(0,-d))/14;rsi[i]=loss===0?100:100-100/(1+gain/loss);}}
  const roc=close.map((v,i)=>i<12?null:(v/close[i-12]-1)*100);
@@ -68,7 +69,7 @@ function signals(type,ind,cfg,i){
 function backtest(c,type,cfg){
  const ind=indicators(c),fee= Math.max(0,Math.min(.1,n(cfg.feePercent)??.001)),initial=Math.max(100000,n(cfg.initialCapital)||100000000);
  let cash=initial,qty=0,entry=0,peakClose=0,stop=null,maxDD=0,peak=initial,trades=0,wins=0,losses=0,grossWin=0,grossLoss=0;
- const curve=[];let prevSignal={buy:false,sell:false};
+ 
  for(let i=1;i<c.length;i++){
    const sig=signals(type,ind,cfg,i-1),price= c[i].open>0?c[i].open:c[i].close;
    if(qty>0&&type==='atr-trailing-stop'){
@@ -76,10 +77,10 @@ function backtest(c,type,cfg){
      if(stop&&c[i].low<=stop){const exit=c[i].open<stop?c[i].open:stop;const gross=qty*exit,fees=gross*fee,pnl=gross-entry*qty-fees;cash+=gross-fees;qty=0;trades++;if(pnl>0){wins++;grossWin+=pnl}else{losses++;grossLoss+=Math.abs(pnl)}stop=null;}
    } else if(qty>0&&sig.sell){const gross=qty*price,fees=gross*fee,pnl=gross-entry*qty-fees;cash+=gross-fees;qty=0;trades++;if(pnl>0){wins++;grossWin+=pnl}else{losses++;grossLoss+=Math.abs(pnl)}}
    else if(qty===0&&sig.buy){const q=Math.floor(cash/(price*(1+fee)));if(q>0){const gross=q*price,fees=gross*fee;cash-=gross+fees;qty=q;entry=price;peakClose=c[i-1].close;stop=type==='atr-trailing-stop'&&ind.atr[i-1]?price-3*ind.atr[i-1]:null;}}
-   const equity=cash+qty*c[i].close;peak=Math.max(peak,equity);if(peak>0)maxDD=Math.min(maxDD,(equity/peak-1)*100);curve.push({date:c[i].date,equity,close:c[i].close});
+   const equity=cash+qty*c[i].close;peak=Math.max(peak,equity);if(peak>0)maxDD=Math.min(maxDD,(equity/peak-1)*100); 
  }
  const finalValue=cash+qty*c[c.length-1].close,ret=(finalValue/initial-1)*100;
- return {returnPercent:ret,maxDrawdown:maxDD,tradeCount:trades,winRate:trades?wins/trades*100:null,profitFactor:grossLoss?grossWin/grossLoss:null,finalValue,initialCapital:initial,curve,openPosition:qty>0};
+ return {returnPercent:ret,maxDrawdown:maxDD,tradeCount:trades,winRate:trades?wins/trades*100:null,profitFactor:grossLoss?grossWin/grossLoss:null,finalValue,initialCapital:initial,openPosition:qty>0};
 }
 async function loadMarketUniverse(historyDays=400){
  const snap=await allSymbols.getSnapshot();
@@ -98,7 +99,6 @@ async function loadMarketUniverse(historyDays=400){
  return {symbols,snapshotUpdatedAt:snap.snapshotUpdatedAt||null,snapshotDate:snap.snapshotDate||null,histories:map};
 }
 async function compareMarketStrategies(strategies,opts={}){
- const typeList=[...new Set(strategies.map(s=>s.strategy))];
  const {symbols,snapshotUpdatedAt,snapshotDate,histories}=await loadMarketUniverse();
  const results=[];
  for(const strategy of strategies){
