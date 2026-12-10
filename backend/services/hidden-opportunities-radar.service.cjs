@@ -3,6 +3,7 @@
 const prisma = require('../config/prisma.cjs');
 const allSymbolsSnapshotService = require('./allSymbolsSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
+const { isMarketSessionOpenNow } = require('./market-session-clock.service.cjs');
 
 const CONFIG_KEY = 'hidden-opportunities-radar:latest';
 const HISTORY_CALENDAR_DAYS = 220;
@@ -194,6 +195,10 @@ async function persistSnapshot(payload) {
 }
 
 async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } = {}) {
+  // Enforce the Tehran trading calendar and session window even for direct callers.
+  if (!isMarketSessionOpenNow(now)) {
+    return { status: 'MARKET_SESSION_CLOSED', updated: false };
+  }
   if (scanInFlight) return scanInFlight;
   scanInFlight = (async () => {
     const snapshot = await allSymbolsSnapshotService.getSnapshot();
