@@ -31,7 +31,7 @@ const PortfolioEnhanced: React.FC<PortfolioEnhancedProps> = ({ onAlertChange, cu
   const [smartScoreSymbol, setSmartScoreSymbol] = useState('');
   React.useEffect(() => { if (focusWatchlistAlertId) setActiveSection('alerts'); }, [focusWatchlistAlertId]);
   React.useEffect(() => { if (focusWatchlistRequest > 0) setActiveSection('watchlist'); }, [focusWatchlistRequest]);
-  const tabClass = (key: string) => `shrink-0 px-5 py-3 rounded-t-xl font-bold transition ${activeSection === key ? 'bg-cyan-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`;
+  const tabClass = (key: string) => `inline-flex shrink-0 items-center gap-2 px-5 py-3 rounded-t-xl font-bold transition ${activeSection === key ? 'bg-cyan-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`;
 
   return (
     <div dir="rtl" className="page-shell portfolio-enhanced-page space-y-5">
