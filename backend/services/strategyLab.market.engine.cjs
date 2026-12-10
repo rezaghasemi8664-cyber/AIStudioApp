@@ -87,7 +87,8 @@ async function loadMarketUniverse(historyDays=400){
  const symbols=[...new Set(snap.symbols.map(x=>String(x.symbol||'').trim()).filter(Boolean))];
  const cutoff=new Date(Date.now()-historyDays*86400000);
  const map=new Map();
- for(let start=0;start<symbols.length;start+=80){
+ const volumeMap=new Map();
+ for(let start=0,start<symbols.length;start+=80){
   const batch=symbols.slice(start,start+80);
   const rows=await prisma.marketDailyAdjusted.findMany({where:{symbol:{in:batch},date:{gte:cutoff}},select:{symbol:true,date:true,open:true,high:true,low:true,close:true},orderBy:[{symbol:'asc'},{date:'asc'}]});
   const volumes=await prisma.marketDaily.findMany({where:{symbol:{in:batch},date:{gte:cutoff}},select:{symbol:true,date:true,volume:true}});
