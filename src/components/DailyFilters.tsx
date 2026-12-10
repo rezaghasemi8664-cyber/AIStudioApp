@@ -367,7 +367,7 @@ const ProfessionalScreener: React.FC = () => {
 
       <div className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای ذخیره‌شده</h2><p className="text-xs text-slate-500">در مرورگر شما ذخیره می‌شوند و وابسته به AI نیستند.</p></div>
+          <div><h2 className="font-black text-[var(--color-text-primary)]">فیلترهای ذخیره‌شده</h2></div>
           <div className="flex gap-2"><input value={presetName} onChange={(e) => setPresetName(e.target.value)} placeholder="نام فیلتر جدید" className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-200" /><button onClick={savePreset} disabled={!presetName.trim()} className="rounded-xl bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-300 disabled:opacity-40">ذخیره</button></div>
         </div>
         {presets.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{presets.map((preset) => <div key={preset.id} className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03]"><button onClick={() => applyPreset(preset)} className="px-3 py-2 text-xs font-bold text-slate-300">{preset.label}</button><button onClick={() => removePreset(preset.id)} className="px-2 py-2 text-xs text-rose-300" aria-label={`حذف ${preset.label}`}>×</button></div>)}</div>}
