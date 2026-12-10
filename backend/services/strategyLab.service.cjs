@@ -283,6 +283,8 @@ async function optimizeSmaCrossover(params = {}) {
     throw Object.assign(new Error('ترکیب پارامترها باید بین ۱ تا ۱۶ حالت معتبر داشته باشد.'), { statusCode: 400, code: 'STRATEGY_PARAMETER_GRID_INVALID' });
   }
 
+  const historyCount = Math.min(500, Math.max(...combinations.map(item => item.longPeriod + 10), 180));
+  const history = await loadAdjustedHistory(symbol, historyCount);
   const results = [];
   for (const combination of combinations) {
     try {
@@ -290,7 +292,8 @@ async function optimizeSmaCrossover(params = {}) {
         symbol,
         initialCapital,
         feePercent: feePercent / 100,
-        historyCount: Math.max(combination.longPeriod + 10, 180),
+        historyCount,
+        _candles: history.candles,
         ...combination,
       });
       results.push({
