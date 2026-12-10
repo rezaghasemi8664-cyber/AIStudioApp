@@ -187,8 +187,8 @@ function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now) 
   const macdLine=closes.map((_,i)=>Number.isFinite(ema12[i])&&Number.isFinite(ema26[i])?ema12[i]-ema26[i]:null);
   const validMacd=macdLine.filter(x=>x!==null);
   const signalLine=ema(validMacd,9);
-  const macdBullish=validMacd.length>=2&&signalLine.length>=2?validMacd.at(-1)>signalLine.at(-1)&&validMacd.at(-2)<=signalLine.at(-2):null;
-  const macdBearish=validMacd.length>=2&&signalLine.length>=2?validMacd.at(-1)<signalLine.at(-1)&&validMacd.at(-2)>=signalLine.at(-2):null;
+  const macdBullish=validMacd.length>=10&&signalLine.length>=10?validMacd[validMacd.length-1]>signalLine[signalLine.length-1]&&validMacd[validMacd.length-2]<=signalLine[signalLine.length-2]:null;
+  const macdBearish=validMacd.length>=10&&signalLine.length>=10?validMacd[validMacd.length-1]<signalLine[signalLine.length-1]&&validMacd[validMacd.length-2]>=signalLine[signalLine.length-2]:null;
   const high20 = highs.length>=20 ? Math.max(...highs.slice(-20)) : null;
   const low20 = lows.length>=20 ? Math.min(...lows.slice(-20)) : null;
   const avgVolume = volumeHistory.length>=20 ? average(volumeHistory.slice(-20).map(x=>number(x.volume)).filter(x=>x!==null&&x>0)) : null;
@@ -269,12 +269,14 @@ async function evaluateAllUsers() {
   const symbols=[...activeSymbols];
   if(!symbols.length)return {users:users.length,triggered:0};
   const from=new Date(Date.now()-120*86400000);
-  const [adjustedRows,volumeRows,radarRow,preferenceRows]=await Promise.all([
-    prisma.marketDailyAdjusted.findMany({where:{symbol:{in:symbols},date:{gte:from}},orderBy:[{symbol:'asc'},{date:'asc'}],select:{symbol:true,date:true,high:true,low:true,close:true}}),
-    prisma.marketDaily.findMany({where:{symbol:{in:symbols},date:{gte:from}},orderBy:[{symbol:'asc'},{date:'asc'}],select:{symbol:true,date:true,volume:true}}),
+  const chunks=[];for(let i=0;i<symbols.length;i+=800)chunks.push(symbols.slice(i,i+800));
+  const [adjustedChunks,volumeChunks,radarRow,preferenceRows]=await Promise.all([
+    Promise.all(chunks.map(batch=>prisma.marketDailyAdjusted.findMany({where:{symbol:{in:batch},date:{gte:from}},orderBy:[{symbol:'asc'},{date:'asc'}],select:{symbol:true,date:true,high:true,low:true,close:true}}))),
+    Promise.all(chunks.map(batch=>prisma.marketDaily.findMany({where:{symbol:{in:batch},date:{gte:from}},orderBy:[{symbol:'asc'},{date:'asc'}],select:{symbol:true,date:true,volume:true}}))),
     prisma.appConfig.findUnique({where:{key:'hidden-opportunities-radar:latest'},select:{value:true}}),
     prisma.userPreference.findMany({where:{key:PREF_KEY},select:{userId:true,value:true}})
   ]);
+  const adjustedRows=adjustedChunks.flat(), volumeRows=volumeChunks.flat();
   const bySymbol=(rows)=>{const m=new Map();for(const row of rows){const key=normalizeSymbol(row.symbol);if(!m.has(key))m.set(key,[]);m.get(key).push(row);}return m;};
   const adjustedBy=bySymbol(adjustedRows), volumeBy=bySymbol(volumeRows);
   const radar=parseJson(radarRow?.value,{});
