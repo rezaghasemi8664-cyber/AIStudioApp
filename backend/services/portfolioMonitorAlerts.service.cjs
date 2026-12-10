@@ -5,7 +5,6 @@ const prisma = prismaModule.prisma || prismaModule;
 const snapshotService = require('./allSymbolsSnapshot.service.cjs');
 
 const PREF_KEY = 'portfolio_monitor_alerts_v1';
-const HISTORY_LIMIT = 500;
 const ALERTS = new Set([
   'targetPrice','stopLoss','profitPercent','lossPercent','dailyRise','dailyFall',
   'realMoneyInflow','realMoneyOutflow','volumeSurge','sma20Cross','sma50Cross',
@@ -170,7 +169,7 @@ function tehranSessionProgress(now) {
   const minutes=Number(p.hour)*60+Number(p.minute);
   return Math.max(0.08,Math.min(1,(minutes-9*60)/(12*60+30-9*60)));
 }
-function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now) {
+function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now, radarFresh) {
   const price = number(quote.lastPrice, quote.lastTradedPrice);
   const change = number(quote.lastChangePercent, quote.changePercent);
   const realBuy = number(quote.realBuyVolume, quote.buyRealVolume);
@@ -213,9 +212,10 @@ function evaluateAlerts(holding, quote, history, volumeHistory, radarItem, now) 
     macdBullish, macdBearish,
     supportBreak: price!==null&&low20!==null ? price<low20*0.997 : null,
     resistanceBreak: price!==null&&high20!==null ? price>high20*1.003 : null,
-    radarEarly: radarGroup==='early',
-    radarConfirmed: radarGroup==='confirmed',
-    radarInvalidated: radarGroup !== 'confirmed',
+    radarEarly: radarFresh && radarGroup==='early',
+    radarConfirmed: radarFresh && radarGroup==='confirmed',
+    radarInvalidated: radarFresh && radarGroup !== 'confirmed',
+    radarAvailable: radarFresh,
     context: { price, change, netFlow, volumeRatio, sma20, sma50, rsi14, low20, high20, pnlPercent }
   };
 }
@@ -253,7 +253,6 @@ async function evaluateAllUsers() {
   if (!Number.isFinite(snapshotTime) || Date.now() - snapshotTime > 180000 || Date.now() < snapshotTime) return {users:0,triggered:0,staleSnapshot:true};
   const quoteMap=new Map(snapshot.symbols.map(row=>[normalizeSymbol(row.symbol),row]));
   const users=await prisma.user.findMany({where:{marketSummary:{not:null}},select:{id:true,marketSummary:true}});
-  const userIds=users.map(x=>x.id);
   const portfolioMaps=new Map();
   const activeSymbols=new Set();
   for(const user of users) {
@@ -280,6 +279,8 @@ async function evaluateAllUsers() {
   const bySymbol=(rows)=>{const m=new Map();for(const row of rows){const key=normalizeSymbol(row.symbol);if(!m.has(key))m.set(key,[]);m.get(key).push(row);}return m;};
   const adjustedBy=bySymbol(adjustedRows), volumeBy=bySymbol(volumeRows);
   const radar=parseJson(radarRow?.value,{});
+  const radarCalculatedAt = new Date(radar?.calculatedAt || 0).getTime();
+  const radarFresh = Number.isFinite(radarCalculatedAt) && radarCalculatedAt <= Date.now() && Date.now() - radarCalculatedAt <= 10 * 60 * 1000;
   let codalSnapshot=null;
   try { codalSnapshot=await require('./codalSnapshot.service.cjs').getCodalSnapshotFromCache(); } catch(error) { console.warn('[PORTFOLIO-ALERTS] CODAL cache read skipped:',error.message); }
   const codalBySymbol=new Map();
@@ -304,9 +305,9 @@ async function evaluateAllUsers() {
       if(!quote||quote.isStale===true)continue;
       const saved=config[symbol]||{alerts:{},lastRadarGroup:null};
       const radarItem=radarBy.get(symbol)||null;
-      const nextRadarGroup=radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null;
-      if(saved.lastRadarGroup!==nextRadarGroup)changed=true;
-      const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date());
+      const nextRadarGroup=radarFresh?(radarItem?.group==='confirmed'?'confirmed':radarItem?.group==='early'?'early':null):saved.lastRadarGroup;
+      if(radarFresh&&saved.lastRadarGroup!==nextRadarGroup)changed=true;
+      const values=evaluateAlerts(holding,quote,adjustedBy.get(symbol)||[],volumeBy.get(symbol)||[],radarItem,new Date(),radarFresh);
       const codalState=saved.alerts.codalImportant||{...DEFAULTS.codalImportant};
       if(codalState.enabled&&codalSnapshot&&!codalSnapshot.stale) {
         const announcements=codalBySymbol.get(symbol)||[];
@@ -340,7 +341,7 @@ async function evaluateAllUsers() {
         }
         if(state.active!==matched){state.active=matched;changed=true;}
         state.lastValue=values.context[key]??null;
-        state.wasConfirmed=values.radarConfirmed===true;
+        if(values.radarAvailable)state.wasConfirmed=values.radarConfirmed===true;
         saved.alerts[key]=state;
       }
       saved.lastRadarGroup=nextRadarGroup;
