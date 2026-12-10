@@ -66,7 +66,7 @@ const PortfolioMonitorAlerts: React.FC<{ symbols: Array<{ symbol: string; name: 
 
   return <div className="border-t border-gray-200 dark:border-gray-700 p-4 space-y-3">
     <div className="flex items-center justify-between gap-2 flex-wrap">
-      <div><h4 className="font-bold text-base">هشدارهای سبد سهام</h4><p className="text-xs text-gray-500 mt-1">تنظیمات مستقل برای هر نماد؛ فقط نمادهای همین پایش بررسی می‌شوند.</p></div>
+      <div><h4 className="font-bold text-base">هشدارهای دیده‌بان</h4><p className="text-xs text-gray-500 mt-1">تنظیمات مستقل برای هر نماد؛ فقط نمادهای همین پایش بررسی می‌شوند.</p></div>
       <span className="text-xs text-gray-500">{symbols.length.toLocaleString('fa-IR')} نماد</span>
     </div>
     {loading ? <p className="text-sm text-gray-500">در حال دریافت تنظیمات…</p> : null}
