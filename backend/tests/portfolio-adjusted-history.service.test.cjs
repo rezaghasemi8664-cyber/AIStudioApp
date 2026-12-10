@@ -111,7 +111,7 @@ describe('full-market adjusted history staging', () => {
     const result = await stagePortfolioAdjustedSymbol({
       prisma, brsService, symbol: 'AAA', marketDate, includeMarketDate: true
     });
-    expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledWith('AAA', 5000, { strict: true });
+    expect(brsService.getAdjustedDailyCandlestick).toHaveBeenCalledWith('AAA', 0, { strict: true });
     expect(result.status).toBe('STAGED');
     expect(staged).toHaveLength(3);
     expect(active).toEqual([old]);
