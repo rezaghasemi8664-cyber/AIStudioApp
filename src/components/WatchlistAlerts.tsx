@@ -149,7 +149,7 @@ const WatchlistAlerts: React.FC<Props> = ({ isOnline, focusAlertId, onAlertFocus
           <input type="number" step="any" value={condition.threshold} onChange={e => updateCondition(index, { threshold: Number(e.target.value) })} placeholder="آستانه" className="rounded-xl border border-[var(--color-border)] bg-transparent px-3 py-2" />
           <button type="button" onClick={() => removeCondition(index)} disabled={conditions.length <= 1} className="rounded-xl bg-red-50 text-red-600 dark:bg-red-950/20 disabled:opacity-30">حذف شرط</button>
         </div>)}
-        <button type="button" onClick={addCondition} disabled={conditions.length >= 5} className="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm font-bold disabled:opacity-40">+ افزودن شرط ({conditions.length}/5)</button>
+        <button type="button" onClick={addCondition} disabled={conditions.length >= 10} className="px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-sm font-bold disabled:opacity-40">+ افزودن شرط ({conditions.length}/10)</button>
       </div>
       <div className="flex flex-wrap gap-2"><button type="submit" disabled={saving || !isOnline} className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-50">{saving ? 'در حال ذخیره…' : editingId ? 'ذخیره تغییرات' : 'ایجاد هشدار'}</button>{editingId && <button type="button" onClick={cancelEdit} className="px-5 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 font-bold">انصراف از ویرایش</button>}</div>
     </form>
