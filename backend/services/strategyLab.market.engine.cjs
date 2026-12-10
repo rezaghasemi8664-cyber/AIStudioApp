@@ -47,8 +47,8 @@ function customCondition(rule,ind,i){
 function signals(type,ind,cfg,i){
  const p=cfg.params||{},v=ind.close[i],prev=ind.close[i-1],r=ind.rsi[i],r0=ind.rsi[i-1];
  const s=Number(p.shortPeriod)||10,l=Number(p.longPeriod)||30;
- const and=(p.entryMode||'AND')==='OR'?'some':'every';
- if(type==='sma-crossover')return {buy:ind.s20[i]!==null&&ind.smaFast?.[i],sell:false};
+ const entryMethod=(p.entryMode||'AND')==='OR'?'some':'every';
+ const exitMethod=(p.exitMode||'AND')==='OR'?'some':'every';
  switch(type){
  case 'sma-crossover': {const a=(p.averageType||'SMA')==='EMA'?ema(ind.close,s):sma(ind.close,s),b=(p.averageType||'SMA')==='EMA'?ema(ind.close,l):sma(ind.close,l);return {buy:a[i-1]<=b[i-1]&&a[i]>b[i],sell:a[i-1]>=b[i-1]&&a[i]<b[i]};}
  case 'adx-dmi': return {buy:ind.adx[i]>=20&&ind.pdi[i]>ind.mdi[i],sell:ind.pdi[i]<ind.mdi[i]||ind.adx[i]<16};
@@ -61,7 +61,7 @@ function signals(type,ind,cfg,i){
  case 'stochastic-mean-reversion': return {buy:ind.stK[i-1]<=ind.stD[i-1]&&ind.stK[i]>ind.stD[i]&&ind.stK[i]<20,sell:ind.stK[i]>80||ind.stK[i]<ind.stD[i]};
  case 'volume-confirmed-trend': return {buy:ind.s20[i]>ind.s50[i]&&v>ind.s20[i]&&ind.volume[i]>1.5*(ind.volAvg[i]||0),sell:v<ind.s20[i]};
  case 'atr-trailing-stop': return {buy:prev<=ind.s20[i-1]&&v>ind.s20[i],sell:v<ind.s20[i]};
- case 'custom': {const en=Array.isArray(p.entryRules)?p.entryRules:[],ex=Array.isArray(p.exitRules)?p.exitRules:[];return {buy:en.length>0&&en[and](x=>customCondition(x,ind,i)),sell:ex.length>0&&ex[and](x=>customCondition(x,ind,i))};}
+ case 'custom': {const en=Array.isArray(p.entryRules)?p.entryRules:[],ex=Array.isArray(p.exitRules)?p.exitRules:[];return {buy:en.length>0&&en[entryMethod](x=>customCondition(x,ind,i)),sell:ex.length>0&&ex[exitMethod](x=>customCondition(x,ind,i))};}
  default:return {buy:false,sell:false};
  }
 }
