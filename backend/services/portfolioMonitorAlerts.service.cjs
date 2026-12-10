@@ -246,6 +246,13 @@ function isTriggered(key, state, values) {
   }
 }
 function formatValue(value) { return value===null||value===undefined?'داده ناموجود':Number(value).toLocaleString('fa-IR',{maximumFractionDigits:2}); }
+async function createPortfolioAlertNotification(userId, title, message) {
+  await prisma.notification.create({ data: { userId, title, message, type: 'portfolio-alert', isRead: false } });
+  const io = global.io;
+  if (io && typeof io.to === 'function') {
+    try { io.to(`user:${userId}`).emit('notifications:updated', { userId, updatedAt: new Date().toISOString() }); } catch (_) {}
+  }
+}
 async function evaluateAllUsers() {
   const snapshot=await snapshotService.getSnapshot();
   if(snapshot?.status!=='FOUND'||!Array.isArray(snapshot.symbols)||!snapshot.symbols.length)return {users:0,triggered:0};
@@ -318,7 +325,7 @@ async function evaluateAllUsers() {
         if(!Array.isArray(saved.lastCodalKeys)){saved.lastCodalKeys=announcements.map(item=>item._archiveKey).filter(Boolean).slice(-1000);changed=true;}
         else if(newItems.length) {
           for(const item of newItems) {
-            await prisma.notification.create({data:{userId:user.id,title:`اطلاعیه مهم کدال: ${symbol}`,message:`${symbol} — ${String(item.title||'اطلاعیه جدید')} · تاریخ انتشار: ${String(item.datePublish||item.dateSend||'نامشخص')}`,type:'portfolio-alert',isRead:false}});
+            await createPortfolioAlertNotification(user.id,`اطلاعیه مهم کدال: ${symbol}`,`${symbol} — ${String(item.title||'اطلاعیه جدید')} · تاریخ انتشار: ${String(item.datePublish||item.dateSend||'نامشخص')}`);
             triggeredCount++;
           }
           saved.lastCodalKeys=[...saved.lastCodalKeys,...newItems.map(item=>item._archiveKey)].slice(-1000);
@@ -338,7 +345,7 @@ async function evaluateAllUsers() {
             key==='realMoneyInflow'||key==='realMoneyOutflow'?formatValue(details.netFlow)+' سهم':
             key==='volumeSurge'?formatValue(details.volumeRatio)+' برابر':
             key==='rsiOverbought'||key==='rsiOversold'?formatValue(details.rsi14):'شرط هشدار برقرار شد';
-          await prisma.notification.create({data:{userId:user.id,title:`هشدار ${symbol}: ${label}`,message:`نماد ${symbol} — ${label}. مقدار ثبت‌شده: ${detailText}.`,type:'portfolio-alert',isRead:false}});
+          await createPortfolioAlertNotification(user.id,`هشدار ${symbol}: ${label}`,`نماد ${symbol} — ${label}. مقدار ثبت‌شده: ${detailText}.`);
           triggeredCount++;
         }
         if(state.active!==matched){state.active=matched;changed=true;}
