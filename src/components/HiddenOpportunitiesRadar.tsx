@@ -19,7 +19,7 @@ const dateTime = (value: string | null | undefined): string => {
   if (!value) return 'نامشخص';
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+    ? new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-arabext', { timeZone: 'Asia/Tehran', calendar: 'persian', numberingSystem: 'arabext', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
     : 'نامشخص';
 };
 
@@ -153,7 +153,7 @@ const HiddenOpportunitiesRadar: React.FC = () => {
         <div className="hor-hero__content">
           <div className="hor-kicker"><span className="hor-kicker__pulse" /> رادار الگوریتمی بازار <span className="hor-kicker__line" /></div>
           <h1>رادار فرصت‌های <em>پنهان</em></h1>
-          <p className="hor-hero__lead">کشف مرحله‌ای نشانه‌های بازار با قواعد شفاف، تاریخچه تعدیل‌شده و Snapshot مرکزی رونیا؛ بدون مدل هوش مصنوعی و بدون درخواست تاریخچه از منبع بیرونی.</p>
+          
           <div className="hor-hero__meta">
             <span className="hor-live"><i /> {snapshot ? (stale ? 'آخرین خروجی قدیمی است' : 'متصل به داده ذخیره‌شده رونیا') : 'در انتظار خروجی موتور رادار'}</span>
             <span className="hor-separator" /><span>آخرین محاسبه: {updatedLabel}</span>

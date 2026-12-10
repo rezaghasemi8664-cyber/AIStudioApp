@@ -177,3 +177,64 @@
   .hor-coverage > div { padding: .65rem; }
   .hor-opportunity-card__detail-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+
+/* Improved readability and radar visibility in both application themes. */
+.hidden-opportunities-radar {
+  --hor-text-muted: color-mix(in srgb, var(--color-text-primary) 78%, var(--color-text-secondary, #64748b));
+}
+.hidden-opportunities-radar :is(
+  .hor-hero__lead,
+  .hor-hero__meta,
+  .hor-hero__principle small,
+  .hor-section-heading p,
+  .hor-section-heading__badge,
+  .hor-panel__eyebrow,
+  .hor-panel__count,
+  .hor-panel__heading p,
+  .hor-panel__state,
+  .hor-empty__copy span,
+  .hor-panel__footer,
+  .hor-opportunity-card__identity span,
+  .hor-opportunity-card__metrics small,
+  .hor-opportunity-card__detail-grid ul,
+  .hor-opportunity-card__detail-grid p,
+  .hor-invalidation,
+  .hor-card-timestamp,
+  .hor-coverage small,
+  .hor-status span,
+  .hor-note p
+) {
+  color: var(--hor-text-muted);
+  opacity: 1;
+}
+.hor-radar-art {
+  opacity: 1;
+  filter: drop-shadow(0 0 16px color-mix(in srgb, var(--hor-cyan) 28%, transparent));
+}
+.hor-radar-art__circle {
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--hor-cyan) 82%, var(--color-text-primary));
+  box-shadow: 0 0 9px color-mix(in srgb, var(--hor-cyan) 22%, transparent), inset 0 0 9px color-mix(in srgb, var(--hor-cyan) 9%, transparent);
+}
+.hor-radar-art__circle--middle {
+  border-color: color-mix(in srgb, var(--hor-cyan) 70%, var(--color-text-primary));
+}
+.hor-radar-art__circle--inner {
+  border-color: color-mix(in srgb, var(--hor-cyan) 58%, var(--color-text-primary));
+}
+.hor-radar-art__cross {
+  background: color-mix(in srgb, var(--hor-cyan) 62%, transparent);
+}
+.hor-radar-art__grid {
+  background: repeating-linear-gradient(0deg, transparent 0 24px, color-mix(in srgb, var(--hor-cyan) 22%, transparent) 25px), repeating-linear-gradient(90deg, transparent 0 24px, color-mix(in srgb, var(--hor-cyan) 22%, transparent) 25px);
+}
+.hor-radar-art__sweep {
+  background: conic-gradient(from 0deg, transparent 0deg 280deg, color-mix(in srgb, var(--hor-cyan) 8%, transparent) 300deg, color-mix(in srgb, var(--hor-cyan) 42%, transparent) 350deg, transparent 360deg);
+}
+@media (max-width: 900px) {
+  .hor-radar-art { opacity: .78; }
+}
+@media (max-width: 680px) {
+  .hor-radar-art { left: -28px; bottom: 8px; opacity: .58; }
+}

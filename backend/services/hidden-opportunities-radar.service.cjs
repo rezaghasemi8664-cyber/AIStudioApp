@@ -3,6 +3,7 @@
 const prisma = require('../config/prisma.cjs');
 const allSymbolsSnapshotService = require('./allSymbolsSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
+const { isMarketSessionOpenNow, tehranDateKey } = require('./market-session-clock.service.cjs');
 
 const CONFIG_KEY = 'hidden-opportunities-radar:latest';
 const HISTORY_CALENDAR_DAYS = 220;
@@ -194,6 +195,21 @@ async function persistSnapshot(payload) {
 }
 
 async function runHiddenOpportunitiesRadarScan({ now = new Date(), onUpdated } = {}) {
+  // Enforce the Tehran trading calendar and session window even for direct callers.
+  if (!isMarketSessionOpenNow(now)) {
+    return { status: 'MARKET_SESSION_CLOSED', updated: false };
+  }
+  // A trading weekday and clock window alone do not prove the exchange actually
+  // held a session (for example, on an exchange holiday). MarketCurrent is the
+  // persisted confirmation used by the adjusted-history scheduler as well.
+  const marketDateDate = new Date(tehranDateKey(now) + 'T00:00:00.000Z');
+  const marketSession = await prisma.marketCurrent.findUnique({
+    where: { marketDate: marketDateDate },
+    select: { marketDate: true }
+  });
+  if (!marketSession) {
+    return { status: 'MARKET_SESSION_NOT_CONFIRMED', updated: false };
+  }
   if (scanInFlight) return scanInFlight;
   scanInFlight = (async () => {
     const snapshot = await allSymbolsSnapshotService.getSnapshot();
