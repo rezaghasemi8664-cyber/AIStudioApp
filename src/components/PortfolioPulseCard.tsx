@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getCached } from '../services/apiClient';
 import type { PortfolioItem } from '../types';
-import { SignalIcon } from './Icons';
 
 type PulseItem = PortfolioItem & { name?: string; currentPrice?: number | null };
 type MarketRow = { symbol?: string; name?: string; industryName?: string; sectorName?: string; industry?: string; sector?: string; lastPrice?: number; closingPrice?: number; lastChangePercent?: number; closingChangePercent?: number };
@@ -116,7 +115,7 @@ const PortfolioPulseCard: React.FC<{ items: PulseItem[] }> = ({ items }) => {
     <div className="relative overflow-hidden border-b border-teal-200/70 dark:border-teal-800/60 px-4 py-5 sm:px-6">
       <div className="absolute -left-8 -top-12 h-40 w-40 rounded-full border-[18px] border-teal-500/5" />
       <div className="relative flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-lg shadow-teal-600/20"><SignalIcon className="h-7 w-7" /></span><div><h2 className="text-xl font-black text-teal-800 dark:text-teal-300">نبض سبد</h2><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">مرکز تحلیل، پایش و شبیه‌سازی سبد سهام شما</p></div></div>
+        <div className="flex items-center gap-3"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-600 text-2xl text-white shadow-lg shadow-teal-600/20">⌁</span><div><h2 className="text-xl font-black text-teal-800 dark:text-teal-300">نبض سبد</h2><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">مرکز تحلیل، پایش و شبیه‌سازی سبد سهام شما</p></div></div>
         <div className="text-xs text-gray-500 dark:text-gray-400">{snapshotAt ? `آخرین اسنپ‌شات: ${new Date(snapshotAt).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}` : 'در انتظار داده اسنپ‌شات مرکزی'}</div>
       </div>
       <div className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
