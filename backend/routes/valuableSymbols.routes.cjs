@@ -25,6 +25,9 @@ router.get('/status', authenticate, async (_req, res) => {
       engine: 'valuable-symbols-independent',
       marketStatus: getMarketSession().status,
       stale: cacheIsStale(cached.evaluatedAt),
+      evaluationStatus: cached.evaluationStatus || 'unknown',
+      noQualifiedSymbols: cached.evaluationStatus === 'completed_no_qualified_symbols',
+      diagnostics: cached.diagnostics || null,
       maxPriceAgeHours: Number(process.env.VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS) || 72
     }
   });
@@ -35,6 +38,20 @@ router.get('/signals', authenticate, async (_req, res) => {
   let cached = { results: [], evaluatedAt: null };
   try {
     cached = await getStoredValuableSymbols();
+    const stale = cacheIsStale(cached.evaluatedAt);
+    if (cached.evaluationStatus === 'completed_no_qualified_symbols') {
+      return res.json({
+        success: true,
+        data: [],
+        meta: {
+          stale, source: 'shared-market-db+codal', lastEvaluatedAt: cached.evaluatedAt,
+          marketStatus: session.status, cachedCount: 0, displayedCount: 0, filteredCount: 0,
+          available: false, noQualifiedSymbols: true, evaluationStatus: cached.evaluationStatus,
+          diagnostics: cached.diagnostics || null, pricesRefreshedFromSharedMarket: true
+        },
+        message: 'در آخرین ارزیابی معتبر، هیچ نمادی تمام شرایط ورود را نداشته است.'
+      });
+    }
     // Recommendation fundamentals may be cached, but the displayed price and
     // derived entry/target levels must come from the latest shared market row.
     const marketRows = await market.getSymbols({ limit: 1200 });
@@ -46,7 +63,6 @@ router.get('/signals', authenticate, async (_req, res) => {
       session.isOpen,
       reason => { filteredReasons[reason] = (filteredReasons[reason] || 0) + 1; }
     );
-    const stale = cacheIsStale(cached.evaluatedAt);
     return res.json({
       success: true,
       data: refreshedResults,
@@ -61,6 +77,9 @@ router.get('/signals', authenticate, async (_req, res) => {
         filteredCount: Math.max(0, cached.results.length - refreshedResults.length),
         filteredReasons,
         available: refreshedResults.length > 0,
+        noQualifiedSymbols: false,
+        evaluationStatus: cached.evaluationStatus || 'unknown',
+        diagnostics: cached.diagnostics || null,
         pricesRefreshedFromSharedMarket: true
       }
     });

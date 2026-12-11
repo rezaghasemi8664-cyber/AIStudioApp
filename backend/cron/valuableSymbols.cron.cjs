@@ -67,9 +67,12 @@ function registerValuableSymbolsCron(io = null) {
       // Retry at a controlled interval so late-arriving history/Codal data can recover.
       if (lastAttemptedSnapshotId === activeId && now - lastAttemptedAt < EMPTY_RESULT_RETRY_MS) return;
     } else {
-      // Outside market hours, retain a valid persisted list. Only try recovery
-      // from the last verified snapshot when the persisted list is empty.
+      // Outside market hours, retain a valid persisted list. A completed empty
+      // evaluation is also final for the same verified snapshot; retry only
+      // when a newer snapshot is activated.
       if (stored.results.length) return;
+      if (stored.evaluationStatus === 'completed_no_qualified_symbols' && activeSnapshot &&
+          Number(stored.snapshotId) === Number(activeSnapshot.id)) return;
       if (now - lastClosedEvaluationAt < CLOSED_MARKET_RETRY_MS) return;
       lastClosedEvaluationAt = now;
       if (!activeSnapshot) {
