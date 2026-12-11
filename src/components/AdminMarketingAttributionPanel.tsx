@@ -19,7 +19,7 @@ const normalizeTelegramMessage = (value: string) => value
   .trim();
 
 const renderTelegramPreview = (message: string) => message.split(/(https?:\/\/[^\s]+)/g).map((part, index) =>
-  /^https?:\\/\\//i.test(part)
+  /^https?:\/\//i.test(part)
     ? <a key={index} href={part} target="_blank" rel="noreferrer" className="break-all text-cyan-700 underline dark:text-cyan-300">{part}</a>
     : <React.Fragment key={index}>{part}</React.Fragment>
 );
