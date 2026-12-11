@@ -116,16 +116,27 @@ function volume(candles, period = 20) {
   };
 }
 
-function supportResistance(candles, lookback = 20) {
-  const slice = candles.slice(-lookback);
-  const highs = slice.map(c => num(c.high)).filter(v => v !== null);
-  const lows = slice.map(c => num(c.low)).filter(v => v !== null);
-  return {
-    resistance: highs.length ? Math.max(...highs) : null,
-    support: lows.length ? Math.min(...lows) : null
+function supportResistance(candles, lookback = 60, options = {}) {
+  const slice=candles.slice(-Math.max(lookback,10)), current=num(slice[slice.length-1]?.close);
+  if(!slice.length||current===null)return {support:null,resistance:null,supportZones:[],resistanceZones:[]};
+  const atrValue=num(options.atr)??atr(slice,14)??current*0.02, tolerance=Math.max(current*0.006,atrValue*0.35), pivots=[];
+  for(let i=2;i<slice.length-2;i++){
+    const h=num(slice[i]?.high),l=num(slice[i]?.low);
+    const hs=slice.slice(i-2,i+3).map(c=>num(c?.high)).filter(v=>v!==null);
+    const ls=slice.slice(i-2,i+3).map(c=>num(c?.low)).filter(v=>v!==null);
+    if(h!==null&&h===Math.max(...hs)&&hs.filter(v=>v===h).length===1)pivots.push({price:h,type:'resistance',index:i});
+    if(l!==null&&l===Math.min(...ls)&&ls.filter(v=>v===l).length===1)pivots.push({price:l,type:'support',index:i});
+  }
+  const cluster=type=>{
+    const sorted=pivots.filter(x=>x.type===type).sort((a,b)=>a.price-b.price), groups=[];
+    for(const pivot of sorted){const g=groups[groups.length-1];if(g&&Math.abs(pivot.price-g.price)<=tolerance){g.members.push(pivot);g.price=g.members.reduce((v,x)=>v+x.price,0)/g.members.length;}else groups.push({price:pivot.price,members:[pivot]});}
+    return groups.map(g=>({price:Math.round(g.price),lower:Math.round(Math.min(...g.members.map(x=>x.price))-tolerance*0.15),upper:Math.round(Math.max(...g.members.map(x=>x.price))+tolerance*0.15),touches:g.members.length,lastIndex:Math.max(...g.members.map(x=>x.index))})).filter(z=>type==='support'?z.price<current:z.price>current).sort((a,b)=>type==='support'?b.price-a.price:a.price-b.price);
   };
+  let supportZones=cluster('support'),resistanceZones=cluster('resistance');
+  if(!supportZones.length){const x=slice.map((c,index)=>({price:num(c?.low),index})).filter(x=>x.price!==null&&x.price<current).sort((a,b)=>b.price-a.price)[0];if(x)supportZones=[{price:Math.round(x.price),lower:Math.round(x.price),upper:Math.round(x.price),touches:1,lastIndex:x.index}];}
+  if(!resistanceZones.length){const x=slice.map((c,index)=>({price:num(c?.high),index})).filter(x=>x.price!==null&&x.price>current).sort((a,b)=>a.price-b.price)[0];if(x)resistanceZones=[{price:Math.round(x.price),lower:Math.round(x.price),upper:Math.round(x.price),touches:1,lastIndex:x.index}];}
+  return {support:supportZones[0]?.price??null,resistance:resistanceZones[0]?.price??null,supportZones:supportZones.slice(0,5),resistanceZones:resistanceZones.slice(0,5),method:'confirmed-swing-pivots-clustered',lookback:slice.length,clusterTolerance:Math.round(tolerance)};
 }
-
 function analyze(candles, options = {}) {
   if (!Array.isArray(candles) || candles.length < 2) {
     return { success: false, code: 'INSUFFICIENT_DATA', message: 'برای تحلیل تکنیکال حداقل داده کافی لازم است.', indicatorQuality: 'ضعیف' };
@@ -147,7 +158,7 @@ function analyze(candles, options = {}) {
   const macdValue = macd(values);
   const atr14 = atr(candles, 14);
   const volumeValue = volume(candles, 20);
-  const sr = supportResistance(candles, lookback);
+  const sr = supportResistance(candles, Math.max(lookback, 60), { atr: atr14 });
 
   let score = 50;
   const reasons = [];
@@ -208,7 +219,7 @@ function analyze(candles, options = {}) {
   return {
     success: true,
     engine: 'deterministic-technical-analysis',
-    version: '1.1.1',
+    version: '1.2.0',
     currentPrice: current,
     indicators: {
       sma20, sma50, ema20, ema50,

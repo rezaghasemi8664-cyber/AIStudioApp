@@ -295,71 +295,23 @@ function deriveTrendLabels(candles, indicators) {
   };
 }
 
-function deriveMultiLevels(candles, result) {
-  const current = num(result.currentPrice) ?? first(candles[candles.length - 1]?.close);
-  if (current === null || current <= 0) return { entryPoints: [], targets: {} };
-  const atrValue = num(result.indicators?.atr14) ?? current * 0.03;
-  const support = first(result.supportResistance?.support);
-  const resistance = first(result.supportResistance?.resistance);
-  const lowerBand = num(result.indicators?.bollinger?.lower);
-  const ema20 = first(result.indicators?.ema20, result.indicators?.sma20);
-  const highs = candles.slice(-60).map(c => num(c.high)).filter(v => v !== null && v > current);
-  const lows = candles.slice(-60).map(c => num(c.low)).filter(v => v !== null && v < current);
-  const uniqueSorted = (arr) => [...new Set(arr.map(v => Math.round(v)))].sort((a,b) => a-b);
-  const entries = uniqueSorted([
-    support,
-    lowerBand,
-    ema20,
-    ...lows.filter(v => v < current * 0.995).slice(-6)
-  ]).filter(v => v > 0 && v < current * 0.995);
-  const entryCandidates = entries.length ? entries.slice(-3).sort((a,b)=>b-a) : [current * 0.985, current * 0.965, current * 0.94].map(v=>Math.round(v));
-  const entryPoints = entryCandidates.map((price, i) => ({
-    price,
-    reason: i === 0 ? 'ورود نزدیک‌ترین حمایت معتبر زیر قیمت فعلی' : i === 1 ? 'ورود پله‌ای در حمایت پایین‌تر / میانگین متحرک' : 'ورود پله‌ای عمیق‌تر برای اصلاح قیمت'
-  }));
-  const targetCandidates = uniqueSorted([
-    resistance,
-    ...highs,
-    current + atrValue,
-    current + atrValue * 2,
-    current + atrValue * 3
-  ]).filter(v => v > current * 1.01);
-  const targets = {};
-  targetCandidates.slice(0, 4).forEach((v, i) => { targets['target' + (i + 1)] = v; });
-  if (!Object.keys(targets).length) {
-    [1,2,3].forEach((n, i) => { targets['target' + (i + 1)] = Math.round(current + atrValue * n); });
-  }
-  return { entryPoints, targets };
+function deriveMultiLevels(candles,result){
+ const current=num(result.currentPrice)??first(candles[candles.length-1]?.close);if(current===null||current<=0)return{entryPoints:[],targets:{},targetDetails:[]};
+ const atrValue=num(result.indicators?.atr14)??current*0.02,sr=result.supportResistance||{},supports=Array.isArray(sr.supportZones)?sr.supportZones:[],resistances=Array.isArray(sr.resistanceZones)?sr.resistanceZones:[],gap=Math.max(atrValue*0.75,current*0.01),entries=[];
+ for(const z of supports){const price=num(z.price);if(price===null||price>=current*0.998||entries.some(x=>Math.abs(x.price-price)<gap))continue;entries.push({price:Math.round(price),zone:z});if(entries.length===3)break;}
+ const ema20=first(result.indicators?.ema20,result.indicators?.sma20);if(entries.length<3&&ema20!==null&&ema20<current*0.995&&!entries.some(x=>Math.abs(x.price-ema20)<gap))entries.push({price:Math.round(ema20),zone:null});
+ const entryPoints=entries.map((x,i)=>({price:x.price,zone:x.zone?{lower:x.zone.lower,upper:x.zone.upper,touches:x.zone.touches}:null,reason:x.zone?(i===0?'نزدیک‌ترین ناحیه حمایت حاصل از کف‌های نوسانی تأییدشده':'ورود پله‌ای در ناحیه حمایت مستقل بعدی'):'میانگین متحرک؛ فقط در صورت واکنش مثبت قیمت، نه حمایت تأییدشده'}));
+ const candidates=[];for(const z of resistances){const price=num(z.price);if(price!==null&&price>current*1.005)candidates.push({price:Math.round(price),reason:'ناحیه مقاومت حاصل از سقف‌های نوسانی تأییدشده',zone:{lower:z.lower,upper:z.upper,touches:z.touches}});}
+ for(const n of [1.5,2.5,3.5,4.5])candidates.push({price:Math.round(current+atrValue*n),reason:'هدف توسعه‌یافته بر اساس دامنه نوسان ATR',zone:null});
+ candidates.sort((a,b)=>a.price-b.price);const targetDetails=[];for(const x of candidates){if(targetDetails.some(y=>Math.abs(y.price-x.price)<gap))continue;targetDetails.push(x);if(targetDetails.length===3)break;}
+ const targets={};targetDetails.forEach((x,i)=>targets['target'+(i+1)]=x.price);return{entryPoints,targets,targetDetails};
 }
-function buildSignals(result, candles) {
-  const levels = deriveMultiLevels(candles, result);
-  const resistance = first(result.supportResistance?.resistance);
-  const exitPoints = Object.entries(levels.targets).map(([key, price]) => ({
-    price,
-    reason: key === 'target1' ? 'اولین مقاومت/هدف معتبر بالاتر از قیمت فعلی' : 'هدف قیمتی بعدی بر اساس مقاومت و دامنه نوسان'
-  }));
-  const support = first(result.supportResistance?.support);
-  return {
-    entryPoints: levels.entryPoints,
-    exitPoints,
-    stopLoss: (() => {
-      const current = num(result.currentPrice);
-      const atr = num(result.indicators?.atr14);
-      const support = first(result.supportResistance?.support);
-      const technicalFloor = support !== null && support > 0 ? support : null;
-      if (current === null) return null;
-      // Technical stop: prefer structural support, then ATR volatility.
-      const atrStop = atr !== null && atr > 0 ? current - (atr * 1.5) : null;
-      const candidate = technicalFloor !== null
-        ? Math.min(technicalFloor * 0.98, atrStop ?? technicalFloor * 0.98)
-        : (atrStop ?? current * 0.93);
-      return Math.max(0, Math.round(candidate));
-    })(),
-    targets: levels.targets,
-  };
+function buildSignals(result,candles){
+ const levels=deriveMultiLevels(candles,result),entry=levels.entryPoints[0]?.price??num(result.currentPrice),atrValue=num(result.indicators?.atr14),supports=Array.isArray(result.supportResistance?.supportZones)?result.supportResistance.supportZones:[],support=supports.find(z=>num(z.price)!==null&&num(z.price)<entry),buffer=Math.max((atrValue??entry*0.02)*0.5,entry*0.01),structural=support?Math.round((num(support.lower)??num(support.price))-buffer):null,volatility=atrValue!==null?Math.round(entry-atrValue*2):Math.round(entry*0.93),stopLoss=structural!==null&&entry-structural<=(atrValue??entry*0.02)*3.5?structural:volatility,target=num(levels.targets.target1),risk=entry-stopLoss,reward=target===null?null:target-entry,riskReward=risk>0&&reward>0?Number((reward/risk).toFixed(2)):null;
+ const riskWarnings=[];if(riskReward===null||riskReward<1.5)riskWarnings.push('نسبت سود به زیان تا هدف اول کمتر از حداقل ۱٫۵ است؛ ورود جدید تا بهبود نسبت یا تغییر ساختار قیمت تأیید نمی‌شود.');if(atrValue!==null&&entry-stopLoss>atrValue*3.5)riskWarnings.push('فاصله حد ضرر بیش از ۳٫۵ برابر ATR است؛ اندازه موقعیت باید کاهش یابد یا معامله انجام نشود.');
+ const exitPoints=levels.targetDetails.map((x,i)=>({price:x.price,reason:x.reason,zone:x.zone,suggestedAction:i===0?'خروج پله‌ای اول / ذخیره بخشی از سود':'بررسی خروج پله‌ای بعدی'}));
+ return{entryPoints:levels.entryPoints,exitPoints,stopLoss,targets:levels.targets,riskReward,riskAmount:risk,rewardAmount:reward,riskWarnings};
 }
-
-
 function formatPrice(value) {
   const n = num(value);
   return n === null ? 'نامشخص' : n.toLocaleString('fa-IR', { maximumFractionDigits: 2 });
@@ -555,6 +507,7 @@ async function analyzeStock(params = {}) {
     lookback: params.lookback === undefined ? undefined : Number(params.lookback),
     rsiPeriod: params.rsiPeriod === undefined ? undefined : Number(params.rsiPeriod),
   });
+  result.supportResistance = technical.supportResistance(data.candles, 60, { atr: result.indicators?.atr14 });
   const marketData = buildMarketData(data);
   const warning = qualityWarning(data.dataQuality);
 
@@ -591,6 +544,8 @@ async function analyzeStock(params = {}) {
     fundamentalAvailable,
   });
   const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
+  const signalWarnings = signals.riskWarnings || [];
+  if (signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) { decision.recommendationFa = 'نگهداری'; decision.recommendation = 'HOLD'; decision.riskLevel = 'زیاد'; decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن نسبت سود به زیان سطوح ورود و خروج به نگهداری تنزل یافت.'); }
   const technicalScore = num(result.score) ?? 0;
   const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
@@ -659,13 +614,13 @@ async function analyzeStock(params = {}) {
       calculatedAt: cacheResult.calculatedAt || null,
     },
     supportResistance: result.supportResistance,
-    riskWarnings: [...(result.riskWarnings || []), ...decision.riskWarnings],
+    riskWarnings: [...(result.riskWarnings || []), ...decision.riskWarnings, ...signalWarnings],
     dataQualityWarnings: warning ? [warning] : [],
     reasons: result.reasons || [],
     scoreBreakdown: result.scoreBreakdown || [],
     indicatorQuality: result.indicatorQuality || 'نامشخص',
     deterministic: true,
-    engine: { name: 'deterministic-technical-analysis', version: result.version || '1.1.1', deterministic: true },
+    engine: { name: 'deterministic-technical-analysis', version: result.version || '1.2.0', deterministic: true },
     dataQuality: data.dataQuality,
     source: data.sources,
     fetchedAt: data.fetchedAt,
@@ -675,4 +630,4 @@ async function analyzeStock(params = {}) {
   };
 }
 
-module.exports = { analyzeStock };
+module.exports = { analyzeStock, deriveMultiLevels, buildSignals };
