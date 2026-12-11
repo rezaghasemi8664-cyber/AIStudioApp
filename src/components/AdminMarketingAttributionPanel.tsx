@@ -12,6 +12,18 @@ const dateFmt = (value: string) => {
 };
 const EMPTY_SLOT_NAMES = ['کانال بورس‌بازار', 'کانال ارزآنلاین', 'کانال رونیا', 'جایگاه تبلیغاتی ۴', 'جایگاه تبلیغاتی ۵'];
 
+const normalizeTelegramMessage = (value: string) => value
+  .replace(/\\r\\n?/g, '\\n')
+  .replace(/[\\t ]+$/gm, '')
+  .replace(/\\n{3,}/g, '\\n\\n')
+  .trim();
+
+const renderTelegramPreview = (message: string) => message.split(/(https?:\\/\\/[^\\s]+)/g).map((part, index) =>
+  /^https?:\\/\\//i.test(part)
+    ? <a key={index} href={part} target="_blank" rel="noreferrer" className="break-all text-cyan-700 underline dark:text-cyan-300">{part}</a>
+    : <React.Fragment key={index}>{part}</React.Fragment>
+);
+
 const MetricGrid: React.FC<{ data?: MarketingAttributionChannelReport | null }> = ({ data }) => <div className="mt-4 grid grid-cols-2 gap-3">
   {[
     ['بازدید صفحه معرفی', data?.landingPageViewCount],
@@ -92,6 +104,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       } else {
         finalMessage = finalMessage + '\n\n' + link;
       }
+      finalMessage = normalizeTelegramMessage(finalMessage);
       await saveMarketingAdCampaign({ id: created.id, name: campaignName.trim(), message: finalMessage });
       setGeneratedLink(link); setGeneratedMessage(finalMessage);
       setNotice('لینک رهگیری اختصاصی ساخته شد. آن را در جایگاه موردنظر ثبت کنید.');
@@ -166,7 +179,20 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       </div>
       <label className="block text-sm font-medium">متن پیام تبلیغات<textarea value={campaignMessage} onChange={e => setCampaignMessage(e.target.value)} rows={5} maxLength={5000} placeholder="متن پیام تبلیغاتی را وارد کنید…" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3" /></label>
       <div className="flex justify-end"><button type="button" onClick={() => void createTrackingLink()} disabled={campaignSaving} className="rounded-xl bg-cyan-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50">{campaignSaving ? 'در حال ساخت لینک…' : 'ساخت لینک اختصاصی و ذخیره پیام'}</button></div>
-      {generatedLink && <div className="space-y-3 rounded-xl border border-cyan-200 bg-cyan-50/60 p-4 dark:bg-cyan-950/20"><label className="block text-sm font-semibold">لینک رهگیری آماده کپی<textarea readOnly value={generatedLink} rows={2} dir="ltr" className="mt-2 w-full rounded-lg border border-cyan-200 bg-white p-3 text-left text-sm text-gray-800" /></label><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void copyText(generatedLink, 'لینک رهگیری')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی لینک</button><button type="button" onClick={() => void copyText(generatedMessage, 'متن نهایی پیام')} className="rounded-lg border border-cyan-300 px-4 py-2 text-sm font-semibold">کپی متن نهایی پیام</button></div><p className="text-xs text-gray-600 dark:text-gray-300">برای نمایش آمار مستقل، همین لینک را در فیلد لینک جایگاه موردنظر در بخش تنظیم پنج جایگاه تبلیغاتی وارد و ذخیره کنید. برای هر جایگاه از لینک با شناسه متفاوت استفاده کنید.</p></div>}
+      {generatedLink && <div className="space-y-4 rounded-xl border border-cyan-200 bg-cyan-50/60 p-4 dark:bg-cyan-950/20">
+        <div className="space-y-2"><label className="block text-sm font-semibold">لینک رهگیری اختصاصی<textarea readOnly value={generatedLink} rows={2} dir="ltr" className="mt-2 w-full rounded-lg border border-cyan-200 bg-white p-3 text-left text-sm text-gray-800" /></label><button type="button" onClick={() => void copyText(generatedLink, 'لینک رهگیری')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی لینک</button></div>
+        <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">۱. متن نهایی استاندارد تلگرام</h4><button type="button" onClick={() => void copyText(generatedMessage, 'متن نهایی استاندارد تلگرام')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی متن آماده انتشار</button></div>
+          <textarea readOnly value={generatedMessage} rows={Math.min(18, Math.max(6, generatedMessage.split('\\n').length))} dir="auto" className="w-full rounded-lg border border-[var(--card-border-color)] bg-transparent p-3 text-sm leading-8 whitespace-pre-wrap" />
+          <p className="text-xs text-gray-500">فاصله‌گذاری و پاراگراف‌بندی یکدست شده و لینک قبلی با لینک اختصاصی رونیا جایگزین شده است.</p>
+        </div>
+        <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
+          <h4 className="font-bold">۲. پیش‌نمایش پیام تلگرام</h4>
+          <div dir="auto" className="rounded-2xl bg-[#e8f4e8] p-4 text-[15px] leading-8 text-gray-900 shadow-sm dark:bg-slate-800 dark:text-gray-100 whitespace-pre-wrap break-words">{renderTelegramPreview(generatedMessage)}</div>
+          <p className="text-xs text-gray-500">این پیش‌نمایش تقریبی است؛ ظاهر نهایی ممکن است با توجه به نسخه و تنظیمات تلگرام کمی متفاوت باشد.</p>
+        </div>
+        <p className="text-xs text-gray-600 dark:text-gray-300">برای ثبت آمار مستقل، همین لینک را در فیلد لینک جایگاه موردنظر در بخش تنظیم پنج جایگاه تبلیغاتی وارد و ذخیره کنید.</p>
+      </div>}
     </section>
     <section className="space-y-4">
       <h3 className="text-lg font-bold">آمار جایگاه‌های فعال</h3>
