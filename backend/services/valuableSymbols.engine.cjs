@@ -366,10 +366,63 @@ function metricValue(metrics, key) {
     : entry);
 }
 
-async function analyzeFundamentalWithDocuments(items, now = new Date()) {
+function classifyInstrumentForFundamentalEvaluation(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  const textFields = [source.name, source.companyName, source.l30, source.instrumentType,
+    source.instrument_type, source.securityType, source.security_type, source.marketType,
+    source.market_type, source.assetType, source.asset_type]
+    .filter(value => typeof value === 'string').join(' ').replace(/\s+/g, ' ').trim();
+  const explicitFundFlag = [source.isFund, source.isETF, source.isEtf, source.isInvestmentFund]
+    .some(value => value === true || value === 1 || value === '1');
+  const fundType = /fund|etf|investment fund|mutual fund/i.test(textFields) || [String.fromCharCode(0x0635, 0x646, 0x62f, 0x648, 0x642), String.fromCharCode(0x0635, 0x06a9, 0x0648, 0x06a9)].some(keyword => textFields.includes(keyword));
+  return explicitFundFlag || fundType
+    ? { category: 'fund_or_etf', fundamentalApplicable: false, reasonCode: 'FUNDAMENTAL_NOT_APPLICABLE_FOR_FUND' }
+    : { category: 'operating_company_or_unclassified', fundamentalApplicable: true, reasonCode: null };
+}
+
+function buildFundamentalPrecheckDiagnostics(items, now = new Date()) {
+  const rows = Array.isArray(items) ? items : [];
+  const statementLike = rows.filter(item => {
+    const title = String(item?.title || '').replace(/[\u200c\u200f\u200e]/g, ' ').replace(/[يى]/g, 'ی').replace(/\s+/g, ' ');
+    return /صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title) && !/گزارش فعالیت ماهانه|فعالیت ماهانه/i.test(title);
+  });
+  const issuerValid = statementLike.filter(item =>
+    typeof fundamentalAnalysis.isScoringFinancialStatement !== 'function' ||
+    fundamentalAnalysis.isScoringFinancialStatement(item)
+  );
+  const invalidIssuerScope = statementLike.length - issuerValid.length;
+  const dated = issuerValid.map(item => ({ item, ageDays: getReportAgeDays(item?.publishDate, now) }));
+  const invalidDates = dated.filter(x => x.ageDays === null).length;
+  const expiredReports = dated.filter(x => x.ageDays !== null && x.ageDays > MAX_CODAL_REPORT_AGE_DAYS).length;
+  const recent = dated.filter(x => x.ageDays !== null && x.ageDays <= MAX_CODAL_REPORT_AGE_DAYS);
+  const directPositive = recent.some(({ item }) => {
+    const metrics = item?.financialMetrics || {};
+    const eps = toNumber(metrics.eps);
+    const profit = toNumber(metrics.netProfit);
+    return (eps !== null && eps > 0) || (profit !== null && profit > 0);
+  });
+  let reasonCode = null;
+  if (!rows.length) reasonCode = 'NO_CODAL_REPORTS';
+  else if (!statementLike.length) reasonCode = 'NO_FINANCIAL_STATEMENT';
+  else if (!issuerValid.length) reasonCode = 'ISSUER_SCOPE_MISMATCH';
+  else if (!recent.length) reasonCode = expiredReports
+    ? 'FINANCIAL_REPORT_EXPIRED'
+    : 'FINANCIAL_REPORT_DATE_INVALID';
+  else if (!directPositive) reasonCode = 'FINANCIAL_METRICS_REQUIRE_DOCUMENT_EXTRACTION';
+  return {
+    reportCount: rows.length, statementLikeReportCount: statementLike.length,
+    issuerScopeRejectedCount: invalidIssuerScope, issuerScopedStatementCount: issuerValid.length,
+    invalidReportDateCount: invalidDates, expiredReportCount: expiredReports,
+    recentScoringReportCount: recent.length, reasonCode
+  };
+}
+async function analyzeFundamentalWithDocuments(items, now = new Date(), options = {}) {
   // Preserve the fast path when the provider already supplies real numeric values.
   const direct = analyzeFundamental(items, now);
-  if (direct) return direct;
+  const precheck = buildFundamentalPrecheckDiagnostics(items, now);
+  const detailed = (fundamental, diagnostics) => options.includeDiagnostics ? { fundamental, diagnostics: { ...precheck, ...diagnostics } } : fundamental;
+  if (direct) return detailed(direct, { accepted: true, reasonCode: null, score: direct.score, coverage: direct.scoreCoverage ?? null });
+  if (!precheck.issuerScopedStatementCount) return detailed(null, { accepted: false, reasonCode: precheck.reasonCode || 'NO_FINANCIAL_STATEMENT', message: precheck.reasonCode === 'ISSUER_SCOPE_MISMATCH' ? 'گزارش موجود مربوط به ناشر دیگری است و به این نماد قابل انتساب نیست.' : 'گزارش صورت مالی متعلق به ناشر اصلی در داده‌های موجود وجود ندارد.' });
 
   const recentReports = (Array.isArray(items) ? items : []).filter(item => {
     const age = getReportAgeDays(item?.publishDate, now);
@@ -377,17 +430,22 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
     return Boolean(item?.excelUrl || item?.attachmentUrl || item?.pdfUrl || item?.url ||
       item?.raw?.link_excel || item?.raw?.link_attachment || item?.raw?.link_pdf || item?.raw?.link);
   });
-  if (!recentReports.length) return null;
+  if (!recentReports.length) return detailed(null, { accepted: false, reasonCode: precheck.reasonCode || 'NO_RECENT_FINANCIAL_DOCUMENT_LINK', message: 'گزارش مالی معتبر و دارای پیوند سند برای استخراج وجود ندارد.' });
 
   const announcements = recentReports.map(toCodalAnnouncement);
-  const extracted = await fundamentalAnalysis.analyzeAnnouncements({ announcements });
+  const extracted = await fundamentalAnalysis.analyzeAnnouncements({ announcements, allowDocumentFallback: options.allowDocumentFallback !== false });
   const metrics = extracted?.numericData?.metrics || {};
+  const documentDiagnostics = (extracted?.financialDocuments || []).map(doc => ({ title: doc.announcement?.title || null, publishDate: doc.announcement?.publishDate || doc.announcement?.date_publish || null, issuerScopeValid: doc.scoringEligible !== false, available: Boolean(doc.available), cached: Boolean(doc.cached), sourceType: doc.sourceType || null, reason: doc.reason || null, extractedMetricCount: Object.keys(doc.metrics || {}).length }));
+  const extractionDiagnostics = { extractedMetricCount: Number(extracted?.numericData?.quality?.extractedMetricCount) || Object.keys(metrics).length, coreMetricCount: Number(extracted?.numericData?.quality?.coreMetricCount) || 0, dataQualityErrors: extracted?.numericData?.quality?.errors || [], dataQualityWarnings: extracted?.numericData?.quality?.warnings || [], scoreStatus: extracted?.scoreStatus || null, coverage: Number.isFinite(Number(extracted?.scoreCoverage)) ? Number(extracted.scoreCoverage) : null, documents: documentDiagnostics };
   const eps = metricValue(metrics, 'eps');
   const netProfit = metricValue(metrics, 'netProfit');
-  if (!((eps !== null && eps > 0) || (netProfit !== null && netProfit > 0))) return null;
+  const usableDocuments = documentDiagnostics.filter(doc => doc.available);
+  if (extracted?.scoreStatus === 'invalid-data' && (extractionDiagnostics.dataQualityErrors || []).length) return detailed(null, { accepted: false, reasonCode: 'FUNDAMENTAL_DATA_QUALITY_REJECTED', message: 'کنترل کیفیت، داده‌های بنیادی استخراج‌شده را ناسازگار یا نامعتبر تشخیص داد.', ...extractionDiagnostics });
+  if (!usableDocuments.length) return detailed(null, { accepted: false, reasonCode: documentDiagnostics.some(doc => /DOCUMENT_NOT_CACHED_NETWORK_DISABLED/.test(doc.reason || '')) ? 'FINANCIAL_DOCUMENT_NOT_CACHED' : 'FINANCIAL_DOCUMENT_EXTRACTION_FAILED', message: 'از گزارش مالی قابل انتساب، داده عددی قابل استفاده در کش اسناد به دست نیامد.', ...extractionDiagnostics });
+  if (!((eps !== null && eps > 0) || (netProfit !== null && netProfit > 0))) return detailed(null, { accepted: false, reasonCode: 'NO_POSITIVE_EPS_OR_NET_PROFIT', message: 'پس از استخراج سند، EPS و سود خالص مثبت و قابل اتکا به دست نیامد.', ...extractionDiagnostics });
   const scoreCoverage = Number(extracted.scoreCoverage);
-  if (!Number.isFinite(Number(extracted.score)) || extracted.scoreStatus !== 'calculated' ||
-      !Number.isFinite(scoreCoverage) || scoreCoverage < fundamentalScoreService.MIN_FUNDAMENTAL_SCORE_COVERAGE) return null;
+  if (!Number.isFinite(Number(extracted.score)) || extracted.scoreStatus !== 'calculated') return detailed(null, { accepted: false, reasonCode: extracted?.scoreStatus === 'invalid-data' && (extractionDiagnostics.dataQualityErrors || []).length ? 'FUNDAMENTAL_DATA_QUALITY_REJECTED' : 'FUNDAMENTAL_SCORE_NOT_CALCULATED', message: extracted?.scoreStatus === 'invalid-data' ? 'کنترل کیفیت، داده‌های بنیادی استخراج‌شده را ناسازگار یا نامعتبر تشخیص داد.' : 'امتیاز بنیادی به‌صورت معتبر محاسبه نشد.', ...extractionDiagnostics });
+  if (!Number.isFinite(scoreCoverage) || scoreCoverage < fundamentalScoreService.MIN_FUNDAMENTAL_SCORE_COVERAGE) return detailed(null, { accepted: false, reasonCode: 'FUNDAMENTAL_COVERAGE_BELOW_MINIMUM', message: 'پوشش داده‌های بنیادی کمتر از حداقل مجاز است.', ...extractionDiagnostics });
 
   const document = (extracted.financialDocuments || []).find(item => {
     if (!item?.available || item?.scoringEligible === false) return false;
@@ -399,13 +457,13 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
       (metricValue(item.metrics, 'eps') > 0 || metricValue(item.metrics, 'netProfit') > 0 ||
        metricValue(metrics, 'eps') > 0 || metricValue(metrics, 'netProfit') > 0);
   });
-  if (!document) return null;
+  if (!document) return detailed(null, { accepted: false, reasonCode: 'NO_USABLE_ISSUER_FINANCIAL_DOCUMENT', message: 'سند مالی قابل استفاده و متعلق به ناشر اصلی پیدا نشد.', ...extractionDiagnostics });
   const announcement = document.announcement;
   const reportDate = announcement?.publishDate || announcement?.date_publish || announcement?.date_send || null;
   const reportAgeDays = getReportAgeDays(reportDate, now);
-  if (reportAgeDays === null || reportAgeDays > MAX_CODAL_REPORT_AGE_DAYS) return null;
+  if (reportAgeDays === null || reportAgeDays > MAX_CODAL_REPORT_AGE_DAYS) return detailed(null, { accepted: false, reasonCode: reportAgeDays === null ? 'FINANCIAL_REPORT_DATE_INVALID' : 'FINANCIAL_REPORT_EXPIRED', message: 'تاریخ گزارش مالی نامعتبر یا خارج از بازه مجاز است.', ...extractionDiagnostics });
 
-  return {
+  return detailed({
     score: Number(extracted.score),
     eps,
     netProfit,
@@ -419,7 +477,7 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
     scoreStatus: extracted.scoreStatus,
     scoreComponents: extracted.scoreComponents || [],
     scoringMethod: 'shared-fundamental-score-v2'
-  };
+  }, { accepted: true, reasonCode: null, ...extractionDiagnostics });
 }
 
 function assertEvaluationRun(runId) {
@@ -430,11 +488,11 @@ function assertEvaluationRun(runId) {
   }
 }
 
-async function evaluateValuableSymbols({ limit = MAX_RESULTS, now = new Date(), allowClosedRecovery = false } = {}) {
+async function evaluateValuableSymbols({ limit = MAX_RESULTS, now = new Date(), allowClosedRecovery = false, allowCodalLiveFallback = true, allowHistorySupplement = true, diagnosticOnly = false } = {}) {
   if (evaluationInFlight) return evaluationInFlight;
   const runId = ++evaluationRunId;
   let timer;
-  const work = evaluateValuableSymbolsInternal({ limit, now, allowClosedRecovery, runId });
+  const work = evaluateValuableSymbolsInternal({ limit, now, allowClosedRecovery, allowCodalLiveFallback, allowHistorySupplement, diagnosticOnly, runId });
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
       if (evaluationRunId === runId) evaluationRunId += 1;
@@ -451,7 +509,7 @@ async function evaluateValuableSymbols({ limit = MAX_RESULTS, now = new Date(), 
   return wrapped;
 }
 
-async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new Date(), allowClosedRecovery = false, runId } = {}) {
+async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new Date(), allowClosedRecovery = false, allowCodalLiveFallback = true, allowHistorySupplement = true, diagnosticOnly = false, runId } = {}) {
   assertEvaluationRun(runId);
   const nowMs = now.getTime();
   const marketSession = getMarketSession(now);
@@ -472,7 +530,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
   const marketCurrent = await prisma.marketCurrent.findFirst({ orderBy: [{ marketDate: 'desc' }], select: { marketDate: true } });
   const historyMarketDate = marketCurrent?.marketDate || new Date(tehranDateKey(now) + 'T00:00:00.000Z');
-  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, candidateErrors: 0, persisted: false };
+  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, fundamentalRejections: [], fundamentalRejectionOverflow: 0, fundamentalNotApplicable: 0, fundamentalNotApplicableSymbols: [], candidateErrors: 0, persisted: false };
   // Read the exact verified snapshot being evaluated. Do not truncate the universe
   // through marketSymbolCurrent's row limit or rank candidates by traded value.
   const symbols = await marketSnapshotService.getActiveSymbols();
@@ -493,6 +551,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
         minimumCandles: MIN_HISTORY,
         includeCurrentSession: marketSession.isOpen,
         historyField: 'valuableHistoryCandles',
+        allowSupplement: allowHistorySupplement,
         onCacheHit: () => { diagnostics.cachedHistoryHits += 1; },
         onSupplement: () => { diagnostics.historyRequests += 1; }
       });
@@ -503,16 +562,26 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       const technical = analyzeTechnical(history, row.lastPrice);
       if (!technical) { diagnostics.invalidTechnical += 1; continue; }
       diagnostics.technicalQualified += 1;
+      const instrumentClassification = classifyInstrumentForFundamentalEvaluation(row);
+      if (!instrumentClassification.fundamentalApplicable) {
+        diagnostics.fundamentalNotApplicable += 1;
+        if (diagnostics.fundamentalNotApplicableSymbols.length < 250) {
+          diagnostics.fundamentalNotApplicableSymbols.push({ symbol: row.symbol, name: row.name || row.symbol,
+            instrumentCategory: instrumentClassification.category, reasonCode: instrumentClassification.reasonCode });
+        }
+        continue;
+      }
       codalLookups += 1;
       diagnostics.codalLookups = codalLookups;
       // Read the central CODAL snapshot first. If this issuer has no financial
       // statement there, fetch it from CODAL and persist the response into that
       // same durable snapshot so later candidates/runs reuse it without refetching.
-      const reports = await codal.getReports({ symbol: row.symbol, limit: 30 });
+      const reports = await codal.getReports({ symbol: row.symbol, limit: 30, allowLiveFallback: allowCodalLiveFallback });
       assertEvaluationRun(runId);
-      const fundamental = await analyzeFundamentalWithDocuments(reports.items, now);
+      const fundamentalEvaluation = await analyzeFundamentalWithDocuments(reports.items, now, { includeDiagnostics: true, allowDocumentFallback: !diagnosticOnly });
+      const fundamental = fundamentalEvaluation.fundamental;
       assertEvaluationRun(runId);
-      if (!fundamental) { diagnostics.invalidFundamentals += 1; continue; }
+      if (!fundamental) { diagnostics.invalidFundamentals += 1; const rejection = { symbol: row.symbol, name: row.name || row.symbol, instrumentCategoryHint: /صندوق/.test(String(row.name || '')) ? 'fund_or_etf_name_match' : 'company_or_other', codalSource: reports.source || null, snapshotId: reports.snapshotId || null, fallbackUsed: Boolean(reports.fallbackUsed), reportCount: reports.items?.length || 0, reports: (reports.items || []).slice(0, 5).map(item => ({ title: item.title || null, publishDate: item.publishDate || null, reportType: item.reportType || null, companyName: item.companyName || null })), ...fundamentalEvaluation.diagnostics }; if (diagnostics.fundamentalRejections.length < 250) diagnostics.fundamentalRejections.push(rejection); else diagnostics.fundamentalRejectionOverflow += 1; continue; }
       diagnostics.fundamentalQualified += 1;
       const priceTimestamp = parseTimestamp(row.updatedAt);
       results.push({
@@ -552,7 +621,9 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   const minimumUsableHistory = Math.min(diagnostics.eligiblePrices, Math.max(3, Math.ceil(diagnostics.eligiblePrices * 0.25)));
   const evaluationSucceeded = diagnostics.marketRows > 0 && diagnostics.eligiblePrices >= minimumPriceRows &&
     diagnostics.validHistory >= minimumUsableHistory && diagnostics.candidateErrors === 0 &&
-    (diagnostics.technicalQualified === 0 || diagnostics.fundamentalQualified > 0);
+    (diagnostics.technicalQualified === 0 || diagnostics.fundamentalQualified > 0 || diagnostics.fundamentalNotApplicable > 0);
+  if (diagnosticOnly) return { results: rankedResults, diagnostics, evaluationStatus: evaluationSucceeded ? (rankedResults.length ? 'completed_with_results' : 'completed_no_qualified_symbols') : 'insufficient_data_or_partial_failure' };
+
   if (evaluationSucceeded) {
     const evaluationStatus = rankedResults.length ? 'completed_with_results' : 'completed_no_qualified_symbols';
     await persistValuableSymbols(rankedResults, now.toISOString(), snapshotId, {
@@ -574,5 +645,6 @@ function getCachedValuableSymbols() {
 module.exports = {
   evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments,
   isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession,
+  buildFundamentalPrecheckDiagnostics, classifyInstrumentForFundamentalEvaluation,
   calculateWilderRsi, calculateWilderAtr, MAX_SUPPORT_DISTANCE_ATR
 };

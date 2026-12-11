@@ -451,7 +451,7 @@ async function persistFinancialDocumentResult(key, result) {
   await prisma.$executeRaw`IF EXISTS (SELECT 1 FROM dbo.CodalFinancialDocumentCache WHERE AnnouncementKey = ${key}) UPDATE dbo.CodalFinancialDocumentCache SET Status = ${status}, SourceType = ${sourceType}, SourceUrl = ${sourceUrl}, MetricsJson = ${metricsJson}, ByteCount = ${byteCount}, ExtractedAt = SYSUTCDATETIME(), LastError = ${lastError} WHERE AnnouncementKey = ${key} ELSE INSERT INTO dbo.CodalFinancialDocumentCache (AnnouncementKey, Status, SourceType, SourceUrl, MetricsJson, ByteCount, ExtractedAt, LastError) VALUES (${key}, ${status}, ${sourceType}, ${sourceUrl}, ${metricsJson}, ${byteCount}, SYSUTCDATETIME(), ${lastError})`;
 }
 
-async function extractFinancialDataFromAnnouncement(announcement) {
+async function extractFinancialDataFromAnnouncement(announcement, { allowLiveFallback = true } = {}) {
   const key = announcementKey(announcement);
   const rows = await prisma.$queryRaw`SELECT Status, SourceType, SourceUrl, MetricsJson, ByteCount, ExtractedAt, LastError FROM dbo.CodalFinancialDocumentCache WHERE AnnouncementKey = ${key}`;
   const row = rows[0] || null;
@@ -492,6 +492,8 @@ async function extractFinancialDataFromAnnouncement(announcement) {
       metrics
     };
   }
+
+  if (!allowLiveFallback) return { available: false, cached: Boolean(row), pending: false, sourceType: row?.SourceType || null, url: row?.SourceUrl || null, bytes: Number(row?.ByteCount || 0), extractedAt: row?.ExtractedAt ? new Date(row.ExtractedAt).toISOString() : null, reason: 'DOCUMENT_NOT_CACHED_NETWORK_DISABLED', metrics };
 
   if (financialDocumentFallbacks.has(key)) return financialDocumentFallbacks.get(key);
   const fallbackTask = (async () => {

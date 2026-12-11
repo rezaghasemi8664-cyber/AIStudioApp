@@ -175,4 +175,26 @@ describe('central technical cache engine history', () => {
     expect(persisted.analysisHistoryCandles.length).toBe(50);
   });
 
+
+  test('diagnostic cache-only mode reads MarketDaily without writing retry markers or calling BRS', async () => {
+    const cached = Array.from({ length: 10 }, (_, index) => candle(Date.UTC(2026, 11, 8 - index), 10 - index));
+    const stored = Array.from({ length: 35 }, (_, index) => ({
+      ...candle(Date.UTC(2026, 11, 8 - index), 35 - index),
+      date: new Date(Date.UTC(2026, 11, 8 - index))
+    }));
+    const { prisma, cacheWrites } = makePrisma({ cachedCandles: cached, storedCandles: stored });
+    const brsService = { getSymbolHistory: jest.fn() };
+    const result = await getEngineTechnicalHistory({
+      prisma, brsService, symbol: 'AAA',
+      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      minimumCandles: 20, historyField: 'valuableHistoryCandles',
+      allowSupplement: false
+    });
+    expect(result).toHaveLength(35);
+    expect(prisma.marketDaily.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.marketTechnicalCacheSymbol.upsert).not.toHaveBeenCalled();
+    expect(cacheWrites).toHaveLength(0);
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+  });
+
 });
