@@ -330,3 +330,42 @@ describe('valuable symbols freshness guards', () => {
     expect(engine.getMarketSession(new Date('2026-10-12T16:00:00.000Z')).status).toBe('CLOSED');
   });
 });
+
+
+describe('valuable-symbols Wilder technical indicators', () => {
+  test('uses Wilder RSI with explicit flat, rising, and falling series behavior', () => {
+    const rising = Array.from({ length: 20 }, (_, index) => 100 + index);
+    const falling = Array.from({ length: 20 }, (_, index) => 120 - index);
+    const flat = Array.from({ length: 20 }, () => 100);
+    expect(engine.calculateWilderRsi(rising, 14)).toBe(100);
+    expect(engine.calculateWilderRsi(falling, 14)).toBe(0);
+    expect(engine.calculateWilderRsi(flat, 14)).toBe(50);
+    expect(engine.calculateWilderRsi([100, 101], 14)).toBeNull();
+  });
+
+  test('calculates ATR with true range and Wilder smoothing', () => {
+    const rows = Array.from({ length: 20 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 9, 1 + index)).toISOString(),
+      open: 100, high: 102, low: 98, close: 100
+    }));
+    expect(engine.calculateWilderAtr(rows, 14)).toBe(4);
+    expect(engine.calculateWilderAtr(rows.slice(0, 10), 14)).toBeNull();
+  });
+
+  test('sorts candles chronologically before calculating technical indicators', () => {
+    const ascending = Array.from({ length: 30 }, (_, index) => {
+      const close = index % 2 === 0 ? 99.9 : 100;
+      return {
+        date: new Date(Date.UTC(2026, 9, 12 - (29 - index))).toISOString(),
+        open: close - 0.05, high: 101, low: 98, close
+      };
+    });
+    const descending = [...ascending].reverse();
+    const a = engine.analyzeTechnical(ascending, 100.1);
+    const b = engine.analyzeTechnical(descending, 100.1);
+    expect(a).toEqual(b);
+    expect(a).toMatchObject({ entryConfirmation: 'bullish-reaction-near-support' });
+    expect(a.atr14).toBeGreaterThan(0);
+    expect(a.supportDistanceAtr).toBeGreaterThan(0);
+  });
+});
