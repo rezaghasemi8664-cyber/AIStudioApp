@@ -106,6 +106,53 @@ const buildTelegramMessageHtml = (sourceHtml: string, link: string) => {
   return sanitizeRichTextHtml(body + loginBlock + channelBlock);
 };
 
+
+/**
+ * Telegram's composers handle explicit line breaks more consistently than
+ * CSS margins on block elements when importing external clipboard HTML.
+ * Keep inline emphasis, but encode paragraph boundaries as two <br> tags.
+ */
+const buildTelegramClipboardFragment = (html: string) => {
+  const doc = new DOMParser().parseFromString(sanitizeRichTextHtml(html), 'text/html');
+  const blockTags = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE']);
+  const escapeHtml = (value: string) => value
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const renderInline = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent || '');
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const element = node as HTMLElement;
+    const tag = element.tagName.toLowerCase();
+    if (tag === 'br') return '<br>';
+    if (blockTags.has(element.tagName)) return renderBlock(element);
+    const children = Array.from(element.childNodes).map(renderInline).join('');
+    return ['b', 'strong', 'i', 'em', 'u'].includes(tag) ? '<' + tag + '>' + children + '</' + tag + '>' : children;
+  };
+
+  const renderBlock = (parent: ParentNode): string => {
+    const segments: string[] = [];
+    let inline = '';
+    const flush = () => {
+      const value = inline.trim();
+      if (value) segments.push(value);
+      inline = '';
+    };
+    Array.from(parent.childNodes).forEach(child => {
+      if (child.nodeType === Node.ELEMENT_NODE && blockTags.has((child as HTMLElement).tagName)) {
+        flush();
+        const nested = renderBlock(child as HTMLElement);
+        if (nested) segments.push(nested);
+      } else {
+        inline += renderInline(child);
+      }
+    });
+    flush();
+    return segments.join('<br><br>');
+  };
+
+  return renderBlock(doc.body);
+};
+
 const MetricGrid: React.FC<{ data?: MarketingAttributionChannelReport | null }> = ({ data }) => <div className="mt-4 grid grid-cols-2 gap-3">
   {[
     ['بازدید صفحه معرفی', data?.landingPageViewCount],
@@ -183,15 +230,19 @@ const AdminMarketingAttributionPanel: React.FC = () => {
     } catch (e) { setError(e instanceof Error ? e.message : 'ساخت لینک رهگیری ناموفق بود.'); }
     finally { setCampaignSaving(false); }
   };
-  const copyRichText = async (html: string, plainText: string) => {
+  const copyRichText = async (html: string, plainText: string, target: 'word' | 'telegram' = 'word') => {
     const parsed = new DOMParser().parseFromString(sanitizeRichTextHtml(html), 'text/html');
-    parsed.body.querySelectorAll('p, div, li, blockquote').forEach(node => {
-      const element = node as HTMLElement;
-      element.style.display = 'block';
-      element.style.margin = '0 0 12pt 0';
-      element.style.padding = '0';
-    });
-    const clipboardFragment = parsed.body.innerHTML;
+    if (target === 'word') {
+      parsed.body.querySelectorAll('p, div, li, blockquote').forEach(node => {
+        const element = node as HTMLElement;
+        element.style.display = 'block';
+        element.style.margin = '0 0 12pt 0';
+        element.style.padding = '0';
+      });
+    }
+    const clipboardFragment = target === 'telegram'
+      ? buildTelegramClipboardFragment(parsed.body.innerHTML)
+      : parsed.body.innerHTML;
     const clipboardHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body><!--StartFragment-->' +
       clipboardFragment + '<!--EndFragment--></body></html>';
     const blockTags = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE']);
@@ -218,7 +269,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       flush();
       return segments.join('\n\n');
     };
-    const normalizedPlainText = (render(parsed.body) || plainText)
+    const normalizedPlainText = (target === 'telegram' ? plainText : (render(parsed.body) || plainText))
       .replace(/\n{3,}/g, '\n\n').trim().replace(/\n/g, '\r\n');
 
     // Explicitly write both formats; execCommand success alone is not proof of rich copy.
@@ -260,7 +311,9 @@ const AdminMarketingAttributionPanel: React.FC = () => {
     }
     if (wroteClipboardFormats) {
       setError(null);
-      setNotice('متن همراه با قالب‌بندی بولد و فاصله پاراگراف‌ها کپی شد.');
+      setNotice(target === 'telegram'
+        ? 'نسخه سازگار با تلگرام، همراه با بولد و شکست صریح پاراگراف‌ها کپی شد.'
+        : 'متن همراه با قالب‌بندی بولد و فاصله پاراگراف‌ها کپی شد.');
       return;
     }
     try {
@@ -364,9 +417,9 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       {generatedLink && <div className="space-y-4 rounded-xl border border-cyan-200 bg-cyan-50/60 p-4 dark:bg-cyan-950/20">
         <div className="space-y-2"><label className="block text-sm font-semibold">لینک رهگیری اختصاصی<textarea readOnly value={generatedLink} rows={2} dir="ltr" className="mt-2 w-full rounded-lg border border-cyan-200 bg-white p-3 text-left text-sm text-gray-800" /></label><button type="button" onClick={() => void copyText(generatedLink, 'لینک رهگیری')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی لینک</button></div>
         <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">۱. متن نهایی استاندارد تلگرام</h4><button type="button" onClick={() => void copyRichText(generatedMessageHtml, generatedMessage)} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی متن آماده انتشار</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">۱. متن نهایی استاندارد تلگرام</h4><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void copyRichText(generatedMessageHtml, generatedMessage)} className="rounded-lg border border-cyan-700 px-4 py-2 text-sm font-semibold text-cyan-700 dark:text-cyan-300">کپی غنی برای Word</button><button type="button" onClick={() => void copyRichText(generatedMessageHtml, generatedMessage, 'telegram')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی مخصوص تلگرام</button></div></div>
           <div dir="auto" className="w-full rounded-lg border border-[var(--card-border-color)] bg-transparent p-3 text-sm leading-8 whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: generatedMessageHtml }} />
-          <p className="text-xs text-gray-500">قالب‌بندی بولد، ایتالیک و زیرخط حفظ شده است. در صورت پشتیبانی مرورگر، دکمه کپی متن غنی را همراه با قالب‌بندی منتقل می‌کند.</p>
+          <p className="text-xs text-gray-500">برای Word از دکمه کپی غنی استفاده کنید. برای Telegram Web K و Telegram Desktop از کپی مخصوص تلگرام استفاده کنید؛ این خروجی بولد را با تگ‌های درون‌خطی و فاصله پاراگراف‌ها را با شکست صریح خط منتقل می‌کند، نه با CSS margin.</p>
         </div>
         <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
           <h4 className="font-bold">۲. پیش‌نمایش پیام تلگرام</h4>
