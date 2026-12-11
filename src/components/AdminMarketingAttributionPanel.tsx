@@ -80,9 +80,9 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       url.searchParams.set('utm_campaign', 'roniya_ads');
       url.searchParams.set('utm_content', created.id);
       const link = url.toString();
-      // Replace the first existing URL regardless of its previous UTM campaign/source.
-      // Keep common punctuation that belongs to the surrounding message.
-      const existingUrl = /https?:\/\/[^\s<>"']+/i;
+      // Replace only the first URL in the message, including www. and bare domains.
+      // Keep trailing punctuation outside the URL and leave the rest of the message untouched.
+      const existingUrl = /(?:https?:\\/\\/|www\\.)[^\\s<>"']+|(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:\\/[^\\s<>"']*)?/i;
       const match = campaignMessage.match(existingUrl);
       let finalMessage = campaignMessage.trimEnd();
       if (match && typeof match.index === 'number') {
