@@ -28,6 +28,8 @@ jest.mock('../services/fundamental-analysis.v2.service.cjs', () => ({
   analyzeAnnouncements: jest.fn()
 }));
 
+const prisma = require('../config/prisma.cjs');
+const centralCache = require('../services/centralMarketCache.service.cjs');
 const market = require('../services/sharedMarket.service.cjs');
 const marketSnapshot = require('../services/marketSnapshot.service.cjs');
 const codal = require('../services/codalIntelligence.service.cjs');
@@ -93,7 +95,77 @@ describe('valuable-symbols technical entry confirmation', () => {
 describe('valuable symbols freshness guards', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    centralCache.invalidate('market:valuable-symbols');
+    prisma.appConfig.findUnique.mockResolvedValue(null);
+    prisma.appConfig.upsert.mockResolvedValue({});
+    marketSnapshot.getActiveSnapshot.mockResolvedValue({ id: 1, activatedAt: '2026-10-12T08:00:00.000Z' });
+    marketSnapshot.getActiveSymbols.mockResolvedValue([]);
     centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValue([]);
+  });
+
+  test('persists a completed zero-candidate evaluation as an empty timestamped snapshot', async () => {
+    const now = new Date('2026-10-12T16:00:00.000Z');
+    const history = Array.from({ length: 40 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 9, 12 - index, 12)).toISOString(),
+      open: 100, high: 102, low: 98, close: 100, volume: 1000
+    }));
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
+      symbol: 'NO-SETUP', name: 'No setup', lastPrice: 100, closePrice: 100,
+      updatedAt: '2026-10-12T15:00:00.000Z'
+    }]);
+    centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValueOnce(history);
+
+    await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
+    expect(prisma.appConfig.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { key: 'valuableSymbols.snapshot.v1' },
+      update: expect.objectContaining({ value: expect.any(String) })
+    }));
+    const saved = JSON.parse(prisma.appConfig.upsert.mock.calls[0][0].create.value);
+    expect(saved).toMatchObject({
+      results: [], evaluatedAt: now.toISOString(), snapshotId: 1,
+      evaluationStatus: 'completed_no_qualified_symbols',
+      diagnostics: { marketRows: 1, eligiblePrices: 1, validHistory: 1, technicalQualified: 0, persisted: true }
+    });
+    prisma.appConfig.findUnique.mockResolvedValue({ value: JSON.stringify(saved) });
+    centralCache.invalidate('market:valuable-symbols');
+    await expect(engine.getStoredValuableSymbols({ force: true })).resolves.toMatchObject({
+      results: [], evaluatedAt: now.toISOString(), snapshotId: 1,
+      evaluationStatus: 'completed_no_qualified_symbols'
+    });
+  });
+
+  test('does not overwrite the previous snapshot when evaluation has insufficient history', async () => {
+    const now = new Date('2026-10-12T16:00:00.000Z');
+    const previous = {
+      results: [{ symbol: 'OLD', score: 90 }], evaluatedAt: '2026-10-11T16:00:00.000Z',
+      snapshotId: 9, evaluationStatus: 'completed_with_results'
+    };
+    prisma.appConfig.findUnique.mockResolvedValue({ value: JSON.stringify(previous) });
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
+      symbol: 'NO-HISTORY', name: 'No history', lastPrice: 100, closePrice: 100,
+      updatedAt: '2026-10-12T15:00:00.000Z'
+    }]);
+    centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValueOnce([]);
+
+    await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual(previous.results);
+    expect(prisma.appConfig.upsert).not.toHaveBeenCalled();
+  });
+
+  test('does not overwrite the previous snapshot when a candidate evaluation throws', async () => {
+    const now = new Date('2026-10-12T16:00:00.000Z');
+    const previous = {
+      results: [{ symbol: 'OLD', score: 90 }], evaluatedAt: '2026-10-11T16:00:00.000Z',
+      snapshotId: 9, evaluationStatus: 'completed_with_results'
+    };
+    prisma.appConfig.findUnique.mockResolvedValue({ value: JSON.stringify(previous) });
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
+      symbol: 'BROKEN', name: 'Broken history', lastPrice: 100, closePrice: 100,
+      updatedAt: '2026-10-12T15:00:00.000Z'
+    }]);
+    centralTechnicalCache.getEngineTechnicalHistory.mockRejectedValueOnce(new Error('cache unavailable'));
+
+    await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual(previous.results);
+    expect(prisma.appConfig.upsert).not.toHaveBeenCalled();
   });
 
   test('accepts a recent price timestamp and rejects missing, future, and expired timestamps', () => {

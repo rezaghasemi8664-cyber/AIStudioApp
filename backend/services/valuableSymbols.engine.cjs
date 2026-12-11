@@ -19,6 +19,8 @@ const MAX_HISTORY_AGE_DAYS = positiveEnv('VALUABLE_SYMBOLS_MAX_HISTORY_AGE_DAYS'
 const MAX_CODAL_REPORT_AGE_DAYS = positiveEnv('VALUABLE_SYMBOLS_MAX_CODAL_REPORT_AGE_DAYS', 540);
 let cachedResults = [];
 let cachedEvaluatedAt = null;
+let cachedEvaluationStatus = 'unknown';
+let cachedDiagnostics = null;
 let persistenceReadAt = 0;
 let persistenceReadInFlight = null;
 let evaluationInFlight = null;
@@ -29,31 +31,52 @@ async function getStoredValuableSymbols({ force = false } = {}) {
   const memoryValue = centralCache.get('market:valuable-symbols');
   if (!force && memoryValue) return memoryValue;
   if (!force && Date.now() - persistenceReadAt < 5000 && cachedEvaluatedAt) {
-    return { results: cachedResults, evaluatedAt: cachedEvaluatedAt, snapshotId: null };
+    return { results: cachedResults, evaluatedAt: cachedEvaluatedAt, snapshotId: null, evaluationStatus: cachedEvaluationStatus, diagnostics: cachedDiagnostics };
   }
   if (persistenceReadInFlight) return persistenceReadInFlight;
   persistenceReadInFlight = (async () => {
     const row = await prisma.appConfig.findUnique({ where: { key: PERSISTENCE_KEY } });
     let payload = null;
     try { payload = row?.value ? JSON.parse(row.value) : null; } catch (_) { payload = null; }
-    if (payload && Array.isArray(payload.results) && payload.results.length) {
+    const hasPersistedEvaluation = payload && Array.isArray(payload.results) &&
+      (payload.results.length > 0 || payload.evaluationStatus === 'completed_no_qualified_symbols');
+    if (hasPersistedEvaluation) {
       cachedResults = payload.results.slice(0, MAX_RESULTS);
       cachedEvaluatedAt = payload.evaluatedAt || null;
+      cachedEvaluationStatus = payload.evaluationStatus || 'completed_with_results';
+      cachedDiagnostics = payload.diagnostics || null;
+    } else {
+      // A forced read is authoritative: if no valid durable snapshot exists,
+      // do not keep an unrelated process-local result alive.
+      cachedResults = [];
+      cachedEvaluatedAt = null;
+      cachedEvaluationStatus = 'unknown';
+      cachedDiagnostics = null;
+      centralCache.invalidate('market:valuable-symbols');
     }
     persistenceReadAt = Date.now();
-    const result = { results: cachedResults, evaluatedAt: cachedEvaluatedAt, snapshotId: payload?.snapshotId ?? null, snapshotUpdatedAt: payload?.snapshotUpdatedAt || null };
-    if (result.results.length) centralCache.set('market:valuable-symbols', result);
+    const result = {
+      results: cachedResults, evaluatedAt: cachedEvaluatedAt,
+      snapshotId: hasPersistedEvaluation ? (payload?.snapshotId ?? null) : null,
+      snapshotUpdatedAt: hasPersistedEvaluation ? (payload?.snapshotUpdatedAt || null) : null,
+      evaluationStatus: cachedEvaluationStatus, diagnostics: cachedDiagnostics
+    };
+    if (hasPersistedEvaluation) centralCache.set('market:valuable-symbols', result);
     return result;
   })();
   try { return await persistenceReadInFlight; }
   finally { persistenceReadInFlight = null; }
 }
 
-async function persistValuableSymbols(results, evaluatedAt, snapshotId = null) {
-  if (!Array.isArray(results) || !results.length) return false;
+async function persistValuableSymbols(results, evaluatedAt, snapshotId = null, options = {}) {
+  if (!Array.isArray(results)) return false;
+  const evaluationStatus = options.evaluationStatus || (results.length ? 'completed_with_results' : null);
+  if (!results.length && evaluationStatus !== 'completed_no_qualified_symbols') return false;
   const payload = {
     results: results.slice(0, MAX_RESULTS),
     evaluatedAt,
+    evaluationStatus,
+    diagnostics: options.diagnostics || null,
     snapshotId: snapshotId === null ? null : Number(snapshotId),
     snapshotUpdatedAt: results.reduce((latest, item) => {
       const candidate = parseTimestamp(item?.marketUpdatedAt);
@@ -71,8 +94,14 @@ async function persistValuableSymbols(results, evaluatedAt, snapshotId = null) {
   });
   cachedResults = payload.results;
   cachedEvaluatedAt = evaluatedAt;
+  cachedEvaluationStatus = evaluationStatus;
+  cachedDiagnostics = payload.diagnostics;
   persistenceReadAt = Date.now();
-  centralCache.set('market:valuable-symbols', { results: cachedResults, evaluatedAt: cachedEvaluatedAt, snapshotId: payload.snapshotId, snapshotUpdatedAt: payload.snapshotUpdatedAt });
+  centralCache.set('market:valuable-symbols', {
+    results: cachedResults, evaluatedAt: cachedEvaluatedAt, snapshotId: payload.snapshotId,
+    snapshotUpdatedAt: payload.snapshotUpdatedAt, evaluationStatus: cachedEvaluationStatus,
+    diagnostics: cachedDiagnostics
+  });
   return true;
 }
 
@@ -387,7 +416,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
   const marketCurrent = await prisma.marketCurrent.findFirst({ orderBy: [{ marketDate: 'desc' }], select: { marketDate: true } });
   const historyMarketDate = marketCurrent?.marketDate || new Date(tehranDateKey(now) + 'T00:00:00.000Z');
-  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, invalidHistory: 0, missingCurrentDayHistory: 0, invalidTechnical: 0, codalLookups: 0, invalidFundamentals: 0, candidateErrors: 0, persisted: false };
+  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, candidateErrors: 0, persisted: false };
   // Read the exact verified snapshot being evaluated. Do not truncate the universe
   // through marketSymbolCurrent's row limit or rank candidates by traded value.
   const symbols = await marketSnapshotService.getActiveSymbols();
@@ -414,8 +443,10 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       assertEvaluationRun(runId);
       if (!isFreshHistory(history, nowMs)) { diagnostics.invalidHistory += 1; continue; }
       if (marketSession.isOpen && !historyContainsCurrentMarketDay(history, now)) { diagnostics.missingCurrentDayHistory += 1; continue; }
+      diagnostics.validHistory += 1;
       const technical = analyzeTechnical(history, row.lastPrice);
       if (!technical) { diagnostics.invalidTechnical += 1; continue; }
+      diagnostics.technicalQualified += 1;
       codalLookups += 1;
       diagnostics.codalLookups = codalLookups;
       // Read the central CODAL snapshot first. If this issuer has no financial
@@ -426,6 +457,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       const fundamental = await analyzeFundamentalWithDocuments(reports.items, now);
       assertEvaluationRun(runId);
       if (!fundamental) { diagnostics.invalidFundamentals += 1; continue; }
+      diagnostics.fundamentalQualified += 1;
       const priceTimestamp = parseTimestamp(row.updatedAt);
       results.push({
         symbol: row.symbol, name: row.name || row.symbol, sector: row.sector || null,
@@ -456,20 +488,31 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   // Each result still carries its captured price timestamp and is revalidated
   // against the shared market data by the read endpoint before being displayed.
   assertEvaluationRun(runId);
-  // Never replace a valid persisted list with an empty/failed evaluation.
-  if (rankedResults.length) {
-    await persistValuableSymbols(rankedResults, now.toISOString(), snapshotId);
+  // A completed empty scan is a real result only when price coverage and
+  // technical-history coverage meet minimum thresholds and no candidate-level
+  // exception interrupted the run. If technical setups existed but none had
+  // usable fundamentals, preserve the previous evaluation instead.
+  const minimumPriceRows = Math.max(1, Math.ceil(diagnostics.marketRows * 0.5));
+  const minimumUsableHistory = Math.min(diagnostics.eligiblePrices, Math.max(3, Math.ceil(diagnostics.eligiblePrices * 0.25)));
+  const evaluationSucceeded = diagnostics.marketRows > 0 && diagnostics.eligiblePrices >= minimumPriceRows &&
+    diagnostics.validHistory >= minimumUsableHistory && diagnostics.candidateErrors === 0 &&
+    (diagnostics.technicalQualified === 0 || diagnostics.fundamentalQualified > 0);
+  if (evaluationSucceeded) {
+    const evaluationStatus = rankedResults.length ? 'completed_with_results' : 'completed_no_qualified_symbols';
+    await persistValuableSymbols(rankedResults, now.toISOString(), snapshotId, {
+      evaluationStatus, diagnostics: { ...diagnostics, persisted: true, rankedResults: rankedResults.length }
+    });
     diagnostics.persisted = true;
-    console.log('[VALUABLE SYMBOLS] Evaluation diagnostics: ' + JSON.stringify({ ...diagnostics, rankedResults: rankedResults.length }));
+    console.log('[VALUABLE SYMBOLS] Evaluation diagnostics: ' + JSON.stringify({ ...diagnostics, evaluationStatus, rankedResults: rankedResults.length }));
     return cachedResults;
   }
   const stored = await getStoredValuableSymbols({ force: true });
-  console.warn('[VALUABLE SYMBOLS] Evaluation diagnostics: ' + JSON.stringify({ ...diagnostics, rankedResults: 0, storedResults: stored.results.length }));
+  console.warn('[VALUABLE SYMBOLS] Evaluation not persisted because inputs were insufficient or incomplete: ' + JSON.stringify({ ...diagnostics, evaluationStatus: 'insufficient_data_or_partial_failure', storedResults: stored.results.length }));
   return stored.results;
 }
 
 function getCachedValuableSymbols() {
-  return { results: cachedResults, evaluatedAt: cachedEvaluatedAt };
+  return { results: cachedResults, evaluatedAt: cachedEvaluatedAt, evaluationStatus: cachedEvaluationStatus, diagnostics: cachedDiagnostics };
 }
 
 module.exports = {

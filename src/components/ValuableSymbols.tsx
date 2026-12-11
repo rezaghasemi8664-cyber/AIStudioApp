@@ -85,6 +85,7 @@ const ValuableSymbols: React.FC<{ isOnline: boolean }> = ({ isOnline }) => {
   const [lastEvaluatedAt, setLastEvaluatedAt] = useState<string | null>(() => cachedValuableSymbols?.lastEvaluatedAt ?? null);
   const [stale, setStale] = useState(() => cachedValuableSymbols?.stale ?? false);
   const [marketStatus, setMarketStatus] = useState<'OPEN' | 'CLOSED'>(() => cachedValuableSymbols?.marketStatus ?? 'CLOSED');
+  const [noQualifiedSymbols, setNoQualifiedSymbols] = useState(() => cachedValuableSymbols?.noQualifiedSymbols ?? false);
   const [loading, setLoading] = useState(() => !cachedValuableSymbols);
   const [error, setError] = useState('');
   const [savingSymbol, setSavingSymbol] = useState<string | null>(null);
@@ -131,6 +132,7 @@ const ValuableSymbols: React.FC<{ isOnline: boolean }> = ({ isOnline }) => {
       setLastEvaluatedAt(response.lastEvaluatedAt);
       setStale(response.stale);
       setMarketStatus(response.marketStatus);
+      setNoQualifiedSymbols(response.noQualifiedSymbols);
       setError('');
     } catch (e) {
       console.error('[ValuableSymbols] Failed to load:', e);
@@ -182,8 +184,8 @@ const ValuableSymbols: React.FC<{ isOnline: boolean }> = ({ isOnline }) => {
         <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-6 text-center text-sm text-[var(--color-text-secondary)]">{error}</div>
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--color-border)] p-10 text-center">
-          <p className="font-semibold text-[var(--color-text-primary)]">در حال حاضر نماد واجد شرایطی پیدا نشد.</p>
-          <p className="mt-2 text-xs text-[var(--color-text-secondary)]">در نبود داده تکنیکال یا بنیادی معتبر، نماد ساختگی نمایش داده نمی‌شود.</p>
+          <p className="font-semibold text-[var(--color-text-primary)]">{noQualifiedSymbols ? 'در آخرین ارزیابی معتبر، هیچ نمادی واجد شرایط ورود نبود.' : 'فهرست قابل اتکایی برای نمایش در دسترس نیست.'}</p>
+          <p className="mt-2 text-xs text-[var(--color-text-secondary)]">{noQualifiedSymbols ? 'این نتیجه به معنی موفقیت ارزیابی و نبود فرصت منطبق با معیارهای ورود است؛ با ارزیابی بعدی به‌روزرسانی می‌شود.' : 'به‌دلیل نبود یا ناکافی‌بودن داده معتبر، نتیجه قبلی جایگزین نشده است.'}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{items.slice(0,20).map((item,index) => <ValuableSymbolCard key={item.symbol} item={item} index={index} onSave={saveToValuableWatchlist} saving={savingSymbol === item.symbol} />)}</div>

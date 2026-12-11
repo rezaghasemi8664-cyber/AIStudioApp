@@ -33,6 +33,8 @@ export interface ValuableSymbolsResponse {
   lastEvaluatedAt: string | null;
   stale: boolean;
   marketStatus: 'OPEN' | 'CLOSED';
+  evaluationStatus: 'completed_with_results' | 'completed_no_qualified_symbols' | 'unknown';
+  noQualifiedSymbols: boolean;
 }
 
 export const valuableSymbolsService = {
@@ -66,7 +68,11 @@ export const valuableSymbolsService = {
       ),
       lastEvaluatedAt: typeof meta.lastEvaluatedAt === 'string' ? meta.lastEvaluatedAt : null,
       stale: Boolean(meta.stale),
-      marketStatus: meta.marketStatus === 'OPEN' ? 'OPEN' : 'CLOSED'
+      marketStatus: meta.marketStatus === 'OPEN' ? 'OPEN' : 'CLOSED',
+      evaluationStatus: meta.evaluationStatus === 'completed_no_qualified_symbols'
+        ? 'completed_no_qualified_symbols'
+        : meta.evaluationStatus === 'completed_with_results' ? 'completed_with_results' : 'unknown',
+      noQualifiedSymbols: Boolean(meta.noQualifiedSymbols)
     };
   }
 };
