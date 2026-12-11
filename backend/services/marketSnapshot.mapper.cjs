@@ -78,6 +78,10 @@ function mapBRSAllSymbol(item = {}) {
     marketCap: numberOrNull(item.marketCap, item.mv),
     eps: numberOrNull(item.eps, item.EPS),
     pe: numberOrNull(item.pe, item.PE, item.PER),
+    // Only accept explicitly per-unit NAV fields; total fund NAV is not comparable
+    // with the traded unit price and must never be treated as a per-unit value.
+    navPerUnit: numberOrNull(item.navPerUnit, item.unitNav, item.netAssetValuePerUnit,
+      item.estimatedNavPerUnit, item.iNav, item.inav),
     realBuyVolume,
     realSellVolume,
     realBuyValue,

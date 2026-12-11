@@ -4,6 +4,7 @@
 const codal = require('./codalIntelligence.service.cjs');
 const fundamentalAnalysis = require('./fundamental-analysis.v2.service.cjs');
 const fundamentalScoreService = require('./fundamental-score.service.cjs');
+const fundFundamentalEvaluation = require('./fundamental-fund-evaluation.service.cjs');
 const prisma = require('../config/prisma.cjs');
 const marketSnapshotService = require('./marketSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
@@ -480,6 +481,7 @@ async function analyzeFundamentalWithDocuments(items, now = new Date(), options 
   }, { accepted: true, reasonCode: null, ...extractionDiagnostics });
 }
 
+
 function assertEvaluationRun(runId) {
   if (runId !== evaluationRunId) {
     const error = new Error('Valuable-symbols evaluation exceeded its time limit and was superseded');
@@ -530,7 +532,9 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
   const marketCurrent = await prisma.marketCurrent.findFirst({ orderBy: [{ marketDate: 'desc' }], select: { marketDate: true } });
   const historyMarketDate = marketCurrent?.marketDate || new Date(tehranDateKey(now) + 'T00:00:00.000Z');
-  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, fundamentalRejections: [], fundamentalRejectionOverflow: 0, fundamentalNotApplicable: 0, fundamentalNotApplicableSymbols: [], candidateErrors: 0, persisted: false };
+  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, fundamentalRejections: [], fundamentalRejectionOverflow: 0,
+    fundamentalCompanyEvaluated: 0, fundamentalFundEvaluated: 0, fundamentalFundPartial: 0, fundamentalFundDiagnostics: [],
+    fundamentalNotApplicable: 0, fundamentalNotApplicableSymbols: [], candidateErrors: 0, persisted: false };
   // Read the exact verified snapshot being evaluated. Do not truncate the universe
   // through marketSymbolCurrent's row limit or rank candidates by traded value.
   const symbols = await marketSnapshotService.getActiveSymbols();
@@ -564,13 +568,38 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       diagnostics.technicalQualified += 1;
       const instrumentClassification = classifyInstrumentForFundamentalEvaluation(row);
       if (!instrumentClassification.fundamentalApplicable) {
-        diagnostics.fundamentalNotApplicable += 1;
-        if (diagnostics.fundamentalNotApplicableSymbols.length < 250) {
-          diagnostics.fundamentalNotApplicableSymbols.push({ symbol: row.symbol, name: row.name || row.symbol,
-            instrumentCategory: instrumentClassification.category, reasonCode: instrumentClassification.reasonCode });
+        const fundFundamental = fundFundamentalEvaluation.analyzeFundFundamental(row);
+        diagnostics.fundamentalFundEvaluated += 1;
+        diagnostics.fundamentalQualified += 1;
+        if (fundFundamental.scoreStatus === 'partial' || fundFundamental.scoreStatus === 'unavailable') {
+          diagnostics.fundamentalFundPartial += 1;
         }
+        if (diagnostics.fundamentalFundDiagnostics.length < 250) {
+          diagnostics.fundamentalFundDiagnostics.push({
+            symbol: row.symbol, score: fundFundamental.score, scoreStatus: fundFundamental.scoreStatus,
+            scoreCoverage: fundFundamental.scoreCoverage, missingMetrics: fundFundamental.missingMetrics
+          });
+        }
+        const priceTimestamp = parseTimestamp(row.updatedAt);
+        results.push({
+          symbol: row.symbol, name: row.name || row.symbol, sector: row.sector || null,
+          ...technical,
+          technicalScore: technical.score,
+          score: fundFundamental.score === null
+            ? technical.score
+            : Math.round(technical.score * 0.6 + fundFundamental.score * 0.4),
+          fundamental: fundFundamental,
+          instrumentCategory: 'fund_or_etf',
+          source: 'shared-market-db+fund-market-data',
+          marketUpdatedAt: new Date(priceTimestamp).toISOString(),
+          marketSnapshotId: snapshotId,
+          marketDataAgeMinutes: Math.max(0, Math.floor((nowMs - priceTimestamp) / 60000)),
+          marketStatus: marketSession.status,
+          evaluatedAt: now.toISOString()
+        });
         continue;
       }
+      diagnostics.fundamentalCompanyEvaluated += 1;
       codalLookups += 1;
       diagnostics.codalLookups = codalLookups;
       // Read the central CODAL snapshot first. If this issuer has no financial
@@ -646,5 +675,6 @@ module.exports = {
   evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments,
   isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession,
   buildFundamentalPrecheckDiagnostics, classifyInstrumentForFundamentalEvaluation,
+  analyzeFundFundamental: fundFundamentalEvaluation.analyzeFundFundamental,
   calculateWilderRsi, calculateWilderAtr, MAX_SUPPORT_DISTANCE_ATR
 };
