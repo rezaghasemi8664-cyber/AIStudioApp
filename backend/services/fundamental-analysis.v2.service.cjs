@@ -134,7 +134,11 @@ function aggregateNumericMetrics(documents) {
 
 function numericDataQuality(metrics) {
   const core = ['revenue', 'operatingProfit', 'netProfit', 'assets', 'liabilities', 'equity', 'eps'];
-  const coreMetricCount = core.filter((key) => metrics[key] && Number.isFinite(Number(metrics[key].value))).length;
+  const coreMetricCount = core.filter((key) => {
+    const value = metrics[key]?.value;
+    return value !== null && value !== undefined && value !== '' &&
+      typeof value !== 'boolean' && Number.isFinite(Number(value));
+  }).length;
   const validation = fundamentalScoreService.assessFundamentalDataQuality(metrics);
   return {
     extractedMetricCount: Object.keys(metrics).length,
