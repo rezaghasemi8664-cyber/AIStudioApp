@@ -135,10 +135,14 @@ function aggregateNumericMetrics(documents) {
 function numericDataQuality(metrics) {
   const core = ['revenue', 'operatingProfit', 'netProfit', 'assets', 'liabilities', 'equity', 'eps'];
   const coreMetricCount = core.filter((key) => metrics[key] && Number.isFinite(Number(metrics[key].value))).length;
+  const validation = fundamentalScoreService.assessFundamentalDataQuality(metrics);
   return {
     extractedMetricCount: Object.keys(metrics).length,
     coreMetricCount,
-    sufficientForScoring: coreMetricCount >= 4,
+    sufficientForScoring: coreMetricCount >= 4 && validation.valid,
+    valid: validation.valid,
+    errors: validation.errors,
+    warnings: validation.warnings,
   };
 }
 
@@ -238,6 +242,7 @@ async function analyzeAnnouncements(input) {
     scoreStatus: scoreReady ? 'calculated' : calculatedScore.status,
     scoreCoverage: calculatedScore.coverage,
     scoreComponents: calculatedScore.components,
+    dataQuality: calculatedScore.dataQuality || { valid: quality.valid, errors: quality.errors, warnings: quality.warnings },
     reason: scoreReady
       ? `تحلیل بنیادی بر اساس اطلاعات واقعی Codal: از ${announcements.length} اطلاعیه Codal، ${documents.filter((item) => item.available).length} فایل مالی قابل استخراج استفاده شد و ${quality.extractedMetricCount} شاخص عددی استخراج شد. ${calculatedScore.reason}`
       : quality.sufficientForScoring
