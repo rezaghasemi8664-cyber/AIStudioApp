@@ -167,8 +167,8 @@ const AdminMarketingAttributionPanel: React.FC = () => {
     // text/plain; both representations therefore need explicit paragraph breaks.
     const clipboardHtml = (() => {
       const sanitized = sanitizeRichTextHtml(html)
-        .replace(/<strong\\b/gi, '<b').replace(/<\\/strong>/gi, '</b>')
-        .replace(/<em\\b/gi, '<i').replace(/<\\/em>/gi, '</i>');
+        .replace(/<strong\b/gi, '<b').replace(/<\/strong>/gi, '</b>')
+        .replace(/<em\b/gi, '<i').replace(/<\/em>/gi, '</i>');
       const parsed = new DOMParser().parseFromString(sanitized, 'text/html');
       parsed.body.querySelectorAll('p, div, li, blockquote').forEach((node) => {
         const element = node as HTMLElement;
@@ -186,15 +186,15 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       const walk = (node: Node): string => {
         if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
         if (!(node instanceof HTMLElement)) return Array.from(node.childNodes).map(walk).join('');
-        if (node.tagName === 'BR') return '\\n';
+        if (node.tagName === 'BR') return '\n';
         const content = Array.from(node.childNodes).map(walk).join('');
-        return blockTags.has(node.tagName) ? content.trim() + '\\n\\n' : content;
+        return blockTags.has(node.tagName) ? content.trim() + '\n\n' : content;
       };
       const fromHtml = Array.from(parsed.body.childNodes).map(walk).join('')
-        .replace(/[ \\t]+\\n/g, '\\n')
-        .replace(/\\n{3,}/g, '\\n\\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
         .trim();
-      return fromHtml || plainText.replace(/\\n{3,}/g, '\\n\\n').trim();
+      return fromHtml || plainText.replace(/\n{3,}/g, '\n\n').trim();
     })();
 
     // Prefer the standards-based rich clipboard API. It exposes both HTML and
