@@ -44,7 +44,7 @@ const RoniaAssistant: React.FC<RoniaAssistantProps> = ({ isOnline, onNavigate })
 
   return (
     <div className="roniya-assistant-workstation max-w-6xl mx-auto space-y-6" dir="rtl">
-      <div className="mb-2"><h2 className="text-2xl font-black text-cyan-600 dark:text-cyan-400">دستیار رونیا</h2><p className="mt-1 text-xs text-slate-500">موتور محاسبات قطعی، شفاف و بدون وابستگی به BRS</p></div>
+      <div className="mb-2"><h2 className="text-2xl font-black text-cyan-600 dark:text-cyan-400">دستیار رونیا</h2></div>
 
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-5 shadow-sm">
         <h3 className="mb-4 font-black">پرسش درباره بازار و نمادها</h3>
@@ -66,7 +66,7 @@ const RoniaAssistant: React.FC<RoniaAssistantProps> = ({ isOnline, onNavigate })
         {lastResult?.rows && lastResult.rows.length > 1 && <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700"><table className="w-full text-sm"><thead><tr className="bg-slate-100 dark:bg-slate-800"><th className="p-2">نماد</th><th className="p-2">قیمت پایانی</th><th className="p-2">تغییر</th><th className="p-2">امتیاز کل</th><th className="p-2">P/E</th><th className="p-2">جریان پول</th><th className="p-2">بازده ماه</th><th className="p-2">ریسک</th></tr></thead><tbody>{lastResult.rows.map(row => <tr key={row.symbol} className="border-t border-slate-100 dark:border-slate-800"><td className="p-2 font-bold">{row.symbol}</td><td className="p-2">{n(row.closingPrice)}</td><td className="p-2">{p(row.priceChangePercent)}</td><td className="p-2">{n(row.totalScore)}</td><td className="p-2">{n(row.pe, 2)}</td><td className="p-2">{n(row.netMoneyFlow)}</td><td className="p-2">{p(row.monthlyReturnPercent)}</td><td className="p-2">{row.riskLevel || '—'}</td></tr>)}</tbody></table></div>}
         {lastResult?.failed?.length ? <div className="mt-4 text-xs text-amber-600">برخی نمادها قابل پردازش نبودند: {lastResult.failed.map(item => item.symbol || item).join('، ')}</div> : null}
         {lastResult?.warnings?.length ? <div className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-950/20 p-3 text-xs leading-6 text-amber-700 dark:text-amber-300">{lastResult.warnings.map((warning, index) => <div key={index}>{warning}</div>)}</div> : null}
-        {(lastResult?.dataSources?.length || lastResult?.calculatedAt) ? <div className="mt-3 text-[11px] leading-6 text-slate-500">منابع داده: {(lastResult.dataSources ?? []).join('، ') || 'نامشخص'}{lastResult.calculatedAt ? ` · زمان محاسبه: ${new Date(lastResult.calculatedAt).toLocaleString('fa-IR')}` : ''}</div> : null}
+        {lastResult?.calculatedAt ? <div className="mt-3 text-[11px] leading-6 text-slate-500">زمان محاسبه: {new Date(lastResult.calculatedAt).toLocaleString('fa-IR')}</div> : null}
         {visibleActions.length ? <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-700 flex flex-wrap gap-2">{visibleActions.map((action, index) => <button key={index} type="button" onClick={() => onNavigate?.(action.tab)} className="px-3 py-2 rounded-lg border text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800">{action.label}</button>)}</div> : null}
       </section>
 
