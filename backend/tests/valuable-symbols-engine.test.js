@@ -322,7 +322,7 @@ describe('valuable symbols freshness guards', () => {
 
     await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
     expect(centralTechnicalCache.getEngineTechnicalHistory).toHaveBeenCalledWith(expect.objectContaining({
-      symbol: 'CACHE', minimumCandles: 20, includeCurrentSession: false,
+      symbol: 'CACHE', minimumCandles: 20, includeCurrentSession: true,
       historyField: 'valuableHistoryCandles'
     }));
     expect(market.getActiveTechnicalSnapshot).not.toHaveBeenCalled();

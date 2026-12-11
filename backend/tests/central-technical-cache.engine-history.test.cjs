@@ -82,6 +82,26 @@ describe('central technical cache engine history', () => {
     expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
   });
 
+  test('includes the completed latest market-date candle in valuable-symbols cache history', async () => {
+    const cached = Array.from({ length: 40 }, (_, index) =>
+      candle(Date.UTC(2026, 11, 9 - index), 40 - index));
+    const { prisma } = makePrisma({ cachedCandles: cached });
+    const brsService = { getSymbolHistory: jest.fn() };
+    const onCacheHit = jest.fn();
+
+    const result = await getEngineTechnicalHistory({
+      prisma, brsService, symbol: 'AAA',
+      marketDate: new Date('2026-12-09T00:00:00.000Z'),
+      minimumCandles: 20, historyField: 'valuableHistoryCandles',
+      includeCurrentSession: true, allowSupplement: false, onCacheHit
+    });
+
+    expect(result).toHaveLength(40);
+    expect(new Date(result[0].date).toISOString()).toBe('2026-12-09T00:00:00.000Z');
+    expect(onCacheHit).toHaveBeenCalledTimes(1);
+    expect(prisma.marketDaily.findMany).not.toHaveBeenCalled();
+    expect(brsService.getSymbolHistory).not.toHaveBeenCalled();
+  });
   test('honors the persisted retry cooldown after an incomplete or failed supplement', async () => {
     const cached = Array.from({ length: 10 }, (_, index) => candle(Date.UTC(2026, 11, 8 - index), 10 - index));
     const stored = cached.map(row => ({ ...row, date: new Date(row.date) }));
