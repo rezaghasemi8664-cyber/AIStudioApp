@@ -13,12 +13,12 @@ const dateFmt = (value: string) => {
 const EMPTY_SLOT_NAMES = ['کانال بورس‌بازار', 'کانال ارزآنلاین', 'کانال رونیا', 'جایگاه تبلیغاتی ۴', 'جایگاه تبلیغاتی ۵'];
 
 const normalizeTelegramMessage = (value: string) => value
-  .replace(/\\r\\n?/g, '\\n')
-  .replace(/[\\t ]+$/gm, '')
-  .replace(/\\n{3,}/g, '\\n\\n')
+  .replace(/\r\n?/g, '\n')
+  .replace(/[\t ]+$/gm, '')
+  .replace(/\n{3,}/g, '\n\n')
   .trim();
 
-const renderTelegramPreview = (message: string) => message.split(/(https?:\\/\\/[^\\s]+)/g).map((part, index) =>
+const renderTelegramPreview = (message: string) => message.split(/(https?:\/\/[^\s]+)/g).map((part, index) =>
   /^https?:\\/\\//i.test(part)
     ? <a key={index} href={part} target="_blank" rel="noreferrer" className="break-all text-cyan-700 underline dark:text-cyan-300">{part}</a>
     : <React.Fragment key={index}>{part}</React.Fragment>
@@ -94,7 +94,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       const link = url.toString();
       // Replace only the first URL in the message, including www. and bare domains.
       // Keep trailing punctuation outside the URL and leave the rest of the message untouched.
-      const existingUrl = /(?:https?:\\/\\/|www\\.)[^\\s<>"']+|(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:\\/[^\\s<>"']*)?/i;
+      const existingUrl = /(?:https?:\/\/|www\.)[^\s<>"']+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/i;
       const match = campaignMessage.match(existingUrl);
       let finalMessage = campaignMessage.trimEnd();
       if (match && typeof match.index === 'number') {
@@ -183,7 +183,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
         <div className="space-y-2"><label className="block text-sm font-semibold">لینک رهگیری اختصاصی<textarea readOnly value={generatedLink} rows={2} dir="ltr" className="mt-2 w-full rounded-lg border border-cyan-200 bg-white p-3 text-left text-sm text-gray-800" /></label><button type="button" onClick={() => void copyText(generatedLink, 'لینک رهگیری')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی لینک</button></div>
         <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">۱. متن نهایی استاندارد تلگرام</h4><button type="button" onClick={() => void copyText(generatedMessage, 'متن نهایی استاندارد تلگرام')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی متن آماده انتشار</button></div>
-          <textarea readOnly value={generatedMessage} rows={Math.min(18, Math.max(6, generatedMessage.split('\\n').length))} dir="auto" className="w-full rounded-lg border border-[var(--card-border-color)] bg-transparent p-3 text-sm leading-8 whitespace-pre-wrap" />
+          <textarea readOnly value={generatedMessage} rows={Math.min(18, Math.max(6, generatedMessage.split('\n').length))} dir="auto" className="w-full rounded-lg border border-[var(--card-border-color)] bg-transparent p-3 text-sm leading-8 whitespace-pre-wrap" />
           <p className="text-xs text-gray-500">فاصله‌گذاری و پاراگراف‌بندی یکدست شده و لینک قبلی با لینک اختصاصی رونیا جایگزین شده است.</p>
         </div>
         <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
