@@ -21,7 +21,8 @@ jest.mock('../codal-document.service.cjs', () => ({
 jest.mock('../fundamental-score.service.cjs', () => ({
   calculateFundamentalScore: jest.fn(metrics => metrics.eps
     ? { score: 75, status: 'calculated', coverage: 1, components: [], reason: 'test' }
-    : { score: null, status: 'insufficient-data', coverage: 0, components: [], reason: 'insufficient' })
+    : { score: null, status: 'insufficient-data', coverage: 0, components: [], reason: 'insufficient' }),
+  assessFundamentalDataQuality: jest.fn(() => ({ valid: true, errors: [], warnings: [] }))
 }));
 
 const fundamental = require('../fundamental-analysis.v2.service.cjs');
