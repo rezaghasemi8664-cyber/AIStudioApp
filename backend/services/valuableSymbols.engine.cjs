@@ -189,8 +189,23 @@ function analyzeTechnical(history, currentPrice) {
   const support = Math.min(...recent.map(row => toNumber(row.low)));
   const resistance = Math.max(...recent.map(row => toNumber(row.high)));
   const price = toNumber(currentPrice);
+  const lastCandle = rows[rows.length - 1];
+  const candleOpen = toNumber(lastCandle && lastCandle.open);
+  const candleClose = toNumber(lastCandle && lastCandle.close);
+  const candleHigh = toNumber(lastCandle && lastCandle.high);
+  const candleLow = toNumber(lastCandle && lastCandle.low);
+  const candleRange = candleHigh - candleLow;
+  const bullishReaction = candleRange > 0 && candleClose > candleOpen &&
+    (candleClose - candleLow) / candleRange >= 0.6;
+  const supportDistancePercent = support > 0 ? ((price - support) / support) * 100 : Infinity;
+  const candlePriceMismatchPercent = candleClose > 0
+    ? Math.abs((price - candleClose) / candleClose) * 100
+    : Infinity;
+  // A candidate is actionable only near a recent support and after a bullish
+  // reaction candle. A technically strong score alone must never create an entry.
   if (!(sma20 > 0 && support > 0 && resistance > support) ||
-      price < sma20 || price <= support || rsi14 < 45 || rsi14 > 68) return null;
+      price < sma20 || price <= support || rsi14 < 45 || rsi14 > 68 ||
+      supportDistancePercent > 3 || candlePriceMismatchPercent > 2 || !bullishReaction) return null;
   const risk = price - support;
   if (!(risk > 0)) return null;
   return {
@@ -202,7 +217,10 @@ function analyzeTechnical(history, currentPrice) {
     sma20,
     rsi14,
     support,
-    resistance
+    resistance,
+    entryConfirmation: 'bullish-reaction-near-support',
+    supportDistancePercent: Number(supportDistancePercent.toFixed(2)),
+    candlePriceMismatchPercent: Number(candlePriceMismatchPercent.toFixed(2))
   };
 }
 

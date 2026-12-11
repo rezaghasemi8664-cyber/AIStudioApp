@@ -2,6 +2,7 @@
 
 const DEFAULT_MAX_PRICE_AGE_HOURS = 72;
 const OPEN_MARKET_MAX_PRICE_AGE_MINUTES = 10;
+const MAX_ENTRY_PRICE_DRIFT_PERCENT = 1;
 
 function toPositiveNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -60,15 +61,24 @@ function refreshValuableSymbolPrices(results, marketRows, now = new Date(), mark
     if (currentPrice < sma20) { reject('current_price_below_sma20', item); return []; }
     if (rsi14 < 45 || rsi14 > 68) { reject('rsi_outside_45_68', item); return []; }
 
-    const risk = currentPrice - support;
-    if (!(risk > 0)) { reject('invalid_risk_distance', item); return []; }
+    const evaluatedEntry = toPositiveNumber(item.entryPrice) || toPositiveNumber(item.currentPrice);
+    if (evaluatedEntry === null) { reject('missing_evaluated_entry_price', item); return []; }
+    const entryDriftPercent = Math.abs((currentPrice - evaluatedEntry) / evaluatedEntry) * 100;
+    if (entryDriftPercent > MAX_ENTRY_PRICE_DRIFT_PERCENT) {
+      reject('technical_setup_price_drifted', item);
+      return [];
+    }
+    if (currentPrice <= support) { reject('entry_support_broken', item); return []; }
 
     return [{
       ...item,
       currentPrice,
-      entryPrice: currentPrice,
-      targetPrice: currentPrice + risk * 2,
-      stopLoss: support,
+      // Keep the entry/target/stop calculated from the same technical snapshot.
+      // Re-anchoring them to a newer price would mix stale indicators with live price.
+      entryPrice: evaluatedEntry,
+      targetPrice: item.targetPrice,
+      stopLoss: item.stopLoss,
+      entryPriceDriftPercent: Number(entryDriftPercent.toFixed(2)),
       marketUpdatedAt: new Date(timestamp).toISOString(),
       marketDataAgeMinutes: Math.max(0, Math.floor(ageMs / 60000)),
       marketStatus: marketOpen ? 'OPEN' : 'CLOSED'
@@ -76,4 +86,4 @@ function refreshValuableSymbolPrices(results, marketRows, now = new Date(), mark
   });
 }
 
-module.exports = { refreshValuableSymbolPrices };
+module.exports = { refreshValuableSymbolPrices, MAX_ENTRY_PRICE_DRIFT_PERCENT };

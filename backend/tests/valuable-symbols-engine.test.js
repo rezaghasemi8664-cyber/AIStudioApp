@@ -73,6 +73,23 @@ describe('Codal normalization compatibility', () => {
   });
 });
 
+describe('valuable-symbols technical entry confirmation', () => {
+  test('requires a bullish reaction near support instead of treating every price above support as an entry', () => {
+    const candles = Array.from({ length: 30 }, (_, index) => {
+      const close = index % 2 === 0 ? 99.9 : 100;
+      return { date: new Date(Date.UTC(2026, 9, 12 - index)).toISOString(), open: close - 0.05, high: 101, low: 98, close };
+    });
+    candles[0] = { date: new Date('2026-10-12T08:00:00.000Z'), open: 99.9, high: 101, low: 98, close: 100.1 };
+    const result = engine.analyzeTechnical(candles, 100.1);
+    expect(result).toMatchObject({ entryConfirmation: 'bullish-reaction-near-support' });
+    expect(result.supportDistancePercent).toBeLessThanOrEqual(3);
+
+    const unconfirmed = candles.map(row => ({ ...row }));
+    unconfirmed[0] = { ...unconfirmed[0], open: 100.2, close: 100.1 };
+    expect(engine.analyzeTechnical(unconfirmed, 100.1)).toBeNull();
+  });
+});
+
 describe('valuable symbols freshness guards', () => {
   beforeEach(() => {
     jest.clearAllMocks();
