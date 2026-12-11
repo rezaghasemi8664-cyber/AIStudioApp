@@ -201,41 +201,95 @@ function getReportAgeDays(value, now = new Date()) {
   return age < 0 ? null : age;
 }
 
-function analyzeTechnical(history, currentPrice) {
-  const rows = (Array.isArray(history) ? history : [])
-    .filter(row => [row.open, row.high, row.low, row.close].every(v => toNumber(v) > 0))
-    .reverse();
-  if (rows.length < MIN_HISTORY || !(toNumber(currentPrice) > 0)) return null;
-  const closes = rows.map(row => toNumber(row.close));
-  const sma20 = closes.slice(-20).reduce((a, b) => a + b, 0) / 20;
-  let gains = 0, losses = 0;
-  for (let i = closes.length - 14; i < closes.length; i += 1) {
-    const delta = closes[i] - closes[i - 1];
-    if (delta > 0) gains += delta;
-    else losses -= delta;
+const MAX_SUPPORT_DISTANCE_ATR = positiveEnv('VALUABLE_SYMBOLS_MAX_SUPPORT_DISTANCE_ATR', 1.25);
+
+function calculateWilderRsi(closes, period = 14) {
+  if (!Array.isArray(closes) || closes.length <= period) return null;
+  let averageGain = 0;
+  let averageLoss = 0;
+  for (let index = 1; index <= period; index += 1) {
+    const change = closes[index] - closes[index - 1];
+    averageGain += Math.max(0, change);
+    averageLoss += Math.max(0, -change);
   }
-  const rsi14 = losses === 0 ? 100 : 100 - 100 / (1 + gains / losses);
-  const recent = rows.slice(-10);
-  const support = Math.min(...recent.map(row => toNumber(row.low)));
-  const resistance = Math.max(...recent.map(row => toNumber(row.high)));
+  averageGain /= period;
+  averageLoss /= period;
+  for (let index = period + 1; index < closes.length; index += 1) {
+    const change = closes[index] - closes[index - 1];
+    averageGain = (averageGain * (period - 1) + Math.max(0, change)) / period;
+    averageLoss = (averageLoss * (period - 1) + Math.max(0, -change)) / period;
+  }
+  if (averageLoss === 0) return averageGain > 0 ? 100 : 50;
+  if (averageGain === 0) return 0;
+  return 100 - 100 / (1 + averageGain / averageLoss);
+}
+
+function calculateWilderAtr(rows, period = 14) {
+  if (!Array.isArray(rows) || rows.length <= period) return null;
+  const trueRanges = [];
+  for (let index = 1; index < rows.length; index += 1) {
+    const high = toNumber(rows[index].high);
+    const low = toNumber(rows[index].low);
+    const previousClose = toNumber(rows[index - 1].close);
+    if (![high, low, previousClose].every(value => value !== null)) return null;
+    trueRanges.push(Math.max(high - low, Math.abs(high - previousClose), Math.abs(low - previousClose)));
+  }
+  if (trueRanges.length < period) return null;
+  let atr = trueRanges.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
+  for (let index = period; index < trueRanges.length; index += 1) {
+    atr = (atr * (period - 1) + trueRanges[index]) / period;
+  }
+  return Number.isFinite(atr) && atr > 0 ? atr : null;
+}
+
+function analyzeTechnical(history, currentPrice) {
+  const sourceRows = Array.isArray(history) ? history : [];
+  const rows = sourceRows.map((row, index) => ({
+    row,
+    index,
+    timestamp: parseTimestamp(row && row.date),
+    open: toNumber(row && row.open),
+    high: toNumber(row && row.high),
+    low: toNumber(row && row.low),
+    close: toNumber(row && row.close)
+  })).filter(item => item.timestamp !== null &&
+    [item.open, item.high, item.low, item.close].every(value => value !== null && value > 0) &&
+    item.high >= Math.max(item.open, item.close, item.low) &&
+    item.low <= Math.min(item.open, item.close, item.high))
+    .sort((a, b) => a.timestamp - b.timestamp || a.index - b.index)
+    .map(item => ({ date: item.row.date, open: item.open, high: item.high, low: item.low, close: item.close }));
+
   const price = toNumber(currentPrice);
+  if (rows.length < MIN_HISTORY || !(price > 0)) return null;
+
+  const closes = rows.map(row => row.close);
+  const sma20 = closes.slice(-20).reduce((sum, value) => sum + value, 0) / 20;
+  const rsi14 = calculateWilderRsi(closes, 14);
+  const atr14 = calculateWilderAtr(rows, 14);
+  if (!(sma20 > 0) || !Number.isFinite(rsi14) || !(atr14 > 0)) return null;
+
+  const recent = rows.slice(-10);
+  const support = Math.min(...recent.map(row => row.low));
+  const resistance = Math.max(...recent.map(row => row.high));
   const lastCandle = rows[rows.length - 1];
-  const candleOpen = toNumber(lastCandle && lastCandle.open);
-  const candleClose = toNumber(lastCandle && lastCandle.close);
-  const candleHigh = toNumber(lastCandle && lastCandle.high);
-  const candleLow = toNumber(lastCandle && lastCandle.low);
-  const candleRange = candleHigh - candleLow;
-  const bullishReaction = candleRange > 0 && candleClose > candleOpen &&
-    (candleClose - candleLow) / candleRange >= 0.6;
-  const supportDistancePercent = support > 0 ? ((price - support) / support) * 100 : Infinity;
-  const candlePriceMismatchPercent = candleClose > 0
-    ? Math.abs((price - candleClose) / candleClose) * 100
+  const candleRange = lastCandle.high - lastCandle.low;
+  const bullishReaction = candleRange > 0 && lastCandle.close > lastCandle.open &&
+    (lastCandle.close - lastCandle.low) / candleRange >= 0.6;
+  const supportDistance = price - support;
+  const supportDistancePercent = support > 0 ? (supportDistance / support) * 100 : Infinity;
+  const supportDistanceAtr = supportDistance / atr14;
+  const candlePriceMismatchPercent = lastCandle.close > 0
+    ? Math.abs((price - lastCandle.close) / lastCandle.close) * 100
     : Infinity;
-  // A candidate is actionable only near a recent support and after a bullish
-  // reaction candle. A technically strong score alone must never create an entry.
-  if (!(sma20 > 0 && support > 0 && resistance > support) ||
-      price < sma20 || price <= support || rsi14 < 45 || rsi14 > 68 ||
-      supportDistancePercent > 3 || candlePriceMismatchPercent > 2 || !bullishReaction) return null;
+
+  // ATR-normalized proximity adapts the support gate to each symbol's volatility.
+  // RSI uses Wilder smoothing; all indicators use strictly chronological candles.
+  if (!(support > 0 && resistance > support) ||
+      price < sma20 || price <= support ||
+      rsi14 < 45 || rsi14 > 68 ||
+      supportDistanceAtr > MAX_SUPPORT_DISTANCE_ATR ||
+      candlePriceMismatchPercent > 2 || !bullishReaction) return null;
+
   const risk = price - support;
   if (!(risk > 0)) return null;
   return {
@@ -245,11 +299,13 @@ function analyzeTechnical(history, currentPrice) {
     targetPrice: price + risk * 2,
     stopLoss: support,
     sma20,
-    rsi14,
+    rsi14: Number(rsi14.toFixed(2)),
+    atr14: Number(atr14.toFixed(2)),
     support,
     resistance,
     entryConfirmation: 'bullish-reaction-near-support',
     supportDistancePercent: Number(supportDistancePercent.toFixed(2)),
+    supportDistanceAtr: Number(supportDistanceAtr.toFixed(2)),
     candlePriceMismatchPercent: Number(candlePriceMismatchPercent.toFixed(2))
   };
 }
