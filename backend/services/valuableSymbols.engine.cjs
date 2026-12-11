@@ -573,5 +573,6 @@ function getCachedValuableSymbols() {
 
 module.exports = {
   evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments,
-  isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession
+  isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession,
+  calculateWilderRsi, calculateWilderAtr, MAX_SUPPORT_DISTANCE_ATR
 };
