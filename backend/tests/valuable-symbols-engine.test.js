@@ -104,6 +104,28 @@ describe('valuable-symbols fundamental rejection diagnostics', () => {
     });
   });
 
+  test('scores fund-specific NAV discount, liquidity and market depth without company financial statements', () => {
+    const scored = engine.analyzeFundFundamental({
+      lastPrice: 950, navPerUnit: 1000, value: 25e9, volume: 2_000_000,
+      volumeAvg1m: 1_000_000, tradeCount: 250,
+      orderBook: { buy: [{ price: 949, volume: 1000 }], sell: [{ price: 951, volume: 1000 }] }
+    });
+    expect(scored).toMatchObject({
+      evaluationType: 'fund_or_etf', accepted: true, scoreStatus: 'calculated',
+      scoreCoverage: 1, source: 'fund-market-data'
+    });
+    expect(scored.score).toBeGreaterThanOrEqual(80);
+    expect(scored.components.map(item => item.key)).toEqual(['navPremiumDiscount', 'liquidity', 'marketDepth']);
+  });
+
+  test('does not reject a technical fund candidate when NAV and liquidity data are missing', () => {
+    const scored = engine.analyzeFundFundamental({ lastPrice: 100, closePrice: 100 });
+    expect(scored).toMatchObject({
+      accepted: true, score: null, scoreStatus: 'unavailable', scoreCoverage: 0,
+      missingMetrics: ['NAV_PER_UNIT_UNAVAILABLE', 'LIQUIDITY_DATA_UNAVAILABLE', 'ORDER_BOOK_DEPTH_UNAVAILABLE']
+    });
+  });
+
   test('returns a structured rejection reason for an issuer with no Codal reports', async () => {
     await expect(engine.analyzeFundamentalWithDocuments([], now, { includeDiagnostics: true }))
       .resolves.toMatchObject({
@@ -172,7 +194,7 @@ describe('valuable symbols freshness guards', () => {
     });
   });
 
-  test('skips Codal company-fundamental lookup for a technically qualified fund', async () => {
+  test('runs an independent fund evaluation after technical qualification and never routes funds to Codal', async () => {
     const now = new Date('2026-10-12T16:00:00.000Z');
     const candles = Array.from({ length: 30 }, (_, index) => {
       const close = index % 2 === 0 ? 99.9 : 100;
@@ -185,13 +207,21 @@ describe('valuable symbols freshness guards', () => {
     }]);
     centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValueOnce(candles);
 
-    await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
+    const results = await engine.evaluateValuableSymbols({ now, allowClosedRecovery: true });
 
     expect(codal.getReports).not.toHaveBeenCalled();
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      symbol: 'AYAR', instrumentCategory: 'fund_or_etf', technicalScore: expect.any(Number),
+      score: expect.any(Number), fundamental: {
+        evaluationType: 'fund_or_etf', accepted: true, scoreStatus: 'unavailable',
+        score: null, source: 'fund-market-data'
+      }
+    });
     const saved = JSON.parse(prisma.appConfig.upsert.mock.calls[0][0].create.value);
     expect(saved.diagnostics).toMatchObject({
-      technicalQualified: 1, codalLookups: 0, fundamentalNotApplicable: 1,
-      fundamentalNotApplicableSymbols: [{ symbol: 'AYAR', reasonCode: 'FUNDAMENTAL_NOT_APPLICABLE_FOR_FUND' }]
+      technicalQualified: 1, codalLookups: 0, fundamentalQualified: 1,
+      fundamentalFundEvaluated: 1, fundamentalFundPartial: 1, fundamentalNotApplicable: 0
     });
   });
 

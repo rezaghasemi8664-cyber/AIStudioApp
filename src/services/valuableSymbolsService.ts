@@ -13,14 +13,21 @@ export interface ValuableSymbol {
   rsi14: number;
   support: number;
   resistance: number;
+  instrumentCategory?: 'fund_or_etf' | 'operating_company_or_unclassified';
   fundamental: {
-    score: number;
-    eps: number | null;
-    netProfit: number | null;
-    revenue: number | null;
+    score: number | null;
+    scoreStatus?: 'calculated' | 'partial' | 'unavailable' | string;
+    scoreCoverage?: number;
+    evaluationType?: 'fund_or_etf' | string;
+    components?: Array<{ key: string; score: number; premiumDiscountPercent?: number; spreadPercent?: number }>;
+    missingMetrics?: string[];
+    eps?: number | null;
+    netProfit?: number | null;
+    revenue?: number | null;
     reportTitle?: string | null;
     reportDate?: string | null;
     source: string;
+    note?: string;
   };
   marketUpdatedAt?: string | null;
   marketDataAgeMinutes?: number;

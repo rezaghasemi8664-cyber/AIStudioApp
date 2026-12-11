@@ -42,7 +42,7 @@ const ValuableSymbolCard: React.FC<{
         <p className="text-xs text-[var(--color-text-secondary)]">{item.name}{item.sector ? ` · ${item.sector}` : ''}</p>
       </div>
       <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-center">
-        <div className="text-[10px] text-amber-600">امتیاز ترکیبی</div>
+        <div className="text-[10px] text-amber-600">{item.instrumentCategory === 'fund_or_etf' && item.fundamental?.score == null ? 'امتیاز تکنیکال' : 'امتیاز ترکیبی'}</div>
         <div className="font-mono font-bold text-amber-500">{new Intl.NumberFormat('fa-IR').format(item.score)}</div>
       </div>
     </div>
@@ -60,8 +60,19 @@ const ValuableSymbolCard: React.FC<{
       <div><span className="text-[var(--color-text-secondary)]">RSI 14: </span><strong>{price(item.rsi14)}</strong></div>
       <div><span className="text-[var(--color-text-secondary)]">SMA 20: </span><strong>{price(item.sma20)}</strong></div>
     </div>
-    <p className="mt-3 text-[10px] text-[var(--color-text-secondary)]">
-      بررسی بنیادی: داده کدال {item.fundamental?.reportTitle ? '· ' + faDigits(item.fundamental.reportTitle) : ''}{item.fundamental?.reportDate ? ' · تاریخ گزارش: ' + fundamentalDate(item.fundamental.reportDate) : ''}
+    <p className="mt-3 text-[10px] leading-5 text-[var(--color-text-secondary)]">
+      {item.instrumentCategory === 'fund_or_etf' || item.fundamental?.evaluationType === 'fund_or_etf' ? (
+        <>
+          ارزیابی اختصاصی صندوق
+          {typeof item.fundamental?.score === 'number' ? ' · امتیاز: ' + faDigits(String(item.fundamental.score)) : ' · امتیاز بنیادی اختصاصی به‌دلیل نبود داده کافی محاسبه نشده است'}
+          {typeof item.fundamental?.scoreCoverage === 'number' ? ' · پوشش داده: ' + faDigits(String(Math.round(item.fundamental.scoreCoverage * 100))) + '٪' : ''}
+          {item.fundamental?.components?.find(component => component.key === 'navPremiumDiscount')?.premiumDiscountPercent !== undefined
+            ? ' · فاصله از NAV: ' + faDigits(String(item.fundamental.components.find(component => component.key === 'navPremiumDiscount')!.premiumDiscountPercent)) + '٪'
+            : ''}
+        </>
+      ) : (
+        <>بررسی بنیادی: داده کدال {item.fundamental?.reportTitle ? '· ' + faDigits(item.fundamental.reportTitle) : ''}{item.fundamental?.reportDate ? ' · تاریخ گزارش: ' + fundamentalDate(item.fundamental.reportDate) : ''}</>
+      )}
     </p>
     <label className="mt-4 block text-sm text-[var(--color-text-secondary)]">تعداد واقعی سهام خریداری‌شده
       <input type="number" min="1" step="1" required value={quantity} onChange={event => setQuantity(event.target.value)} placeholder="تعداد سهم را وارد کنید" className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent p-2" />
