@@ -43,10 +43,25 @@ function toFinite(value) {
 function chronologyKey(item, index) {
   var date = String(item && item.date || '').trim();
   var time = String(item && item.time || '').trim();
-  var raw = date + ' ' + time;
-  var parsed = Date.parse(raw);
-  if (Number.isFinite(parsed)) return parsed;
 
+  // Parse the date value on its own first. Appending a separate time to an
+  // ISO timestamp (for example "...Z ") makes Date.parse return NaN and
+  // silently preserves the provider's newest-first order.
+  var parsedDate = Date.parse(date);
+  if (Number.isFinite(parsedDate)) {
+    if (/T\d{2}:\d{2}/i.test(date) || !time) return parsedDate;
+    var isoTime = time.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (isoTime) {
+      return parsedDate + (
+        Number(isoTime[1]) * 3600 +
+        Number(isoTime[2]) * 60 +
+        Number(isoTime[3] || 0)
+      ) * 1000;
+    }
+    return parsedDate;
+  }
+
+  // CODAL/TSETMC may also provide compact Gregorian or Jalali date keys.
   var match = date.match(/^(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})$/);
   if (match) {
     var dayNumber = Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]);

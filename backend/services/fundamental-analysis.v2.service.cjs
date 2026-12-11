@@ -31,20 +31,29 @@ function getIssuerName(announcement) {
   );
 }
 
+function normalizeLegalEntity(value) {
+  return normalizeText(value)
+    .replace(/^(?:(?:\u0634\u0631\u06a9\u062a|\u0645\u0648\u0633\u0633\u0647|\u0645\u0624\u0633\u0633\u0647)\s*)+/, '')
+    .replace(/\s*(?:\u0633\u0647\u0627\u0645\u06cc \u0639\u0627\u0645|\u0633\u0647\u0627\u0645\u06cc \u062e\u0627\u0635|\u0633\u0647\u0627\u0645\u06cc|\u062f\u0631 \u062d\u0627\u0644 \u062a\u0635\u0641\u06cc\u0647)\s*$/g, '')
+    .replace(/[\s\u200c\u200f\u200e\-_.،,()]/g, '');
+}
+
 function isIssuerScopeValid(announcement) {
   const issuer = getIssuerName(announcement);
   if (!issuer) return true;
   const title = normalizeText(announcement?.title || announcement?.Title || '');
-  // CODAL sometimes publishes a subsidiary's statement under the parent issuer.
-  // A distinct legal-entity name explicitly shown in the title's parentheses
-  // is not treated as the parent's standalone financial statement.
-  const parentheticalEntities = [...title.matchAll(/\(([^)]{3,140})\)/g)]
+
+  // The issuer field (L30) can name the parent while the disclosure title
+  // actually belongs to a subsidiary. Substring matching is unsafe here:
+  // a parent name contained in a subsidiary name is not the same legal entity.
+  // Require an exact normalized legal-entity match.
+  const parentheticalEntities = [...title.matchAll(/\(([^)]{3,180})\)/g)]
     .map(match => normalizeText(match[1]))
-    .filter(value => /شرکت|پتروشیمی|پالایشگاه|بانک|بیمه|معدنی|صنعتی|توسعه|سرمایه گذاری|گروه/.test(value));
-  const compactIssuer = issuer.replace(/[\\s\\u200c\\u200f\\u200e]/g, '');
+    .filter(value => /\u0634\u0631\u06a9\u062a|\u0645\u0648\u0633\u0633\u0647|\u0645\u0624\u0633\u0633\u0647|\u067e\u062a\u0631\u0648\u0634\u06cc\u0645\u06cc|\u067e\u0627\u0644\u0627\u06cc\u0634\u06af\u0627\u0647|\u0628\u0627\u0646\u06a9|\u0628\u06cc\u0645\u0647|\u0645\u0639\u062f\u0646\u06cc|\u0635\u0646\u0639\u062a\u06cc|\u062a\u0648\u0633\u0639\u0647|\u0633\u0631\u0645\u0627\u06cc\u0647 \u06af\u0630\u0627\u0631\u06cc|\u06af\u0631\u0648\u0647/.test(value));
+  const normalizedIssuer = normalizeLegalEntity(issuer);
   return !parentheticalEntities.some(entity => {
-    const compactEntity = entity.replace(/[\\s\\u200c\\u200f\\u200e]/g, '');
-    return !compactEntity.includes(compactIssuer) && !compactIssuer.includes(compactEntity);
+    const normalizedEntity = normalizeLegalEntity(entity);
+    return normalizedEntity && normalizedEntity !== normalizedIssuer;
   });
 }
 
