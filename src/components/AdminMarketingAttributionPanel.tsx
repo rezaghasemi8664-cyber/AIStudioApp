@@ -12,17 +12,77 @@ const dateFmt = (value: string) => {
 };
 const EMPTY_SLOT_NAMES = ['کانال بورس‌بازار', 'کانال ارزآنلاین', 'کانال رونیا', 'جایگاه تبلیغاتی ۴', 'جایگاه تبلیغاتی ۵'];
 
-const normalizeTelegramMessage = (value: string) => value
-  .replace(/\r\n?/g, '\n')
-  .replace(/[\t ]+$/gm, '')
-  .replace(/\n{3,}/g, '\n\n')
-  .trim();
+const sanitizeRichTextHtml = (html: string) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'BR', 'P', 'DIV', 'A']);
+  const clean = (node: Node) => {
+    Array.from(node.childNodes).forEach(child => {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        const element = child as HTMLElement;
+        const tag = element.tagName;
+        const boldStyle = /font-weight\s*:\s*(bold|[6-9]00)/i.test(element.getAttribute('style') || '');
+        clean(element);
+        if (!allowed.has(tag)) {
+          if (boldStyle) {
+            const strong = doc.createElement('strong');
+            while (element.firstChild) strong.appendChild(element.firstChild);
+            element.replaceWith(strong);
+          } else {
+            element.replaceWith(...Array.from(element.childNodes));
+          }
+        } else {
+          Array.from(element.attributes).forEach(attribute => element.removeAttribute(attribute.name));
+          if (tag === 'A') element.removeAttribute('href');
+        }
+      } else if (child.nodeType === Node.COMMENT_NODE) child.remove();
+    });
+  };
+  clean(doc.body);
+  return doc.body.innerHTML.replace(/<div>/gi, '<p>').replace(/<\/div>/gi, '</p>');
+};
 
-const renderTelegramPreview = (message: string) => message.split(/(https?:\/\/[^\s]+)/g).map((part, index) =>
-  /^https?:\/\//i.test(part)
-    ? <a key={index} href={part} target="_blank" rel="noreferrer" className="break-all text-cyan-700 underline dark:text-cyan-300">{part}</a>
-    : <React.Fragment key={index}>{part}</React.Fragment>
-);
+const richTextToPlainText = (html: string) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('br').forEach(node => node.replaceWith('\n'));
+  doc.querySelectorAll('p,div').forEach(node => node.append('\n'));
+  return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+};
+
+const buildTelegramMessageHtml = (sourceHtml: string, link: string) => {
+  const doc = new DOMParser().parseFromString(sanitizeRichTextHtml(sourceHtml), 'text/html');
+  const channelUrl = 'https://t.me/RoniyaAnalyzer';
+  const channelLabel = '🔹 عضویت در کانال تلگرام رونیا:';
+  const loginLabel = '🔗 ورود به نرم‌افزار رونیا:';
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  let firstUrlRemoved = false;
+  const textNodes: Text[] = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode as Text);
+  for (const node of textNodes) {
+    if (firstUrlRemoved) break;
+    const match = node.textContent?.match(/(?:https?:\/\/|www\.)[^\s<>"']+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/i);
+    if (match && typeof match.index === 'number') {
+      const raw = match[0];
+      const trailing = raw.match(/[),.!?،؛]+$/)?.[0] || '';
+      node.textContent = (node.textContent || '').slice(0, match.index) + trailing + (node.textContent || '').slice(match.index + raw.length);
+      firstUrlRemoved = true;
+    }
+  }
+  doc.body.querySelectorAll('p,div').forEach(node => {
+    const text = node.textContent || '';
+    if (text.includes(loginLabel) || text.includes(channelLabel) || text.includes(channelUrl)) node.remove();
+  });
+  const remainingTextNodes = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const channelUrlNodes: Text[] = [];
+  while (remainingTextNodes.nextNode()) {
+    const node = remainingTextNodes.currentNode as Text;
+    if ((node.textContent || '').includes(channelUrl)) channelUrlNodes.push(node);
+  }
+  channelUrlNodes.forEach(node => node.remove());
+  const body = doc.body.innerHTML.trim();
+  const channelBlock = '<p>' + channelLabel + '<br>' + channelUrl + '</p>';
+  const loginBlock = '<p>' + loginLabel + '<br>' + link + '</p>';
+  return sanitizeRichTextHtml(body + loginBlock + channelBlock);
+};
 
 const MetricGrid: React.FC<{ data?: MarketingAttributionChannelReport | null }> = ({ data }) => <div className="mt-4 grid grid-cols-2 gap-3">
   {[
@@ -61,6 +121,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
   const [campaignName, setCampaignName] = useState('');
   const [campaignSource, setCampaignSource] = useState('telegram');
   const [campaignMessage, setCampaignMessage] = useState('');
+  const [generatedMessageHtml, setGeneratedMessageHtml] = useState('');
   const [generatedLink, setGeneratedLink] = useState('');
   const [generatedMessage, setGeneratedMessage] = useState('');
   const [campaignSaving, setCampaignSaving] = useState(false);
@@ -83,7 +144,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
 
   const createTrackingLink = async () => {
     if (!campaignName.trim() || !campaignSource.trim() || !campaignMessage.trim()) { setError('نام کمپین، منبع تبلیغ و متن پیام را وارد کنید.'); return; }
-    setCampaignSaving(true); setError(null); setNotice(null); setGeneratedLink(''); setGeneratedMessage('');
+    setCampaignSaving(true); setError(null); setNotice(null); setGeneratedLink(''); setGeneratedMessage(''); setGeneratedMessageHtml('');
     try {
       const created = await saveMarketingAdCampaign({ name: campaignName.trim(), message: campaignMessage.trim() });
       const url = new URL('/login', window.location.origin);
@@ -92,46 +153,31 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       url.searchParams.set('utm_campaign', 'roniya_ads');
       url.searchParams.set('utm_content', created.id);
       const link = url.toString();
-      // Replace the first URL with the campaign login URL.
-      const existingUrl = /(?:https?:\/\/|www\.)[^\s<>"']+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/i;
-      const match = campaignMessage.match(existingUrl);
-      const channelUrl = 'https://t.me/RoniyaAnalyzer';
-      const channelLabel = '🔹 عضویت در کانال تلگرام رونیا:';
-      const loginBlock = '🔗 ورود به نرم‌افزار رونیا:\n' + link;
-      let finalMessage = campaignMessage.trimEnd();
-
-      if (match && typeof match.index === 'number') {
-        const rawUrl = match[0];
-        const trailing = rawUrl.match(/[),.!?،؛]+$/)?.[0] || '';
-        finalMessage = campaignMessage.slice(0, match.index) + link + trailing + campaignMessage.slice(match.index + rawUrl.length);
-      } else {
-        const channelLabelIndex = finalMessage.indexOf('عضویت در کانال تلگرام رونیا');
-        if (channelLabelIndex >= 0) {
-          const lineStart = finalMessage.lastIndexOf('\n', channelLabelIndex) + 1;
-          finalMessage = finalMessage.slice(0, lineStart) + loginBlock + '\n\n' + finalMessage.slice(lineStart);
-        } else {
-          finalMessage = loginBlock + (finalMessage ? '\n\n' + finalMessage : '');
-        }
-      }
-
-      // Ensure the channel invitation and its URL are present; reuse an existing label if supplied.
-      if (!/https?:\/\/t\.me\/RoniyaAnalyzer(?:[/?#][^\s]*)?/i.test(finalMessage)) {
-        const channelLabelIndex = finalMessage.indexOf('عضویت در کانال تلگرام رونیا');
-        if (channelLabelIndex >= 0) {
-          const lineEnd = finalMessage.indexOf('\n', channelLabelIndex);
-          const insertAt = lineEnd >= 0 ? lineEnd + 1 : finalMessage.length;
-          const prefix = lineEnd >= 0 ? '' : '\n';
-          finalMessage = finalMessage.slice(0, insertAt) + prefix + channelUrl + (insertAt < finalMessage.length ? '\n' : '') + finalMessage.slice(insertAt);
-        } else {
-          finalMessage = finalMessage.trimEnd() + '\n\n' + channelLabel + '\n' + channelUrl;
-        }
-      }
-      finalMessage = normalizeTelegramMessage(finalMessage);
-      await saveMarketingAdCampaign({ id: created.id, name: campaignName.trim(), message: finalMessage });
-      setGeneratedLink(link); setGeneratedMessage(finalMessage);
+      const finalMessageHtml = buildTelegramMessageHtml(campaignMessage, link);
+      const finalMessage = richTextToPlainText(finalMessageHtml);
+      await saveMarketingAdCampaign({ id: created.id, name: campaignName.trim(), message: finalMessageHtml });
+      setGeneratedLink(link); setGeneratedMessage(finalMessage); setGeneratedMessageHtml(finalMessageHtml);
       setNotice('لینک رهگیری اختصاصی ساخته شد. آن را در جایگاه موردنظر ثبت کنید.');
     } catch (e) { setError(e instanceof Error ? e.message : 'ساخت لینک رهگیری ناموفق بود.'); }
     finally { setCampaignSaving(false); }
+  };
+  const copyRichText = async (html: string, plainText: string) => {
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && window.isSecureContext) {
+        const item = new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([plainText], { type: 'text/plain' }),
+        });
+        await navigator.clipboard.write([item]);
+        setError(null);
+        setNotice('متن قالب‌بندی‌شده برای تلگرام کپی شد.');
+        return;
+      }
+    } catch {
+      // Use plain text fallback when rich clipboard is unavailable.
+    }
+    await copyText(plainText, 'متن ساده پیام');
+    setNotice('قالب‌بندی غنی در این مرورگر پشتیبانی نشد؛ متن ساده کپی شد.');
   };
   const copyText = async (value: string, label: string) => {
     try {
@@ -199,18 +245,32 @@ const AdminMarketingAttributionPanel: React.FC = () => {
         <label className="block text-sm font-medium">نام کمپین / کانال / سایت<input value={campaignName} onChange={e => setCampaignName(e.target.value)} maxLength={120} placeholder="مثلاً تبلیغ در سایت نمونه" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3" /></label>
         <label className="block text-sm font-medium">منبع تبلیغ (utm_source)<input value={campaignSource} onChange={e => setCampaignSource(e.target.value)} maxLength={100} placeholder="مثلاً کانال بورس یا سایت خبری" dir="rtl" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3 text-right" /></label>
       </div>
-      <label className="block text-sm font-medium">متن پیام تبلیغات<textarea value={campaignMessage} onChange={e => setCampaignMessage(e.target.value)} rows={5} maxLength={5000} placeholder="متن پیام تبلیغاتی را وارد کنید…" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3" /></label>
+      <div className="block text-sm font-medium">متن پیام تبلیغات
+        <div className="mt-2 flex items-center gap-2 rounded-t-xl border border-[var(--card-border-color)] border-b-0 p-2">
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => document.execCommand('bold')} className="rounded-lg border px-3 py-1 font-bold" aria-label="بولد">B</button>
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => document.execCommand('italic')} className="rounded-lg border px-3 py-1 italic" aria-label="ایتالیک">I</button>
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => document.execCommand('underline')} className="rounded-lg border px-3 py-1 underline" aria-label="زیرخط">U</button>
+          <span className="text-xs text-gray-500">قالب‌بندی متن هنگام ورود یا چسباندن حفظ می‌شود.</span>
+        </div>
+        <div contentEditable suppressContentEditableWarning onInput={e => setCampaignMessage(sanitizeRichTextHtml(e.currentTarget.innerHTML))} onPaste={e => {
+          e.preventDefault();
+          const html = e.clipboardData.getData('text/html');
+          const plain = e.clipboardData.getData('text/plain');
+          document.execCommand('insertHTML', false, html ? sanitizeRichTextHtml(html) : plain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>'));
+          setCampaignMessage(sanitizeRichTextHtml((e.currentTarget as HTMLDivElement).innerHTML));
+        }} dir="auto" className="min-h-[150px] w-full rounded-b-xl border border-[var(--card-border-color)] bg-transparent p-3 leading-8 focus:outline-none focus:ring-2 focus:ring-cyan-500" />
+      </div>
       <div className="flex justify-end"><button type="button" onClick={() => void createTrackingLink()} disabled={campaignSaving} className="rounded-xl bg-cyan-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50">{campaignSaving ? 'در حال ساخت لینک…' : 'ساخت لینک اختصاصی و ذخیره پیام'}</button></div>
       {generatedLink && <div className="space-y-4 rounded-xl border border-cyan-200 bg-cyan-50/60 p-4 dark:bg-cyan-950/20">
         <div className="space-y-2"><label className="block text-sm font-semibold">لینک رهگیری اختصاصی<textarea readOnly value={generatedLink} rows={2} dir="ltr" className="mt-2 w-full rounded-lg border border-cyan-200 bg-white p-3 text-left text-sm text-gray-800" /></label><button type="button" onClick={() => void copyText(generatedLink, 'لینک رهگیری')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی لینک</button></div>
         <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">۱. متن نهایی استاندارد تلگرام</h4><button type="button" onClick={() => void copyText(generatedMessage, 'متن نهایی استاندارد تلگرام')} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی متن آماده انتشار</button></div>
-          <textarea readOnly value={generatedMessage} rows={Math.min(18, Math.max(6, generatedMessage.split('\n').length))} dir="auto" className="w-full rounded-lg border border-[var(--card-border-color)] bg-transparent p-3 text-sm leading-8 whitespace-pre-wrap" />
-          <p className="text-xs text-gray-500">فاصله‌گذاری و پاراگراف‌بندی یکدست شده و لینک قبلی با لینک اختصاصی رونیا جایگزین شده است.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">۱. متن نهایی استاندارد تلگرام</h4><button type="button" onClick={() => void copyRichText(generatedMessageHtml, generatedMessage)} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white">کپی متن آماده انتشار</button></div>
+          <div dir="auto" className="w-full rounded-lg border border-[var(--card-border-color)] bg-transparent p-3 text-sm leading-8 whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: generatedMessageHtml }} />
+          <p className="text-xs text-gray-500">قالب‌بندی بولد، ایتالیک و زیرخط حفظ شده است. در صورت پشتیبانی مرورگر، دکمه کپی متن غنی را همراه با قالب‌بندی منتقل می‌کند.</p>
         </div>
         <div className="rounded-xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-4 space-y-3">
           <h4 className="font-bold">۲. پیش‌نمایش پیام تلگرام</h4>
-          <div dir="auto" className="rounded-2xl bg-[#e8f4e8] p-4 text-[15px] leading-8 text-gray-900 shadow-sm dark:bg-slate-800 dark:text-gray-100 whitespace-pre-wrap break-words">{renderTelegramPreview(generatedMessage)}</div>
+          <div dir="auto" className="rounded-2xl bg-[#e8f4e8] p-4 text-[15px] leading-8 text-gray-900 shadow-sm dark:bg-slate-800 dark:text-gray-100 whitespace-pre-wrap break-words"><span dangerouslySetInnerHTML={{ __html: generatedMessageHtml }} /></div>
           <p className="text-xs text-gray-500">این پیش‌نمایش تقریبی است؛ ظاهر نهایی ممکن است با توجه به نسخه و تنظیمات تلگرام کمی متفاوت باشد.</p>
         </div>
         <p className="text-xs text-gray-600 dark:text-gray-300">برای ثبت آمار مستقل، همین لینک را در فیلد لینک جایگاه موردنظر در بخش تنظیم پنج جایگاه تبلیغاتی وارد و ذخیره کنید.</p>
