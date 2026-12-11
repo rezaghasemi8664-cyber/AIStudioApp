@@ -179,12 +179,15 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       for (let index = 0; index < selection.rangeCount; index += 1) previousRanges.push(selection.getRangeAt(index).cloneRange());
     }
     let copiedAsHtml = false;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     try {
+      // Focus first: focusing a contentEditable after selecting its contents can
+      // collapse the selection in Firefox, causing a plain-text/empty clipboard.
+      holder.focus({ preventScroll: true });
       const range = document.createRange();
       range.selectNodeContents(holder);
       selection?.removeAllRanges();
       selection?.addRange(range);
-      holder.focus();
       copiedAsHtml = document.execCommand('copy');
     } catch {
       copiedAsHtml = false;
@@ -192,6 +195,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       selection?.removeAllRanges();
       previousRanges.forEach(range => selection?.addRange(range));
       holder.remove();
+      previouslyFocused?.focus({ preventScroll: true });
     }
     if (copiedAsHtml) {
       setError(null);
