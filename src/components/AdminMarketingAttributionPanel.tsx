@@ -171,10 +171,10 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       switch (element.tagName) {
         case 'B':
         case 'STRONG':
-          return content ? \`**\${content}**\` : '';
+          return content ? '**' + content + '**' : '';
         case 'I':
         case 'EM':
-          return content ? \`__\${content}__\` : '';
+          return content ? '__' + content + '__' : '';
         case 'BR':
           return '\n';
         case 'P':
