@@ -231,7 +231,8 @@ async function analyzeAnnouncements(input) {
   // issuer financial statements and must never consume the limited document
   // extraction slots used by the fundamental scoring engine.
   const monthlyActivity = classified.filter((item) => item.classification.categories.includes('monthly_activity'));
-  const financial = classified.filter((item) => isScoringFinancialStatement(item.announcement));
+  const monthlyActivitySet = new Set(monthlyActivity);
+  const financial = classified.filter((item) => item.classification.financial && !monthlyActivitySet.has(item));
   const documents = await extractFinancialDocuments(financial, { allowLiveFallback: input?.allowDocumentFallback !== false });
   const numericMetrics = aggregateNumericMetrics(documents.filter((item) => item.available && item.scoringEligible));
   const quality = numericDataQuality(numericMetrics);
