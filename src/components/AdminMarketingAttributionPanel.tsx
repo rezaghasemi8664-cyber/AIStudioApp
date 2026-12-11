@@ -92,17 +92,38 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       url.searchParams.set('utm_campaign', 'roniya_ads');
       url.searchParams.set('utm_content', created.id);
       const link = url.toString();
-      // Replace only the first URL in the message, including www. and bare domains.
-      // Keep trailing punctuation outside the URL and leave the rest of the message untouched.
+      // Replace the first URL with the campaign login URL.
       const existingUrl = /(?:https?:\/\/|www\.)[^\s<>"']+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/i;
       const match = campaignMessage.match(existingUrl);
+      const channelUrl = 'https://t.me/RoniyaAnalyzer';
+      const channelLabel = '🔹 عضویت در کانال تلگرام رونیا:';
+      const loginBlock = '🔗 ورود به نرم‌افزار رونیا:\n' + link;
       let finalMessage = campaignMessage.trimEnd();
+
       if (match && typeof match.index === 'number') {
         const rawUrl = match[0];
         const trailing = rawUrl.match(/[),.!?،؛]+$/)?.[0] || '';
         finalMessage = campaignMessage.slice(0, match.index) + link + trailing + campaignMessage.slice(match.index + rawUrl.length);
       } else {
-        finalMessage = finalMessage + '\n\n' + link;
+        const channelLabelIndex = finalMessage.indexOf('عضویت در کانال تلگرام رونیا');
+        if (channelLabelIndex >= 0) {
+          const lineStart = finalMessage.lastIndexOf('\n', channelLabelIndex) + 1;
+          finalMessage = finalMessage.slice(0, lineStart) + loginBlock + '\n\n' + finalMessage.slice(lineStart);
+        } else {
+          finalMessage = loginBlock + (finalMessage ? '\n\n' + finalMessage : '');
+        }
+      }
+
+      // Ensure the channel invitation and its URL are present; reuse an existing label if supplied.
+      if (!/https?:\/\/t\.me\/RoniyaAnalyzer(?:[/?#][^\s]*)?/i.test(finalMessage)) {
+        const channelLabelIndex = finalMessage.indexOf('عضویت در کانال تلگرام رونیا');
+        if (channelLabelIndex >= 0) {
+          const lineEnd = finalMessage.indexOf('\n', channelLabelIndex);
+          const insertAt = lineEnd >= 0 ? lineEnd + 1 : finalMessage.length;
+          finalMessage = finalMessage.slice(0, insertAt) + channelUrl + (insertAt < finalMessage.length ? '\n' : '') + finalMessage.slice(insertAt);
+        } else {
+          finalMessage = finalMessage.trimEnd() + '\n\n' + channelLabel + '\n' + channelUrl;
+        }
       }
       finalMessage = normalizeTelegramMessage(finalMessage);
       await saveMarketingAdCampaign({ id: created.id, name: campaignName.trim(), message: finalMessage });
