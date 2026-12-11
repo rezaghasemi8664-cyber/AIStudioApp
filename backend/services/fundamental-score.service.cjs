@@ -1,7 +1,7 @@
 'use strict';
 
 function numberOrNull(value) {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -36,6 +36,115 @@ const MIN_FUNDAMENTAL_SCORE_COVERAGE = 0.6;
 const EXPECTED_SCORE_COMPONENTS = 5;
 const NEUTRAL_MISSING_COMPONENT_SCORE = 10;
 
+// Conservative plausibility bounds are used as extraction/data-quality guards,
+// not as claims that every company must operate inside these profitability bands.
+const MAX_ABSOLUTE_PROFIT_MARGIN = 1;
+const MAX_ABSOLUTE_ROE = 2;
+
+function assessFundamentalDataQuality(metrics) {
+  const revenue = numberOrNull(metrics?.revenue?.value);
+  const operatingProfit = numberOrNull(metrics?.operatingProfit?.value);
+  const netProfit = numberOrNull(metrics?.netProfit?.value);
+  const assets = numberOrNull(metrics?.assets?.value);
+  const liabilities = numberOrNull(metrics?.liabilities?.value);
+  const equity = numberOrNull(metrics?.equity?.value);
+  const errors = [];
+  const warnings = [];
+
+  if (revenue != null && revenue <= 0) {
+    errors.push({
+      code: 'REVENUE_NOT_POSITIVE',
+      message: 'درآمد صفر یا منفی است؛ نسبت‌های سودآوری بر مبنای این مقدار قابل اتکا نیستند.',
+      metrics: ['revenue'],
+    });
+  }
+
+  if (revenue > 0 && netProfit != null) {
+    const margin = netProfit / revenue;
+    if (!Number.isFinite(margin) || Math.abs(margin) > MAX_ABSOLUTE_PROFIT_MARGIN) {
+      errors.push({
+        code: 'NET_MARGIN_OUT_OF_RANGE',
+        message: 'نسبت سود خالص به درآمد خارج از بازه قابل قبول کنترل کیفیت است؛ احتمال خطای استخراج یا ناسازگاری واحدها وجود دارد.',
+        metrics: ['netProfit', 'revenue'],
+        value: margin,
+      });
+    }
+  }
+
+  if (revenue > 0 && operatingProfit != null) {
+    const margin = operatingProfit / revenue;
+    if (!Number.isFinite(margin) || Math.abs(margin) > MAX_ABSOLUTE_PROFIT_MARGIN) {
+      errors.push({
+        code: 'OPERATING_MARGIN_OUT_OF_RANGE',
+        message: 'حاشیه سود عملیاتی خارج از بازه قابل قبول کنترل کیفیت است.',
+        metrics: ['operatingProfit', 'revenue'],
+        value: margin,
+      });
+    }
+  }
+
+  if (assets != null && assets <= 0) {
+    errors.push({
+      code: 'ASSETS_NOT_POSITIVE',
+      message: 'جمع دارایی‌ها باید مثبت باشد.',
+      metrics: ['assets'],
+    });
+  }
+
+  if (liabilities != null && liabilities < 0) {
+    errors.push({
+      code: 'NEGATIVE_LIABILITIES',
+      message: 'جمع بدهی‌ها منفی است و نیازمند بررسی منبع یا واحد داده است.',
+      metrics: ['liabilities'],
+    });
+  }
+
+  if (assets > 0 && liabilities >= 0) {
+    const debtRatio = liabilities / assets;
+    if (!Number.isFinite(debtRatio) || debtRatio > 1.5) {
+      errors.push({
+        code: 'DEBT_RATIO_OUT_OF_RANGE',
+        message: 'نسبت بدهی به دارایی از حد کنترل کیفیت عبور کرده است.',
+        metrics: ['liabilities', 'assets'],
+        value: debtRatio,
+      });
+    } else if (debtRatio > 0.9) {
+      warnings.push({
+        code: 'HIGH_LEVERAGE',
+        message: 'نسبت بدهی به دارایی بیش از ۹۰٪ است؛ ریسک اهرمی بالا باید در ارزیابی لحاظ شود.',
+        metrics: ['liabilities', 'assets'],
+        value: debtRatio,
+      });
+    }
+  }
+
+  if (equity != null && equity < 0) {
+    warnings.push({
+      code: 'NEGATIVE_EQUITY',
+      message: 'حقوق مالکانه منفی است؛ وضعیت سرمایه شرکت نیازمند بررسی ویژه است.',
+      metrics: ['equity'],
+    });
+  }
+
+  if (equity > 0 && netProfit != null) {
+    const roe = netProfit / equity;
+    if (!Number.isFinite(roe) || Math.abs(roe) > MAX_ABSOLUTE_ROE) {
+      errors.push({
+        code: 'ROE_OUT_OF_RANGE',
+        message: 'بازده حقوق مالکانه خارج از بازه قابل قبول کنترل کیفیت است؛ احتمال ناسازگاری واحد یا استخراج وجود دارد.',
+        metrics: ['netProfit', 'equity'],
+        value: roe,
+      });
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+  };
+}
+
 function calculateFundamentalScore(metrics) {
   const revenue = numberOrNull(metrics?.revenue?.value);
   const operatingProfit = numberOrNull(metrics?.operatingProfit?.value);
@@ -44,12 +153,25 @@ function calculateFundamentalScore(metrics) {
   const liabilities = numberOrNull(metrics?.liabilities?.value);
   const equity = numberOrNull(metrics?.equity?.value);
   const eps = numberOrNull(metrics?.eps?.value);
+  const dataQuality = assessFundamentalDataQuality(metrics);
   const components = [];
 
   const add = (key, label, score, max, value, reason) => {
     if (score == null) return;
     components.push({ key, label, score, max, value, reason, source: null });
   };
+
+  // Invalid filing-level values must never produce a numerical recommendation score.
+  if (!dataQuality.valid) {
+    return {
+      score: null,
+      status: 'invalid-data',
+      coverage: 0,
+      components,
+      dataQuality,
+      reason: 'به دلیل ناسازگاری یا نامعتبر بودن داده‌های بنیادی، امتیاز صادر نشد؛ ابتدا منبع و واحد مقادیر باید اصلاح شود.',
+    };
+  }
 
   if (revenue > 0 && netProfit != null) {
     const margin = netProfit / revenue;
@@ -121,7 +243,8 @@ function calculateFundamentalScore(metrics) {
       status: 'insufficient-data',
       coverage,
       components,
-      reason: '\u062f\u0627\u062f\u0647 \u0639\u062f\u062f\u06cc \u0645\u0639\u062a\u0628\u0631 \u0628\u0631\u0627\u06cc \u0645\u062d\u0627\u0633\u0628\u0647 \u0627\u0645\u062a\u06cc\u0627\u0632 \u0628\u0646\u06cc\u0627\u062f\u06cc \u06a9\u0627\u0641\u06cc \u0646\u06cc\u0633\u062a\u061b \u067e\u0648\u0634\u0634 \u062f\u0627\u062f\u0647\u200c\u0647\u0627 \u0628\u0647 \u062d\u062f\u0627\u0642\u0644 \u0644\u0627\u0632\u0645 \u0646\u0631\u0633\u06cc\u062f\u0647 \u0627\u0633\u062a.',
+      dataQuality,
+      reason: 'داده عددی معتبر برای محاسبه امتیاز بنیادی کافی نیست؛ پوشش داده‌ها به حداقل لازم نرسیده است.',
     };
   }
 
@@ -139,8 +262,14 @@ function calculateFundamentalScore(metrics) {
     status: 'calculated',
     coverage,
     components,
+    dataQuality,
     reason: buildFundamentalReason(components, score),
   };
 }
 
-module.exports = { calculateFundamentalScore, MIN_FUNDAMENTAL_SCORE_COVERAGE, EXPECTED_SCORE_COMPONENTS };
+module.exports = {
+  calculateFundamentalScore,
+  assessFundamentalDataQuality,
+  MIN_FUNDAMENTAL_SCORE_COVERAGE,
+  EXPECTED_SCORE_COMPONENTS,
+};
