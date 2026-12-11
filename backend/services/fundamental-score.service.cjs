@@ -1,6 +1,7 @@
 'use strict';
 
 function numberOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -30,6 +31,10 @@ function buildFundamentalReason(components, score) {
 
   return `امتیاز بنیادی ${score} از ۱۰۰ محاسبه شد. ${details.join(' ')}`;
 }
+
+const MIN_FUNDAMENTAL_SCORE_COVERAGE = 0.6;
+const EXPECTED_SCORE_COMPONENTS = 5;
+const NEUTRAL_MISSING_COMPONENT_SCORE = 10;
 
 function calculateFundamentalScore(metrics) {
   const revenue = numberOrNull(metrics?.revenue?.value);
@@ -109,27 +114,33 @@ function calculateFundamentalScore(metrics) {
     }
   }
 
-  if (components.length < 2) {
+  const coverage = Number((components.length / EXPECTED_SCORE_COMPONENTS).toFixed(2));
+  if (coverage < MIN_FUNDAMENTAL_SCORE_COVERAGE) {
     return {
       score: null,
       status: 'insufficient-data',
-      coverage: Number((components.length / 5).toFixed(2)),
+      coverage,
       components,
-      reason: 'داده عددی معتبر برای محاسبه امتیاز بنیادی کافی نیست.',
+      reason: '\u062f\u0627\u062f\u0647 \u0639\u062f\u062f\u06cc \u0645\u0639\u062a\u0628\u0631 \u0628\u0631\u0627\u06cc \u0645\u062d\u0627\u0633\u0628\u0647 \u0627\u0645\u062a\u06cc\u0627\u0632 \u0628\u0646\u06cc\u0627\u062f\u06cc \u06a9\u0627\u0641\u06cc \u0646\u06cc\u0633\u062a\u061b \u067e\u0648\u0634\u0634 \u062f\u0627\u062f\u0647\u200c\u0647\u0627 \u0628\u0647 \u062d\u062f\u0627\u0642\u0644 \u0644\u0627\u0632\u0645 \u0646\u0631\u0633\u06cc\u062f\u0647 \u0627\u0633\u062a.',
     };
   }
 
-  const maxScore = components.reduce((sum, item) => sum + item.max, 0);
   const rawScore = components.reduce((sum, item) => sum + item.score, 0);
-  const score = Math.max(0, Math.min(100, Math.round((rawScore / maxScore) * 100)));
+  const missingComponents = EXPECTED_SCORE_COMPONENTS - components.length;
+  // Missing financial dimensions receive a neutral midpoint, never disappear
+  // from the denominator. This prevents a tiny, unusually strong sample from
+  // becoming an unjustified 100/100 score.
+  const adjustedScore = (rawScore + missingComponents * NEUTRAL_MISSING_COMPONENT_SCORE) /
+    (EXPECTED_SCORE_COMPONENTS * 20) * 100;
+  const score = Math.max(0, Math.min(100, Math.round(adjustedScore)));
 
   return {
     score,
     status: 'calculated',
-    coverage: Number((components.length / 5).toFixed(2)),
+    coverage,
     components,
     reason: buildFundamentalReason(components, score),
   };
 }
 
-module.exports = { calculateFundamentalScore };
+module.exports = { calculateFundamentalScore, MIN_FUNDAMENTAL_SCORE_COVERAGE, EXPECTED_SCORE_COMPONENTS };

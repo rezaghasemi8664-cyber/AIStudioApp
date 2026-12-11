@@ -155,14 +155,17 @@ describe('valuable symbols freshness guards', () => {
 
   test('requires a dated, positive Codal financial report and rejects expired reports', () => {
     const now = new Date('2026-10-12T08:00:00.000Z');
-    const metrics = { eps: 10, netProfit: 100, revenue: 500 };
+    const metrics = { eps: 10, netProfit: 100, revenue: 500, operatingProfit: 120, assets: 800, liabilities: 300, equity: 500 };
     expect(engine.analyzeFundamental([{ financialMetrics: metrics, publishDate: null }], now)).toBeNull();
     expect(engine.analyzeFundamental([{
       financialMetrics: metrics, publishDate: '2024-01-01', title: 'Old report'
     }], now)).toBeNull();
     expect(engine.analyzeFundamental([{
       financialMetrics: metrics, publishDate: '2026-10-01', title: 'Recent report'
-    }], now)).toMatchObject({ source: 'codal', reportTitle: 'Recent report', eps: 10 });
+    }], now)).toMatchObject({ source: 'codal', reportTitle: 'Recent report', eps: 10, scoreStatus: 'calculated', scoreCoverage: 1, scoringMethod: 'shared-fundamental-score-v2' });
+    expect(engine.analyzeFundamental([{
+      financialMetrics: { eps: 10, netProfit: 100 }, publishDate: '2026-10-01'
+    }], now)).toBeNull();
   });
 
 
@@ -210,6 +213,17 @@ describe('valuable symbols freshness guards', () => {
         link_pdf: reports[0].pdfUrl
       })]
     });
+  });
+
+  test('rejects extracted fundamental scores below the minimum coverage threshold', async () => {
+    fundamentalAnalysis.analyzeAnnouncements.mockResolvedValue({
+      score: 100, scoreStatus: 'calculated', scoreCoverage: 0.4,
+      numericData: { metrics: { eps: { value: 100 }, netProfit: { value: 1000 } } },
+      financialDocuments: [{ available: true, announcement: { title: 'Financial report', publishDate: '1405/07/01' }, metrics: { eps: { value: 100 }, netProfit: { value: 1000 } } }]
+    });
+    await expect(engine.analyzeFundamentalWithDocuments([{
+      title: 'Financial report', publishDate: '1405/07/01', excelUrl: 'https://excel.codal.ir/report.xlsx', financialMetrics: {}
+    }], new Date('2026-10-12T08:00:00.000Z'))).resolves.toBeNull();
   });
 
   test('does not download or score financial documents older than the Codal freshness limit', async () => {
