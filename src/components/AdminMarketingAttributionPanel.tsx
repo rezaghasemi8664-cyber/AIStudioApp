@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
 import {
   getMarketingAttributionReport, getMarketingAdSlots, saveMarketingAdSlot, deleteMarketingAdArchive,
   saveMarketingAdCampaign,
@@ -38,14 +38,36 @@ const sanitizeRichTextHtml = (html: string) => {
     });
   };
   clean(doc.body);
-  return doc.body.innerHTML.replace(/<div>/gi, '<p>').replace(/<\/div>/gi, '</p>');
+  return doc.body.innerHTML;
 };
 
 const richTextToPlainText = (html: string) => {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc.querySelectorAll('br').forEach(node => node.replaceWith('\n'));
-  doc.querySelectorAll('p,div').forEach(node => node.append('\n'));
-  return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+  const blockTags = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE']);
+  const render = (parent: ParentNode): string => {
+    const segments: string[] = [];
+    let inline = '';
+    const flush = () => {
+      const value = inline.replace(/[ \t]+\n/g, '\n').trim();
+      if (value) segments.push(value);
+      inline = '';
+    };
+    Array.from(parent.childNodes).forEach(child => {
+      if (child.nodeType === Node.TEXT_NODE) inline += child.textContent || '';
+      else if (child.nodeType === Node.ELEMENT_NODE) {
+        const element = child as HTMLElement;
+        if (element.tagName === 'BR') inline += '\n';
+        else if (blockTags.has(element.tagName)) {
+          flush();
+          const block = render(element);
+          if (block) segments.push(block);
+        } else inline += render(element);
+      }
+    });
+    flush();
+    return segments.join('\n\n');
+  };
+  return render(doc.body).replace(/\n{3,}/g, '\n\n').trim();
 };
 
 const buildTelegramMessageHtml = (sourceHtml: string, link: string) => {
@@ -162,97 +184,100 @@ const AdminMarketingAttributionPanel: React.FC = () => {
     finally { setCampaignSaving(false); }
   };
   const copyRichText = async (html: string, plainText: string) => {
-    // Normalize block spacing before writing to the clipboard. Telegram Desktop
-    // consumes text/html, while Telegram Web and some mobile clients may prefer
-    // text/plain; both representations therefore need explicit paragraph breaks.
-    const clipboardHtml = (() => {
-      const sanitized = sanitizeRichTextHtml(html)
-        .replace(/<strong\b/gi, '<b').replace(/<\/strong>/gi, '</b>')
-        .replace(/<em\b/gi, '<i').replace(/<\/em>/gi, '</i>');
-      const parsed = new DOMParser().parseFromString(sanitized, 'text/html');
-      parsed.body.querySelectorAll('p, div, li, blockquote').forEach((node) => {
-        const element = node as HTMLElement;
-        element.style.display = 'block';
-        element.style.margin = '0 0 1em 0';
-        element.style.padding = '0';
-        element.style.whiteSpace = 'normal';
-      });
-      return parsed.body.innerHTML;
-    })();
-
-    const paragraphPlainText = (() => {
-      const parsed = new DOMParser().parseFromString(clipboardHtml, 'text/html');
-      const blockTags = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE']);
-      const walk = (node: Node): string => {
-        if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
-        if (!(node instanceof HTMLElement)) return Array.from(node.childNodes).map(walk).join('');
-        if (node.tagName === 'BR') return '\n';
-        const content = Array.from(node.childNodes).map(walk).join('');
-        return blockTags.has(node.tagName) ? content.trim() + '\n\n' : content;
+    const parsed = new DOMParser().parseFromString(sanitizeRichTextHtml(html), 'text/html');
+    parsed.body.querySelectorAll('p, div, li, blockquote').forEach(node => {
+      const element = node as HTMLElement;
+      element.style.display = 'block';
+      element.style.margin = '0 0 12pt 0';
+      element.style.padding = '0';
+    });
+    const clipboardFragment = parsed.body.innerHTML;
+    const clipboardHtml = '<!doctype html><html><head><meta charset="utf-8"></head><body><!--StartFragment-->' +
+      clipboardFragment + '<!--EndFragment--></body></html>';
+    const blockTags = new Set(['P', 'DIV', 'LI', 'BLOCKQUOTE']);
+    const render = (parent: ParentNode): string => {
+      const segments: string[] = [];
+      let inline = '';
+      const flush = () => {
+        const value = inline.replace(/[ \t]+\n/g, '\n').trim();
+        if (value) segments.push(value);
+        inline = '';
       };
-      const fromHtml = Array.from(parsed.body.childNodes).map(walk).join('')
-        .replace(/[ \t]+\n/g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-      return fromHtml || plainText.replace(/\n{3,}/g, '\n\n').trim();
-    })();
+      Array.from(parent.childNodes).forEach(child => {
+        if (child.nodeType === Node.TEXT_NODE) inline += child.textContent || '';
+        else if (child.nodeType === Node.ELEMENT_NODE) {
+          const element = child as HTMLElement;
+          if (element.tagName === 'BR') inline += '\n';
+          else if (blockTags.has(element.tagName)) {
+            flush();
+            const block = render(element);
+            if (block) segments.push(block);
+          } else inline += render(element);
+        }
+      });
+      flush();
+      return segments.join('\n\n');
+    };
+    const normalizedPlainText = (render(parsed.body) || plainText)
+      .replace(/\n{3,}/g, '\n\n').trim().replace(/\n/g, '\r\n');
 
-    // Prefer the standards-based rich clipboard API. It exposes both HTML and
-    // plain text so desktop/mobile Telegram can choose the format they support.
-    try {
-      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && window.isSecureContext) {
-        const item = new ClipboardItem({
-          'text/html': new Blob([clipboardHtml], { type: 'text/html' }),
-          'text/plain': new Blob([paragraphPlainText], { type: 'text/plain' }),
-        });
-        await navigator.clipboard.write([item]);
-        setError(null);
-        setNotice('متن با قالب‌بندی و فاصله پاراگراف‌ها کپی شد؛ در صورت پشتیبانی تلگرام، بولد نیز حفظ می‌شود.');
-        return;
-      }
-    } catch {
-      // Firefox and some mobile browsers may deny rich Clipboard API writes.
-    }
-
-    // Native selection copy is the compatibility path. Use real block elements
-    // with explicit margins rather than pre-wrap, which can collapse spacing in
-    // applications that import the clipboard HTML fragment.
+    // Explicitly write both formats; execCommand success alone is not proof of rich copy.
     const holder = document.createElement('div');
     holder.contentEditable = 'true';
+    holder.tabIndex = -1;
     holder.setAttribute('aria-hidden', 'true');
-    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;white-space:normal;';
-    holder.innerHTML = clipboardHtml;
+    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;min-height:1px;opacity:0.01;white-space:normal;';
+    holder.innerHTML = clipboardFragment;
     document.body.appendChild(holder);
     const selection = window.getSelection();
     const previousRanges: Range[] = [];
-    if (selection) {
-      for (let index = 0; index < selection.rangeCount; index += 1) previousRanges.push(selection.getRangeAt(index).cloneRange());
-    }
+    if (selection) for (let i = 0; i < selection.rangeCount; i += 1) previousRanges.push(selection.getRangeAt(i).cloneRange());
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    let copiedAsHtml = false;
+    let wroteClipboardFormats = false;
+    const handleCopy = (event: ClipboardEvent) => {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData('text/html', clipboardHtml);
+      event.clipboardData.setData('text/plain', normalizedPlainText);
+      event.preventDefault();
+      wroteClipboardFormats = true;
+    };
     try {
+      document.addEventListener('copy', handleCopy, true);
       holder.focus({ preventScroll: true });
       const range = document.createRange();
       range.selectNodeContents(holder);
       selection?.removeAllRanges();
       selection?.addRange(range);
-      copiedAsHtml = document.execCommand('copy');
+      document.execCommand('copy');
     } catch {
-      copiedAsHtml = false;
+      wroteClipboardFormats = false;
     } finally {
+      document.removeEventListener('copy', handleCopy, true);
       selection?.removeAllRanges();
       previousRanges.forEach(range => selection?.addRange(range));
       holder.remove();
       previouslyFocused?.focus({ preventScroll: true });
     }
-    if (copiedAsHtml) {
+    if (wroteClipboardFormats) {
       setError(null);
-      setNotice('متن با قالب‌بندی و فاصله پاراگراف‌ها کپی شد؛ حفظ بولد به پشتیبانی برنامه مقصد بستگی دارد.');
+      setNotice('متن همراه با قالب‌بندی بولد و فاصله پاراگراف‌ها کپی شد.');
       return;
     }
-
-    await copyText(paragraphPlainText, 'متن ساده با فاصله پاراگراف‌ها');
-    setNotice('مرورگر کپی قالب‌بندی‌شده را پشتیبانی نکرد؛ متن ساده با فاصله پاراگراف‌ها کپی شد.');
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && window.isSecureContext) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([clipboardHtml], { type: 'text/html' }),
+          'text/plain': new Blob([normalizedPlainText], { type: 'text/plain' }),
+        })]);
+        setError(null);
+        setNotice('متن همراه با قالب‌بندی و فاصله پاراگراف‌ها کپی شد.');
+        return;
+      }
+    } catch {
+      // Fall through to an honest plain-text fallback.
+    }
+    await copyText(normalizedPlainText, 'متن ساده با فاصله پاراگراف‌ها');
+    setNotice('مرورگر کپی قالب‌بندی‌شده را نپذیرفت؛ فقط متن ساده کپی شد.');
   };
   const copyText = async (value: string, label: string) => {
     try {
@@ -263,7 +288,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
         return;
       }
     } catch {
-      // Fall through to the legacy copy path for iOS and embedded browsers.
+      // Fall through to the legacy copy path for older browsers.
     }
     try {
       const textarea = document.createElement('textarea');
