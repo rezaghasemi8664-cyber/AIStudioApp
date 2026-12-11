@@ -171,22 +171,22 @@ const AdminMarketingAttributionPanel: React.FC = () => {
       switch (element.tagName) {
         case 'B':
         case 'STRONG':
-          return content ? `**${content}**` : '';
+          return content ? \`**\${content}**\` : '';
         case 'I':
         case 'EM':
-          return content ? `__${content}__` : '';
+          return content ? \`__\${content}__\` : '';
         case 'BR':
-          return '\\n';
+          return '\n';
         case 'P':
         case 'DIV':
-          return content + '\\n\\n';
+          return content + '\n\n';
         default:
           return content;
       }
     };
     return Array.from(doc.body.childNodes).map(render).join('')
-      .replace(/[ \\t]+\\n/g, '\\n')
-      .replace(/\\n{3,}/g, '\\n\\n')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
       .trim();
   };
 
