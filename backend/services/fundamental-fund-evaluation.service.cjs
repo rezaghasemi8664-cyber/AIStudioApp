@@ -74,8 +74,12 @@ function analyzeFundFundamental(row) {
   if (depth) components.push({ key: 'marketDepth', score: depth.score, weight: 0.15, spreadPercent: depth.spreadPercent });
   else missingMetrics.push('ORDER_BOOK_DEPTH_UNAVAILABLE');
 
+  // NAV per unit is the indispensable valuation anchor for a fund's
+  // fundamental score. Liquidity and order-book depth describe tradability,
+  // not fair value; never redistribute the missing NAV weight to them.
+  const hasNavValuation = components.some(component => component.key === 'navPremiumDiscount');
   const totalWeight = components.reduce((sum, component) => sum + component.weight, 0);
-  const score = totalWeight > 0
+  const score = hasNavValuation && totalWeight > 0
     ? Math.round(components.reduce((sum, component) => sum + component.score * component.weight, 0) / totalWeight)
     : null;
   const scoreCoverage = Number((components.length / 3).toFixed(2));
@@ -89,9 +93,11 @@ function analyzeFundFundamental(row) {
     scoringMethod: 'nav-liquidity-market-depth-v1',
     components,
     missingMetrics,
-    note: score === null
-      ? 'داده بنیادی اختصاصی صندوق در اسنپ‌شات موجود نیست؛ به‌دلیل نبود داده، صندوق رد نشده و امتیاز کل بر پایه ارزیابی تکنیکال باقی می‌ماند.'
-      : 'امتیاز صندوق فقط از شاخص‌های اختصاصی موجود محاسبه شده و وزن شاخص‌های مفقود بین شاخص‌های موجود بازتوزیع شده است.'
+    note: !hasNavValuation
+      ? 'به‌دلیل نبود NAV معتبر به‌ازای هر واحد، امتیاز بنیادی صادر نمی‌شود؛ نقدشوندگی و عمق بازار فقط شاخص‌های تکمیلی هستند و جایگزین ارزش‌گذاری NAV نیستند. صندوق از ارزیابی تکنیکال حذف نمی‌شود.'
+      : score === null
+        ? 'داده بنیادی اختصاصی صندوق برای محاسبه امتیاز کافی نیست؛ صندوق از ارزیابی تکنیکال حذف نمی‌شود.'
+        : 'امتیاز بنیادی صندوق با وجود NAV معتبر و بر اساس شاخص‌های موجود محاسبه شده است؛ پوشش داده و شاخص‌های مفقود جداگانه نمایش داده می‌شوند.'
   };
 }
 

@@ -126,6 +126,20 @@ describe('valuable-symbols fundamental rejection diagnostics', () => {
     });
   });
 
+  test('never manufactures a high fundamental score from liquidity and depth when per-unit NAV is missing', () => {
+    const scored = engine.analyzeFundFundamental({
+      lastPrice: 100, value: 80e9, volume: 5_000_000,
+      volumeAvg1m: 1_000_000, tradeCount: 1000,
+      orderBook: { buy: [{ price: 99.9, volume: 10000 }], sell: [{ price: 100.1, volume: 10000 }] }
+    });
+    expect(scored).toMatchObject({
+      accepted: true, score: null, scoreStatus: 'partial', scoreCoverage: 0.67,
+      missingMetrics: ['NAV_PER_UNIT_UNAVAILABLE']
+    });
+    expect(scored.components.map(item => item.key)).toEqual(['liquidity', 'marketDepth']);
+    expect(scored.note).toContain('امتیاز بنیادی صادر نمی‌شود');
+  });
+
   test('returns a structured rejection reason for an issuer with no Codal reports', async () => {
     await expect(engine.analyzeFundamentalWithDocuments([], now, { includeDiagnostics: true }))
       .resolves.toMatchObject({
