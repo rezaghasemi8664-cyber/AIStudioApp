@@ -161,65 +161,41 @@ const AdminMarketingAttributionPanel: React.FC = () => {
     } catch (e) { setError(e instanceof Error ? e.message : 'ساخت لینک رهگیری ناموفق بود.'); }
     finally { setCampaignSaving(false); }
   };
-  const copyRichText = async (html: string, plainText: string) => {
-    // Use the browser's native rich-copy pipeline first. This creates the
-    // CF_HTML clipboard format consumed by desktop apps such as Telegram.
-    const clipboardHtml = sanitizeRichTextHtml(html)
-      .replace(/<strong\b/gi, '<b').replace(/<\/strong>/gi, '</b>')
-      .replace(/<em\b/gi, '<i').replace(/<\/em>/gi, '</i>');
-    const holder = document.createElement('div');
-    holder.contentEditable = 'true';
-    holder.setAttribute('aria-hidden', 'true');
-    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;white-space:pre-wrap;';
-    holder.innerHTML = clipboardHtml;
-    document.body.appendChild(holder);
-    const selection = window.getSelection();
-    const previousRanges: Range[] = [];
-    if (selection) {
-      for (let index = 0; index < selection.rangeCount; index += 1) previousRanges.push(selection.getRangeAt(index).cloneRange());
-    }
-    let copiedAsHtml = false;
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    try {
-      // Focus first: focusing a contentEditable after selecting its contents can
-      // collapse the selection in Firefox, causing a plain-text/empty clipboard.
-      holder.focus({ preventScroll: true });
-      const range = document.createRange();
-      range.selectNodeContents(holder);
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      copiedAsHtml = document.execCommand('copy');
-    } catch {
-      copiedAsHtml = false;
-    } finally {
-      selection?.removeAllRanges();
-      previousRanges.forEach(range => selection?.addRange(range));
-      holder.remove();
-      previouslyFocused?.focus({ preventScroll: true });
-    }
-    if (copiedAsHtml) {
-      setError(null);
-      setNotice('\u0645\u062a\u0646 \u0647\u0645\u0631\u0627\u0647 \u0628\u0627 \u0642\u0627\u0644\u0628\u200c\u0628\u0646\u062f\u06cc \u0628\u0648\u0644\u062f \u0648 \u0633\u0627\u06cc\u0631 \u0642\u0627\u0644\u0628\u200c\u0647\u0627 \u06a9\u067e\u06cc \u0634\u062f.');
-      return;
-    }
-
-    // Secondary rich-text path for browsers that do not support execCommand.
-    try {
-      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && window.isSecureContext) {
-        const item = new ClipboardItem({
-          'text/html': new Blob([clipboardHtml], { type: 'text/html' }),
-          'text/plain': new Blob([plainText], { type: 'text/plain' }),
-        });
-        await navigator.clipboard.write([item]);
-        setError(null);
-        setNotice('\u0645\u062a\u0646 \u0642\u0627\u0644\u0628\u200c\u0628\u0646\u062f\u06cc\u200c\u0634\u062f\u0647 \u0628\u0631\u0627\u06cc \u062a\u0644\u06af\u0631\u0627\u0645 \u06a9\u067e\u06cc \u0634\u062f.');
-        return;
+  const richTextToTelegramWebMarkdown = (html: string) => {
+    const doc = new DOMParser().parseFromString(sanitizeRichTextHtml(html), 'text/html');
+    const render = (node: Node): string => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const element = node as HTMLElement;
+      const content = Array.from(element.childNodes).map(render).join('');
+      switch (element.tagName) {
+        case 'B':
+        case 'STRONG':
+          return content ? `**${content}**` : '';
+        case 'I':
+        case 'EM':
+          return content ? `__${content}__` : '';
+        case 'BR':
+          return '\\n';
+        case 'P':
+        case 'DIV':
+          return content + '\\n\\n';
+        default:
+          return content;
       }
-    } catch {
-      // Continue to the explicit plain-text fallback.
-    }
-    await copyText(plainText, '\u0645\u062a\u0646 \u0633\u0627\u062f\u0647 \u067e\u06cc\u0627\u0645');
-    setNotice('\u0627\u06cc\u0646 \u0645\u0631\u0648\u0631\u06af\u0631 \u0627\u0645\u06a9\u0627\u0646 \u06a9\u067e\u06cc \u0642\u0627\u0644\u0628\u200c\u0628\u0646\u062f\u06cc\u200c\u0634\u062f\u0647 \u0631\u0627 \u0646\u062f\u0627\u062f\u061b \u0641\u0642\u0637 \u0645\u062a\u0646 \u0633\u0627\u062f\u0647 \u06a9\u067e\u06cc \u0634\u062f.');
+    };
+    return Array.from(doc.body.childNodes).map(render).join('')
+      .replace(/[ \\t]+\\n/g, '\\n')
+      .replace(/\\n{3,}/g, '\\n\\n')
+      .trim();
+  };
+
+  const copyRichText = async (html: string, _plainText: string) => {
+    // Telegram Web may discard external clipboard HTML. Copy Telegram's own
+    // Markdown markers as text/plain so its composer can parse bold on send.
+    const telegramText = richTextToTelegramWebMarkdown(html);
+    await copyText(telegramText, 'متن قالب‌بندی‌شده مخصوص Telegram Web');
+    setNotice('متن کپی شد. در Telegram Web ممکن است علامت‌های ** در کادر دیده شوند؛ پس از ارسال، متن به‌صورت بولد نمایش داده می‌شود.');
   };
   const copyText = async (value: string, label: string) => {
     try {
