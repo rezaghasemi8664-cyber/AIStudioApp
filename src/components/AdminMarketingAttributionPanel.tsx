@@ -68,8 +68,16 @@ const buildTelegramMessageHtml = (sourceHtml: string, link: string) => {
     }
   }
   doc.body.querySelectorAll('p,div').forEach(node => {
-    if ((node.textContent || '').includes(loginLabel)) node.remove();
+    const text = node.textContent || '';
+    if (text.includes(loginLabel) || text.includes(channelLabel) || text.includes(channelUrl)) node.remove();
   });
+  const remainingTextNodes = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const channelUrlNodes: Text[] = [];
+  while (remainingTextNodes.nextNode()) {
+    const node = remainingTextNodes.currentNode as Text;
+    if ((node.textContent || '').includes(channelUrl)) channelUrlNodes.push(node);
+  }
+  channelUrlNodes.forEach(node => node.remove());
   const body = doc.body.innerHTML.trim();
   const channelBlock = '<p>' + channelLabel + '<br>' + channelUrl + '</p>';
   const loginBlock = '<p>' + loginLabel + '<br>' + link + '</p>';
