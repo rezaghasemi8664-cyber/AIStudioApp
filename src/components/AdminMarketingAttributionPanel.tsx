@@ -120,7 +120,8 @@ const AdminMarketingAttributionPanel: React.FC = () => {
         if (channelLabelIndex >= 0) {
           const lineEnd = finalMessage.indexOf('\n', channelLabelIndex);
           const insertAt = lineEnd >= 0 ? lineEnd + 1 : finalMessage.length;
-          finalMessage = finalMessage.slice(0, insertAt) + channelUrl + (insertAt < finalMessage.length ? '\n' : '') + finalMessage.slice(insertAt);
+          const prefix = lineEnd >= 0 ? '' : '\n';
+          finalMessage = finalMessage.slice(0, insertAt) + prefix + channelUrl + (insertAt < finalMessage.length ? '\n' : '') + finalMessage.slice(insertAt);
         } else {
           finalMessage = finalMessage.trimEnd() + '\n\n' + channelLabel + '\n' + channelUrl;
         }
