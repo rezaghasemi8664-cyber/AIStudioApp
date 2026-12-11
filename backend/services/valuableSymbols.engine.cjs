@@ -366,6 +366,20 @@ function metricValue(metrics, key) {
     : entry);
 }
 
+function classifyInstrumentForFundamentalEvaluation(row) {
+  const source = row && typeof row === 'object' ? row : {};
+  const textFields = [source.name, source.companyName, source.l30, source.instrumentType,
+    source.instrument_type, source.securityType, source.security_type, source.marketType,
+    source.market_type, source.assetType, source.asset_type]
+    .filter(value => typeof value === 'string').join(' ').replace(/\s+/g, ' ').trim();
+  const explicitFundFlag = [source.isFund, source.isETF, source.isEtf, source.isInvestmentFund]
+    .some(value => value === true || value === 1 || value === '1');
+  const fundType = /fund|etf|investment fund|mutual fund/i.test(textFields) || [String.fromCharCode(0x0635, 0x646, 0x62f, 0x648, 0x642), String.fromCharCode(0x0635, 0x06a9, 0x0648, 0x06a9)].some(keyword => textFields.includes(keyword));
+  return explicitFundFlag || fundType
+    ? { category: 'fund_or_etf', fundamentalApplicable: false, reasonCode: 'FUNDAMENTAL_NOT_APPLICABLE_FOR_FUND' }
+    : { category: 'operating_company_or_unclassified', fundamentalApplicable: true, reasonCode: null };
+}
+
 function buildFundamentalPrecheckDiagnostics(items, now = new Date()) {
   const rows = Array.isArray(items) ? items : [];
   const statementLike = rows.filter(item => {
@@ -516,7 +530,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   if (!marketSession.isOpen && !allowClosedRecovery) return (await getStoredValuableSymbols({ force: true })).results;
   const marketCurrent = await prisma.marketCurrent.findFirst({ orderBy: [{ marketDate: 'desc' }], select: { marketDate: true } });
   const historyMarketDate = marketCurrent?.marketDate || new Date(tehranDateKey(now) + 'T00:00:00.000Z');
-  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, fundamentalRejections: [], fundamentalRejectionOverflow: 0, candidateErrors: 0, persisted: false };
+  const diagnostics = { snapshotId, marketStatus: marketSession.status, marketRows: 0, eligiblePrices: 0, staleOrInvalidPrices: 0, historyRequests: 0, cachedHistoryHits: 0, validHistory: 0, invalidHistory: 0, missingCurrentDayHistory: 0, technicalQualified: 0, invalidTechnical: 0, codalLookups: 0, fundamentalQualified: 0, invalidFundamentals: 0, fundamentalRejections: [], fundamentalRejectionOverflow: 0, fundamentalNotApplicable: 0, fundamentalNotApplicableSymbols: [], candidateErrors: 0, persisted: false };
   // Read the exact verified snapshot being evaluated. Do not truncate the universe
   // through marketSymbolCurrent's row limit or rank candidates by traded value.
   const symbols = await marketSnapshotService.getActiveSymbols();
@@ -548,6 +562,15 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       const technical = analyzeTechnical(history, row.lastPrice);
       if (!technical) { diagnostics.invalidTechnical += 1; continue; }
       diagnostics.technicalQualified += 1;
+      const instrumentClassification = classifyInstrumentForFundamentalEvaluation(row);
+      if (!instrumentClassification.fundamentalApplicable) {
+        diagnostics.fundamentalNotApplicable += 1;
+        if (diagnostics.fundamentalNotApplicableSymbols.length < 250) {
+          diagnostics.fundamentalNotApplicableSymbols.push({ symbol: row.symbol, name: row.name || row.symbol,
+            instrumentCategory: instrumentClassification.category, reasonCode: instrumentClassification.reasonCode });
+        }
+        continue;
+      }
       codalLookups += 1;
       diagnostics.codalLookups = codalLookups;
       // Read the central CODAL snapshot first. If this issuer has no financial
@@ -598,7 +621,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
   const minimumUsableHistory = Math.min(diagnostics.eligiblePrices, Math.max(3, Math.ceil(diagnostics.eligiblePrices * 0.25)));
   const evaluationSucceeded = diagnostics.marketRows > 0 && diagnostics.eligiblePrices >= minimumPriceRows &&
     diagnostics.validHistory >= minimumUsableHistory && diagnostics.candidateErrors === 0 &&
-    (diagnostics.technicalQualified === 0 || diagnostics.fundamentalQualified > 0);
+    (diagnostics.technicalQualified === 0 || diagnostics.fundamentalQualified > 0 || diagnostics.fundamentalNotApplicable > 0);
   if (diagnosticOnly) return { results: rankedResults, diagnostics, evaluationStatus: evaluationSucceeded ? (rankedResults.length ? 'completed_with_results' : 'completed_no_qualified_symbols') : 'insufficient_data_or_partial_failure' };
 
   if (evaluationSucceeded) {
@@ -622,6 +645,6 @@ function getCachedValuableSymbols() {
 module.exports = {
   evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments,
   isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession,
-  buildFundamentalPrecheckDiagnostics,
+  buildFundamentalPrecheckDiagnostics, classifyInstrumentForFundamentalEvaluation,
   calculateWilderRsi, calculateWilderAtr, MAX_SUPPORT_DISTANCE_ATR
 };

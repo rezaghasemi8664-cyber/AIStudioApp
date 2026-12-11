@@ -227,7 +227,11 @@ async function analyzeAnnouncements(input) {
   const announcements = Array.isArray(input && input.announcements) ? input.announcements : [];
   const classified = announcements.map((item) => ({ announcement: item, classification: classifyAnnouncement(item) }));
   const important = classified.filter((item) => item.classification.importance > 0);
-  const financial = classified.filter((item) => item.classification.financial);
+  // Monthly activity reports are useful operating disclosures, but they are not
+  // issuer financial statements and must never consume the limited document
+  // extraction slots used by the fundamental scoring engine.
+  const monthlyActivity = classified.filter((item) => item.classification.categories.includes('monthly_activity'));
+  const financial = classified.filter((item) => isScoringFinancialStatement(item.announcement));
   const documents = await extractFinancialDocuments(financial, { allowLiveFallback: input?.allowDocumentFallback !== false });
   const numericMetrics = aggregateNumericMetrics(documents.filter((item) => item.available && item.scoringEligible));
   const quality = numericDataQuality(numericMetrics);
@@ -239,6 +243,7 @@ async function analyzeAnnouncements(input) {
     announcementCount: announcements.length,
     importantAnnouncementCount: important.length,
     financialAnnouncementCount: financial.length,
+    monthlyActivityAnnouncementCount: monthlyActivity.length,
     announcements: classified,
     financialDocuments: documents,
     numericData: { metrics: numericMetrics, quality },

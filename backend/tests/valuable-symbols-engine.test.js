@@ -92,6 +92,18 @@ describe('valuable-symbols fundamental rejection diagnostics', () => {
     ], now).reasonCode).toBe('FINANCIAL_METRICS_REQUIRE_DOCUMENT_EXTRACTION');
   });
 
+  test('classifies funds and ETFs as not applicable to operating-company fundamentals', () => {
+    expect(engine.classifyInstrumentForFundamentalEvaluation({ symbol: 'AYAR', name: '\u0635\u0646\u062f\u0648\u0642 \u0633\u0631\u0645\u0627\u06cc\u0647 \u06af\u0630\u0627\u0631\u06cc \u0639\u06cc\u0627\u0631' })).toMatchObject({
+      category: 'fund_or_etf', fundamentalApplicable: false, reasonCode: 'FUNDAMENTAL_NOT_APPLICABLE_FOR_FUND'
+    });
+    expect(engine.classifyInstrumentForFundamentalEvaluation({ symbol: 'ETF1', instrumentType: 'ETF' })).toMatchObject({
+      category: 'fund_or_etf', fundamentalApplicable: false
+    });
+    expect(engine.classifyInstrumentForFundamentalEvaluation({ symbol: 'FOLAD', name: '\u0634\u0631\u06a9\u062a \u0641\u0648\u0644\u0627\u062f \u0645\u0628\u0627\u0631\u06a9\u0647' })).toMatchObject({
+      category: 'operating_company_or_unclassified', fundamentalApplicable: true
+    });
+  });
+
   test('returns a structured rejection reason for an issuer with no Codal reports', async () => {
     await expect(engine.analyzeFundamentalWithDocuments([], now, { includeDiagnostics: true }))
       .resolves.toMatchObject({
@@ -157,6 +169,29 @@ describe('valuable symbols freshness guards', () => {
     await expect(engine.getStoredValuableSymbols({ force: true })).resolves.toMatchObject({
       results: [], evaluatedAt: now.toISOString(), snapshotId: 1,
       evaluationStatus: 'completed_no_qualified_symbols'
+    });
+  });
+
+  test('skips Codal company-fundamental lookup for a technically qualified fund', async () => {
+    const now = new Date('2026-10-12T16:00:00.000Z');
+    const candles = Array.from({ length: 30 }, (_, index) => {
+      const close = index % 2 === 0 ? 99.9 : 100;
+      return { date: new Date(Date.UTC(2026, 9, 12 - index)).toISOString(), open: close - 0.05, high: 101, low: 98, close };
+    });
+    candles[0] = { date: '2026-10-12T08:00:00.000Z', open: 99.9, high: 101, low: 98, close: 100.1 };
+    marketSnapshot.getActiveSymbols.mockResolvedValue([{
+      symbol: 'AYAR', name: String.fromCharCode(0x0635, 0x646, 0x62f, 0x648, 0x642) + ' AYAR',
+      lastPrice: 100.1, closePrice: 100.1, updatedAt: '2026-10-12T15:00:00.000Z'
+    }]);
+    centralTechnicalCache.getEngineTechnicalHistory.mockResolvedValueOnce(candles);
+
+    await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
+
+    expect(codal.getReports).not.toHaveBeenCalled();
+    const saved = JSON.parse(prisma.appConfig.upsert.mock.calls[0][0].create.value);
+    expect(saved.diagnostics).toMatchObject({
+      technicalQualified: 1, codalLookups: 0, fundamentalNotApplicable: 1,
+      fundamentalNotApplicableSymbols: [{ symbol: 'AYAR', reasonCode: 'FUNDAMENTAL_NOT_APPLICABLE_FOR_FUND' }]
     });
   });
 
