@@ -47,4 +47,23 @@ describe('deterministic price levels', () => {
     expect(result.riskReward).not.toBeUndefined();
     expect(Array.isArray(result.riskWarnings)).toBe(true);
   });
+
+  test('blocks chasing price when current market price is far above the planned entry zone', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({
+      open: 100 + i * 0.1, close: 100 + i * 0.1,
+      high: 102 + i * 0.1, low: 98 + i * 0.1, volume: 1000
+    }));
+    const result = deterministic.buildSignals({
+      currentPrice: 100,
+      indicators: { atr14: 2, ema20: 96 },
+      supportResistance: {
+        supportZones: [{ price: 80, lower: 79, upper: 81, touches: 3 }],
+        resistanceZones: [{ price: 110, lower: 109, upper: 111, touches: 2 }]
+      }
+    }, candles);
+    expect(result.entryStatus).toBe('too_far');
+    expect(result.entryDistancePercent).toBeGreaterThan(result.entryDistanceLimit);
+    expect(result.currentPriceRiskReward).toBeLessThan(1.5);
+    expect(result.riskWarnings.some(x => x.includes('تعقیب قیمت'))).toBe(true);
+  });
 });

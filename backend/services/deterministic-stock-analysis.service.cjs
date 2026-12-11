@@ -307,10 +307,14 @@ function deriveMultiLevels(candles,result){
  const targets={};targetDetails.forEach((x,i)=>targets['target'+(i+1)]=x.price);return{entryPoints,targets,targetDetails};
 }
 function buildSignals(result,candles){
- const levels=deriveMultiLevels(candles,result),entry=levels.entryPoints[0]?.price??num(result.currentPrice),atrValue=num(result.indicators?.atr14),supports=Array.isArray(result.supportResistance?.supportZones)?result.supportResistance.supportZones:[],support=supports.find(z=>num(z.price)!==null&&num(z.price)<entry),buffer=Math.max((atrValue??entry*0.02)*0.5,entry*0.01),structural=support?Math.round((num(support.lower)??num(support.price))-buffer):null,volatility=atrValue!==null?Math.round(entry-atrValue*2):Math.round(entry*0.93),stopLoss=structural!==null&&entry-structural<=(atrValue??entry*0.02)*3.5?structural:volatility,target=num(levels.targets.target1),risk=entry-stopLoss,reward=target===null?null:target-entry,riskReward=risk>0&&reward>0?Number((reward/risk).toFixed(2)):null;
- const riskWarnings=[];if(riskReward===null||riskReward<1.5)riskWarnings.push('نسبت سود به زیان تا هدف اول کمتر از حداقل ۱٫۵ است؛ ورود جدید تا بهبود نسبت یا تغییر ساختار قیمت تأیید نمی‌شود.');if(atrValue!==null&&entry-stopLoss>atrValue*3.5)riskWarnings.push('فاصله حد ضرر بیش از ۳٫۵ برابر ATR است؛ اندازه موقعیت باید کاهش یابد یا معامله انجام نشود.');
+ const levels=deriveMultiLevels(candles,result),current=num(result.currentPrice)??first(candles[candles.length-1]?.close),entryPoint=levels.entryPoints[0]||null,entry=entryPoint?.price??current,atrValue=num(result.indicators?.atr14),supports=Array.isArray(result.supportResistance?.supportZones)?result.supportResistance.supportZones:[],support=supports.find(z=>num(z.price)!==null&&num(z.price)<entry),buffer=Math.max((atrValue??entry*0.02)*0.5,entry*0.01),structural=support?Math.round((num(support.lower)??num(support.price))-buffer):null,volatility=atrValue!==null?Math.round(entry-atrValue*2):Math.round(entry*0.93),stopLoss=structural!==null&&entry-structural<=(atrValue??entry*0.02)*3.5?structural:volatility,target=num(levels.targets.target1),risk=entry-stopLoss,reward=target===null?null:target-entry,riskReward=risk>0&&reward>0?Number((reward/risk).toFixed(2)):null;
+ const riskWarnings=[];if(riskReward===null||riskReward<1.5)riskWarnings.push('نسبت سود به زیان برنامه‌ریزی‌شده از نقطه ورود تا هدف اول کمتر از حداقل ۱٫۵ است.');if(atrValue!==null&&entry-stopLoss>atrValue*3.5)riskWarnings.push('فاصله حد ضرر بیش از ۳٫۵ برابر ATR است؛ اندازه موقعیت باید کاهش یابد یا معامله انجام نشود.');
+ let entryStatus='unavailable',entryDistancePercent=null,entryDistanceLimit=null,currentPriceRiskReward=null;
+ if(current!==null&&entryPoint){const lower=num(entryPoint.zone?.lower)??entry,upper=num(entryPoint.zone?.upper)??entry,tolerance=Math.max((atrValue??current*0.015)*1.5,current*0.02);entryDistanceLimit=Number((tolerance/current*100).toFixed(2));if(current<lower){entryStatus='broken';entryDistancePercent=Number(((lower-current)/current*100).toFixed(2));riskWarnings.push('قیمت فعلی به زیر کف محدوده ورود پیشنهادی شکسته است؛ تا بازپس‌گیری محدوده و تأیید حمایت، ورود مجاز نیست.');}else if(current<=upper){entryStatus='in_zone';entryDistancePercent=0;}else{const distance=current-upper;entryDistancePercent=Number((distance/current*100).toFixed(2));entryStatus=distance<=tolerance?'near_zone':'too_far';if(entryStatus==='too_far')riskWarnings.push('قیمت فعلی بیش از فاصله مجاز از محدوده ورود قرار دارد؛ تعقیب قیمت و خرید در نرخ جاری تأیید نمی‌شود.');}}
+ else{riskWarnings.push('محدوده ورود معتبر برای ارزیابی خرید در قیمت فعلی در دسترس نیست.');}
+ if(current!==null&&target!==null&&stopLoss!==null&&current>stopLoss&&target>current){currentPriceRiskReward=Number(((target-current)/(current-stopLoss)).toFixed(2));if(currentPriceRiskReward<1.5)riskWarnings.push('نسبت سود به زیان با فرض خرید در قیمت فعلی کمتر از حداقل ۱٫۵ است؛ امتیاز بنیادی یا نسبت محاسبه‌شده از ورود پایین‌تر، مجوز خرید در نرخ جاری نیست.');}else if(current!==null&&stopLoss!==null&&current<=stopLoss){riskWarnings.push('قیمت فعلی به حد ضرر یا پایین‌تر از آن رسیده است؛ سناریوی ورود قبلی اعتبار ندارد.');}else if(current!==null&&target!==null&&target<=current){riskWarnings.push('هدف اول در قیمت فعلی یا پایین‌تر از آن قرار دارد؛ فضای صعودی کافی برای ورود جدید وجود ندارد.');}
  const exitPoints=levels.targetDetails.map((x,i)=>({price:x.price,reason:x.reason,zone:x.zone,suggestedAction:i===0?'خروج پله‌ای اول / ذخیره بخشی از سود':'بررسی خروج پله‌ای بعدی'}));
- return{entryPoints:levels.entryPoints,exitPoints,stopLoss,targets:levels.targets,riskReward,riskAmount:risk,rewardAmount:reward,riskWarnings};
+ return{entryPoints:levels.entryPoints,exitPoints,stopLoss,targets:levels.targets,riskReward,riskAmount:risk,rewardAmount:reward,currentPriceRiskReward,entryStatus,entryDistancePercent,entryDistanceLimit,riskWarnings};
 }
 function formatPrice(value) {
   const n = num(value);
@@ -545,7 +549,7 @@ async function analyzeStock(params = {}) {
   });
   const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
   const signalWarnings = signals.riskWarnings || [];
-  if (signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) { decision.recommendationFa = 'نگهداری'; decision.recommendation = 'HOLD'; decision.riskLevel = 'زیاد'; decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن نسبت سود به زیان سطوح ورود و خروج به نگهداری تنزل یافت.'); }
+  if (signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) { decision.recommendationFa = 'نگهداری'; decision.recommendation = 'HOLD'; decision.riskLevel = 'زیاد'; decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن شرایط ورود در قیمت جاری (فاصله از محدوده ورود یا نسبت سود به زیان) به نگهداری تنزل یافت.'); }
   const technicalScore = num(result.score) ?? 0;
   const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
@@ -594,6 +598,9 @@ async function analyzeStock(params = {}) {
     exitPoints: signals.exitPoints,
     stopLoss: signals.stopLoss,
     targets: signals.targets,
+    currentPriceRiskReward: signals.currentPriceRiskReward,
+    entryStatus: signals.entryStatus,
+    entryDistancePercent: signals.entryDistancePercent,
     marketData,
     marketMetrics: marketData.marketMetrics,
     dailySummary: marketData.dailySummary,
