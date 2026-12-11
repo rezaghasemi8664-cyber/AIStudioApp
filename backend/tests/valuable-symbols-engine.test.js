@@ -75,6 +75,32 @@ describe('Codal normalization compatibility', () => {
   });
 });
 
+
+describe('valuable-symbols fundamental rejection diagnostics', () => {
+  const now = new Date('2026-10-12T08:00:00.000Z');
+
+  test('classifies missing, irrelevant, expired, and document-extraction-required Codal inputs', () => {
+    expect(engine.buildFundamentalPrecheckDiagnostics([], now).reasonCode).toBe('NO_CODAL_REPORTS');
+    expect(engine.buildFundamentalPrecheckDiagnostics([
+      { title: 'گزارش فعالیت ماهانه', publishDate: '1405/07/20' }
+    ], now).reasonCode).toBe('NO_FINANCIAL_STATEMENT');
+    expect(engine.buildFundamentalPrecheckDiagnostics([
+      { title: 'صورت‌های مالی سالانه', publishDate: '2024-01-01' }
+    ], now).reasonCode).toBe('FINANCIAL_REPORT_EXPIRED');
+    expect(engine.buildFundamentalPrecheckDiagnostics([
+      { title: 'صورت‌های مالی میاندوره‌ای', publishDate: '2026-10-01', financialMetrics: {} }
+    ], now).reasonCode).toBe('FINANCIAL_METRICS_REQUIRE_DOCUMENT_EXTRACTION');
+  });
+
+  test('returns a structured rejection reason for an issuer with no Codal reports', async () => {
+    await expect(engine.analyzeFundamentalWithDocuments([], now, { includeDiagnostics: true }))
+      .resolves.toMatchObject({
+        fundamental: null,
+        diagnostics: { accepted: false, reasonCode: 'NO_CODAL_REPORTS', reportCount: 0 }
+      });
+  });
+});
+
 describe('valuable-symbols technical entry confirmation', () => {
   test('requires a bullish reaction near support instead of treating every price above support as an entry', () => {
     const candles = Array.from({ length: 30 }, (_, index) => {
@@ -294,6 +320,7 @@ describe('valuable symbols freshness guards', () => {
       source: 'codal-financial-documents', extractedMetricCount: 7
     });
     expect(fundamentalAnalysis.analyzeAnnouncements).toHaveBeenCalledWith({
+      allowDocumentFallback: true,
       announcements: [expect.objectContaining({
         title: reports[0].title,
         date_publish: reports[0].publishDate,

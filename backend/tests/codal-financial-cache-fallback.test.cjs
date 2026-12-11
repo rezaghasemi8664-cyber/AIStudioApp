@@ -10,6 +10,8 @@ const prisma = require('../config/prisma.cjs');
 const { extractFinancialDataFromAnnouncement } = require('../services/codal-document.service.cjs');
 
 describe('CODAL financial document cache fallback', () => {
+  beforeEach(() => { prisma.$queryRaw.mockReset(); prisma.$executeRaw.mockReset(); });
+
   afterEach(() => {
     jest.restoreAllMocks();
     delete global.fetch;
@@ -118,4 +120,20 @@ describe('CODAL financial document cache fallback', () => {
     expect(result.metrics.netProfit.value).toBe(47740026);
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
+
+  test('does not fetch or persist a missing document when cache-only diagnostics are requested', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    global.fetch = jest.fn();
+    const result = await extractFinancialDataFromAnnouncement({
+      code: 'cache-only-1', title: 'صورت‌های مالی', dateSend: '1405/07/01',
+      linkExcel: 'https://excel.codal.ir/service/Excel/GetAll/cache-only-1'
+    }, { allowLiveFallback: false });
+
+    expect(result).toMatchObject({
+      available: false, cached: false, reason: 'DOCUMENT_NOT_CACHED_NETWORK_DISABLED'
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
 });

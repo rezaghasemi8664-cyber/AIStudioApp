@@ -150,7 +150,7 @@ function numericDataQuality(metrics) {
   };
 }
 
-async function extractFinancialDocuments(financialAnnouncements) {
+async function extractFinancialDocuments(financialAnnouncements, { allowLiveFallback = true } = {}) {
   const maxDocuments = Math.max(1, Math.min(4, Number(process.env.CODAL_MAX_FINANCIAL_DOCUMENTS) || 2));
   const isScoringStatement = isScoringFinancialStatement;
 
@@ -191,7 +191,7 @@ async function extractFinancialDocuments(financialAnnouncements) {
   const documents = [];
   for (const item of selected) {
     try {
-      const result = await documentService.extractFinancialDataFromAnnouncement(item.announcement);
+      const result = await documentService.extractFinancialDataFromAnnouncement(item.announcement, { allowLiveFallback });
       documents.push({
         announcement: item.announcement,
         classification: item.classification,
@@ -228,7 +228,7 @@ async function analyzeAnnouncements(input) {
   const classified = announcements.map((item) => ({ announcement: item, classification: classifyAnnouncement(item) }));
   const important = classified.filter((item) => item.classification.importance > 0);
   const financial = classified.filter((item) => item.classification.financial);
-  const documents = await extractFinancialDocuments(financial);
+  const documents = await extractFinancialDocuments(financial, { allowLiveFallback: input?.allowDocumentFallback !== false });
   const numericMetrics = aggregateNumericMetrics(documents.filter((item) => item.available && item.scoringEligible));
   const quality = numericDataQuality(numericMetrics);
   const calculatedScore = fundamentalScoreService.calculateFundamentalScore(numericMetrics);

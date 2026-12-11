@@ -522,7 +522,7 @@ function toEngineCandle(row) {
 async function getEngineTechnicalHistory({
   prisma, brsService, symbol, marketDate, minimumCandles = 50,
   includeCurrentSession = false, historyField = 'scalpingHistoryCandles',
-  onCacheHit, onSupplement, onSupplementError
+  onCacheHit, onSupplement, onSupplementError, allowSupplement = true
 }) {
   const name = String(symbol || '').trim();
   if (!name) return [];
@@ -545,6 +545,15 @@ async function getEngineTechnicalHistory({
   if (validCached.length >= Math.max(requiredCacheCandles, Number(minimumCandles) || 0) && cacheFresh && (!includeCurrentSession || cachedHasCurrent)) {
     if (typeof onCacheHit === 'function') onCacheHit();
     return validCached;
+  }
+
+  if (!allowSupplement) {
+    const rows = await prisma.marketDaily.findMany({
+      where: { symbol: name, date: { lt: supplementCutoff } },
+      orderBy: { date: 'desc' }, take: historyLimit,
+      select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
+    });
+    return rows.filter(isValidDailyCandle).map(toEngineCandle);
   }
 
   const key = name + ':' + date.toISOString().slice(0, 10);
