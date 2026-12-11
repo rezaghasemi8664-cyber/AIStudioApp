@@ -74,7 +74,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
     setCampaignSaving(true); setError(null); setNotice(null); setGeneratedLink(''); setGeneratedMessage('');
     try {
       const created = await saveMarketingAdCampaign({ name: campaignName.trim(), message: campaignMessage.trim() });
-      const url = new URL('/', window.location.origin);
+      const url = new URL('/login', window.location.origin);
       url.searchParams.set('utm_source', campaignSource.trim());
       url.searchParams.set('utm_medium', 'paid');
       url.searchParams.set('utm_campaign', 'roniya_ads');
@@ -188,7 +188,7 @@ const AdminMarketingAttributionPanel: React.FC = () => {
           return <div key={slot.slotId} className="rounded-xl border border-[var(--card-border-color)] p-4 space-y-3">
             <h4 className="font-semibold">جایگاه تبلیغاتی {fmt(index + 1)}</h4>
             <label className="block text-sm font-medium">نام کانال یا سایت<input value={draft.name} onChange={e => updateDraft(slot.slotId, 'name', e.target.value)} maxLength={120} placeholder="نام کانال یا سایت" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3" /></label>
-            <label className="block text-sm font-medium">لینک اختصاصی موجود در پیام تبلیغ<textarea value={draft.link} onChange={e => updateDraft(slot.slotId, 'link', e.target.value)} rows={3} maxLength={2048} placeholder="https://www.roniya-analyzer.ir/?utm_source=نام-سایت-یا-پلتفرم&utm_medium=paid&utm_campaign=roniya_ads&utm_content=..." dir="ltr" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3 text-left text-sm" /></label>
+            <label className="block text-sm font-medium">لینک اختصاصی موجود در پیام تبلیغ<textarea value={draft.link} onChange={e => updateDraft(slot.slotId, 'link', e.target.value)} rows={3} maxLength={2048} placeholder="https://www.roniya-analyzer.ir/login?utm_source=نام-سایت-یا-پلتفرم&utm_medium=paid&utm_campaign=roniya_ads&utm_content=..." dir="ltr" className="mt-2 w-full rounded-xl border border-[var(--card-border-color)] bg-transparent p-3 text-left text-sm" /></label>
             <button type="button" onClick={() => void saveSlot(slot)} disabled={savingSlot === slot.slotId} className="rounded-xl bg-cyan-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50">{savingSlot === slot.slotId ? 'در حال ذخیره…' : 'ذخیره جایگاه'}</button>
           </div>;
         })}
