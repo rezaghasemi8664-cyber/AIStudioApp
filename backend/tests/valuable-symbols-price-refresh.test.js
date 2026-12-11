@@ -20,7 +20,7 @@ function cachedItem(overrides = {}) {
 describe('valuable-symbols current price refresh', () => {
   const now = new Date('2026-10-12T06:00:00.000Z');
 
-  test('replaces a cached displayed price with the latest shared market price and recalculates levels', () => {
+  test('refreshes display price without re-anchoring entry, target, or stop to stale technical levels', () => {
     const result = refreshValuableSymbolPrices(
       [cachedItem()],
       [{
@@ -37,9 +37,10 @@ describe('valuable-symbols current price refresh', () => {
     expect(result[0]).toMatchObject({
       symbol: 'مثقال',
       currentPrice: 206700,
-      entryPrice: 206700,
-      targetPrice: 210100,
+      entryPrice: 206748,
+      targetPrice: 207000,
       stopLoss: 205000,
+      entryPriceDriftPercent: 0.02,
       marketDataAgeMinutes: 1,
       marketStatus: 'OPEN',
       fundamental: { score: 80, source: 'codal' }
@@ -93,6 +94,20 @@ describe('valuable-symbols current price refresh', () => {
     });
   });
 
+
+  test('rejects refreshed prices when they drift more than one percent from the evaluated setup', () => {
+    const reasons = [];
+    const result = refreshValuableSymbolPrices(
+      [cachedItem()],
+      [{ symbol: cachedItem().symbol, lastPrice: 209000, updatedAt: now, isStale: false }],
+      now,
+      true,
+      reason => reasons.push(reason)
+    );
+    expect(result).toEqual([]);
+    expect(reasons).toContain('technical_setup_price_drifted');
+  });
+
   test('does not synthesize a current price when no shared market row exists', () => {
     expect(refreshValuableSymbolPrices([cachedItem()], [], now, false)).toEqual([]);
   });
@@ -115,7 +130,9 @@ describe('valuable-symbols current price refresh', () => {
     expect(result[0]).toMatchObject({
       symbol: 'مثقال',
       currentPrice: 206700,
-      entryPrice: 206700,
+      entryPrice: 206748,
+      targetPrice: 207000,
+      stopLoss: 205000,
       marketStatus: 'CLOSED'
     });
   });
