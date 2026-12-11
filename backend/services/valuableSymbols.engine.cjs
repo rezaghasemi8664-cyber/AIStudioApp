@@ -553,7 +553,8 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       const history = await centralTechnicalCache.getEngineTechnicalHistory({
         prisma, brsService, symbol: row.symbol, marketDate: historyMarketDate,
         minimumCandles: MIN_HISTORY,
-        includeCurrentSession: marketSession.isOpen,
+        // Cached valuable-symbols history is published after market close; the market-date candle is complete.
+        includeCurrentSession: true,
         historyField: 'valuableHistoryCandles',
         allowSupplement: allowHistorySupplement,
         onCacheHit: () => { diagnostics.cachedHistoryHits += 1; },
