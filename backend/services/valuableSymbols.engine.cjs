@@ -3,6 +3,7 @@
 // Independent analysis engine. It intentionally does not import the scalping engine.
 const codal = require('./codalIntelligence.service.cjs');
 const fundamentalAnalysis = require('./fundamental-analysis.v2.service.cjs');
+const fundamentalScoreService = require('./fundamental-score.service.cjs');
 const prisma = require('../config/prisma.cjs');
 const marketSnapshotService = require('./marketSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
@@ -235,15 +236,23 @@ function analyzeFundamental(items, now = new Date()) {
     const eps = toNumber(metrics.eps);
     const netProfit = toNumber(metrics.netProfit);
     if (!((eps !== null && eps > 0) || (netProfit !== null && netProfit > 0))) continue;
-    let score = 50;
-    if (eps > 0) score += 20;
-    if (netProfit > 0) score += 20;
-    if (toNumber(metrics.revenueGrowthPercent) > 0) score += 5;
-    if (toNumber(metrics.netProfitGrowthPercent) > 0) score += 5;
+    const numericMetrics = {
+      revenue: { value: toNumber(metrics.revenue) },
+      operatingProfit: { value: toNumber(metrics.operatingProfit) },
+      netProfit: { value: netProfit },
+      assets: { value: toNumber(metrics.assets) },
+      liabilities: { value: toNumber(metrics.liabilities) },
+      equity: { value: toNumber(metrics.equity) },
+      eps: { value: eps }
+    };
+    const scored = fundamentalScoreService.calculateFundamentalScore(numericMetrics);
+    if (scored.score === null) continue;
     return {
-      score, eps, netProfit, revenue: toNumber(metrics.revenue),
+      score: scored.score, scoreStatus: scored.status, scoreCoverage: scored.coverage,
+      scoreComponents: scored.components,
+      eps, netProfit, revenue: toNumber(metrics.revenue),
       reportTitle: item.title || null, reportDate, reportAgeDays: Math.floor(reportAgeDays),
-      source: 'codal'
+      source: 'codal', scoringMethod: 'shared-fundamental-score-v2'
     };
   }
   return null;
@@ -291,7 +300,9 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
   const eps = metricValue(metrics, 'eps');
   const netProfit = metricValue(metrics, 'netProfit');
   if (!((eps !== null && eps > 0) || (netProfit !== null && netProfit > 0))) return null;
-  if (!Number.isFinite(Number(extracted.score)) || extracted.scoreStatus !== 'calculated') return null;
+  const scoreCoverage = Number(extracted.scoreCoverage);
+  if (!Number.isFinite(Number(extracted.score)) || extracted.scoreStatus !== 'calculated' ||
+      !Number.isFinite(scoreCoverage) || scoreCoverage < fundamentalScoreService.MIN_FUNDAMENTAL_SCORE_COVERAGE) return null;
 
   const document = (extracted.financialDocuments || []).find(item => {
     if (!item?.available || item?.scoringEligible === false) return false;
@@ -319,7 +330,10 @@ async function analyzeFundamentalWithDocuments(items, now = new Date()) {
     reportAgeDays: Math.floor(reportAgeDays),
     source: 'codal-financial-documents',
     extractedMetricCount: Number(extracted.numericData?.quality?.extractedMetricCount) || Object.keys(metrics).length,
-    scoreCoverage: extracted.scoreCoverage ?? null
+    scoreCoverage,
+    scoreStatus: extracted.scoreStatus,
+    scoreComponents: extracted.scoreComponents || [],
+    scoringMethod: 'shared-fundamental-score-v2'
   };
 }
 
