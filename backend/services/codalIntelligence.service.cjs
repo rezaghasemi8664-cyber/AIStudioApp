@@ -1,5 +1,7 @@
 'use strict';
 
+const { isFinancialStatementTitle } = require('./codal-financial-statement.utils.cjs');
+
 function normalizeDigits(value) {
   return String(value ?? '').replace(/[۰-۹٠-٩]/g, digit => {
     const code = digit.charCodeAt(0);
@@ -73,6 +75,7 @@ function extractFinancialMetrics(row) {
 }
 function classifyReport(title, reportType) {
   const text = `${title || ''} ${reportType || ''}`.toLowerCase();
+  if (isFinancialStatementTitle(title)) return 'financial-statement';
   const rules = [
     ['financial-statement', ['صورت مالی', 'صورتهای مالی', 'صورت‌های مالی', 'financial statement']],
     ['monthly-performance', ['گزارش فعالیت ماهانه', 'فعالیت ماهانه', 'monthly']],
@@ -154,55 +157,90 @@ function buildSummary(items) {
   const metricReports = items.filter(item => Object.keys(item.financialMetrics).length > 0).length;
   return { reports, audited, attachments, byType, byCategory, metricReports, periodicTrend: buildPeriodicTrend(items), sensitiveEvents: buildSensitiveEvents(items) };
 }
+function normalizeSymbolKey(value) {
+  return String(value || '').trim().toLowerCase()
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[\u200c\u200f\u200e\s\-ـ]/g, '');
+}
+
+function symbolLookupVariants(value) {
+  const original = String(value || '').trim();
+  const normalized = normalizeSymbolKey(original);
+  const variants = [original];
+  if (normalized === normalizeSymbolKey('فن‌آوا')) variants.push('فن آوا', 'فن‌آوا');
+  return [...new Set(variants.filter(Boolean))];
+}
+
+function announcementKey(item) {
+  const raw = item && typeof item === 'object' ? item : {};
+  return String(first(raw, ['_archiveKey', 'announcementKey', 'AnnouncementKey', 'code', 'Code']) ||
+    [first(raw, ['link', 'Link']), first(raw, ['linkExcel', 'link_excel']),
+      first(raw, ['dateSend', 'date_send']), first(raw, ['title', 'Title']),
+      first(raw, ['l18', 'symbol', 'Symbol'])].map(value => String(value || '').trim()).join('|'));
+}
+
 async function getReports({ symbol = '', from = '', to = '', limit = 50, allowLiveFallback = true } = {}) {
   const snapshot = require('./codalSnapshot.service.cjs');
   const boundedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
-  const cached = await snapshot.getCodalSnapshotFromCache();
   const normalizeDate = value => normalizeDigits(value).replace(/[^0-9]/g, '');
   const fromKey = normalizeDate(from);
   const toKey = normalizeDate(to);
-  const symbolKey = String(symbol || '').trim().toLowerCase();
+  const variants = symbolLookupVariants(symbol);
+  const requestedKey = normalizeSymbolKey(symbol);
+  const cached = await snapshot.getCodalSnapshotFromCache();
   let sourceItems = cached && Array.isArray(cached.announcements) ? cached.announcements : [];
-  if (symbolKey) sourceItems = sourceItems.filter(item => String(first(item, ['l18', 'symbol', 'Symbol']) || '').trim().toLowerCase() === symbolKey);
-  if (fromKey) sourceItems = sourceItems.filter(item => normalizeDate(first(item, ['datePublish', 'date_publish', 'dateSend', 'date_send', 'dateTitle'])) >= fromKey);
-  if (toKey) sourceItems = sourceItems.filter(item => normalizeDate(first(item, ['datePublish', 'date_publish', 'dateSend', 'date_send', 'dateTitle'])) <= toKey);
+  if (requestedKey) sourceItems = sourceItems.filter(item => normalizeSymbolKey(first(item, ['l18', 'symbol', 'Symbol'])) === requestedKey);
+  const merged = new Map();
+  for (const item of sourceItems) merged.set(announcementKey(item), item);
 
-  let items = sourceItems.map(normalizeItem)
-    .filter(item => item.title || item.symbol || item.publishDate || item.url)
-    .sort((a, b) => normalizeDate(b.publishDate).localeCompare(normalizeDate(a.publishDate)));
-
-  const hasFinancialReport = items.some(item =>
-    /صورت|ترازنامه|سود و زیان|فعالیت ماهانه|گزارش مالی|پیش.?بینی سود|financial statement/i.test(item.title + ' ' + item.reportType)
-  );
-  let source = 'codal-db-snapshot-central-cache';
-  let fetchedAt = cached?.fetchedAt || null;
-  let stale = !(cached && cached.snapshotId);
-
-  // Valuable Symbols shares the same CODAL document processor as Symbol
-  // Analysis. If the central announcement snapshot has no financial filings
-  // for this issuer, ask the symbol-aware provider for a live CODAL fallback.
-  if (symbolKey && !hasFinancialReport && allowLiveFallback) {
-    const provider = require('./codal.provider.cjs');
-    const live = await provider.getCompanyReports({ symbol: String(symbol).trim(), page: 1 });
-    if (live && Array.isArray(live.announcements) && live.announcements.length) {
-      items = live.announcements.map(normalizeItem)
-        .filter(item => item.title || item.symbol || item.publishDate || item.url)
-        .sort((a, b) => normalizeDate(b.publishDate).localeCompare(normalizeDate(a.publishDate)));
-      source = live.provider || 'codal-live-fallback';
-      fetchedAt = live.fetchedAt || new Date().toISOString();
-      stale = false;
+  // The active snapshot is bounded; reuse durable archive rows before any API fallback.
+  if (requestedKey && typeof snapshot.getArchivedReports === 'function') {
+    for (const variant of variants) {
+      const archived = await snapshot.getArchivedReports({ symbol: variant, limit: 200 });
+      for (const item of archived) {
+        if (normalizeSymbolKey(first(item, ['l18', 'symbol', 'Symbol'])) !== requestedKey) continue;
+        merged.set(announcementKey(item), item);
+      }
     }
   }
 
-  return {
-    items: items.slice(0, boundedLimit),
-    summary: buildSummary(items),
-    fetchedAt,
-    source,
-    configured: true,
-    stale,
-    snapshotId: cached?.snapshotId || null,
-    fallbackUsed: source !== 'codal-db-snapshot-central-cache'
-  };
+  let allItems = [...merged.values()];
+  const hasIssuerStatement = list => list.some(item => snapshot.isIssuerFinancialStatement(item));
+  let source = requestedKey ? 'codal-db-snapshot+archive' : 'codal-db-snapshot-central-cache';
+  let fetchedAt = cached?.fetchedAt || null;
+  let stale = !(cached && cached.snapshotId);
+  let fallbackUsed = false;
+
+  // Monthly activity and explanatory disclosures must not suppress issuer-specific fallback.
+  if (requestedKey && !hasIssuerStatement(allItems) && allowLiveFallback) {
+    const provider = require('./codal.provider.cjs');
+    let live = null;
+    let lookupError = null;
+    const providerAnnouncements = [];
+    for (const variant of variants) {
+      try {
+        const candidate = await provider.getCompanyReports({ symbol: variant, page: 1 });
+        if (candidate && Array.isArray(candidate.announcements)) providerAnnouncements.push(...candidate.announcements);
+        if (candidate) live = candidate;
+        if (candidate && Array.isArray(candidate.announcements) && hasIssuerStatement(candidate.announcements)) break;
+      } catch (error) { lookupError = error; }
+    }
+    if (providerAnnouncements.length) {
+      for (const item of providerAnnouncements) merged.set(announcementKey(item), item);
+      allItems = [...merged.values()];
+      source = live.fallbackReason ? 'codal-symbol-fallback-persisted' : 'codal-symbol-snapshot';
+      fetchedAt = live.fetchedAt || fetchedAt || new Date().toISOString();
+      stale = Boolean(live.stale);
+      fallbackUsed = Boolean(live.fallbackReason);
+    } else if (lookupError) throw lookupError;
+  }
+
+  let items = allItems.map(normalizeItem).filter(item => item.title || item.symbol || item.publishDate || item.url);
+  if (requestedKey) items = items.filter(item => normalizeSymbolKey(item.symbol) === requestedKey);
+  if (fromKey) items = items.filter(item => normalizeDate(item.publishDate) >= fromKey);
+  if (toKey) items = items.filter(item => normalizeDate(item.publishDate) <= toKey);
+  items.sort((a, b) => normalizeDate(b.publishDate).localeCompare(normalizeDate(a.publishDate)));
+  return { items: items.slice(0, boundedLimit), summary: buildSummary(items), fetchedAt, source, configured: true, stale, snapshotId: cached?.snapshotId || null, fallbackUsed };
 }
+
 module.exports = { getReports, normalizeNumber, normalizeDigits, normalizeItem, classifyReport, extractFinancialMetrics, buildPeriodicTrend, buildSensitiveEvents };

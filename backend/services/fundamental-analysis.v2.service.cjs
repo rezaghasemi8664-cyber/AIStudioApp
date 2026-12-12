@@ -2,6 +2,7 @@
 
 var documentService = require('./codal-document.service.cjs');
 var fundamentalScoreService = require('./fundamental-score.service.cjs');
+var { isFinancialStatementTitle } = require('./codal-financial-statement.utils.cjs');
 
 const IMPORTANT_CATEGORIES = [
   { key: 'financial_statements', weight: 30, patterns: ['صورت مالی', 'صورت‌های مالی', 'صورت هاي مالي', 'صورتهای مالی', 'اطلاعات و صورت مالی', 'اطلاعات و صورت‌های مالی', 'اطلاعات و صورتهاي مالی', 'صورت وضعیت مالی', 'ترازنامه', 'گزارش مالی'] },
@@ -58,10 +59,8 @@ function isIssuerScopeValid(announcement) {
 }
 
 function isScoringFinancialStatement(announcement) {
-  const title = normalizeText(announcement?.title || announcement?.Title || '');
-  return isIssuerScopeValid(announcement) &&
-    /صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title) &&
-    !/گزارش فعالیت ماهانه|فعالیت ماهانه/i.test(title);
+  const title = announcement?.title || announcement?.Title || '';
+  return isIssuerScopeValid(announcement) && isFinancialStatementTitle(title);
 }
 
 function chronologyKey(announcement) {
