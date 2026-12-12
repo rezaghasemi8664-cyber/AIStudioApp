@@ -156,7 +156,7 @@ function getMarketSession(now = new Date()) {
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
   const minuteOfDay = Number(values.hour || 0) * 60 + Number(values.minute || 0);
   const isOpen = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed'].includes(values.weekday) &&
-    minuteOfDay >= 540 && minuteOfDay < 750;
+    minuteOfDay >= 540 && minuteOfDay <= 750;
   return { status: isOpen ? 'OPEN' : 'CLOSED', isOpen };
 }
 
