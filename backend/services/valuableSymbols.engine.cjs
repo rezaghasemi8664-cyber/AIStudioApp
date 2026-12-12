@@ -688,7 +688,7 @@ function getCachedValuableSymbols() {
 }
 
 module.exports = {
-  evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments,
+  evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments, rankValuableSymbols,
   isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession,
   buildFundamentalPrecheckDiagnostics, classifyInstrumentForFundamentalEvaluation,
   analyzeFundFundamental: fundFundamentalEvaluation.analyzeFundFundamental,
