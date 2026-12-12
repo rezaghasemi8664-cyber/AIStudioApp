@@ -40,10 +40,10 @@ function toNonNegativeBigInt(value) {
   return Number.isFinite(number) && number > 0 ? BigInt(Math.trunc(number)) : BigInt(0);
 }
 
-async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentSymbol, historyLimit = CACHE_HISTORY_CANDLES }) {
+async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, currentSymbol, historyLimit = CACHE_HISTORY_CANDLES, requireCurrentCandle = true, includeMarketDateCandle = true }) {
   const requestedHistoryLimit = Math.max(2, Math.min(500, Math.trunc(Number(historyLimit) || CACHE_HISTORY_CANDLES)));
   const currentVolume = currentSymbol && currentSymbol.volume;
-  const cutoff = nextUtcDate(marketDate);
+  const cutoff = includeMarketDateCandle ? nextUtcDate(marketDate) : marketDate;
   let rows = await prisma.marketDaily.findMany({
     where: { symbol, date: { lt: cutoff } },
     orderBy: { date: 'desc' },
@@ -56,7 +56,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
 
   // The verified ALL SYMBOLS snapshot is the authoritative source for the
   // current session OHLC. Persist it before asking BRS for historical candles.
-  if (Number(currentVolume) > 0 && !currentCandle && currentSymbol && currentSymbol.dataJson) {
+  if (includeMarketDateCandle && Number(currentVolume) > 0 && !currentCandle && currentSymbol && currentSymbol.dataJson) {
     let snapshot = null;
     try { snapshot = JSON.parse(currentSymbol.dataJson); } catch (_) {}
     const close = snapshot && (snapshot.closePrice ?? snapshot.closingPrice ?? snapshot.close);
@@ -98,12 +98,12 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
   }
 
   const needsHistory = rows.filter(isValidDailyCandle).length < requestedHistoryLimit;
-  const needsCurrentCandle = Number(currentVolume) > 0 && !currentCandle;
+  const needsCurrentCandle = requireCurrentCandle && includeMarketDateCandle && Number(currentVolume) > 0 && !currentCandle;
 
   let historyProviderStatus = 'OK';
-  let currentSessionCandleStatus = Number(currentVolume) > 0
-    ? (currentCandle ? 'AVAILABLE' : 'MISSING')
-    : 'NOT_REQUIRED';
+  let currentSessionCandleStatus = !includeMarketDateCandle || !requireCurrentCandle
+    ? 'NOT_REQUIRED'
+    : (Number(currentVolume) > 0 ? (currentCandle ? 'AVAILABLE' : 'MISSING') : 'NOT_REQUIRED');
 
   if (needsHistory || needsCurrentCandle) {
     let history = null;
@@ -133,7 +133,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
 
       const selected = normalized.filter(item =>
         item.date.getTime() < marketDate.getTime() ||
-        (!currentCandle && item.date.getTime() === marketDate.getTime())
+        (includeMarketDateCandle && !currentCandle && item.date.getTime() === marketDate.getTime())
       );
       for (const item of selected) {
         const candle = item.candle;
@@ -161,7 +161,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
           }
         });
       }
-      if (normalized.some(item => item.date.getTime() === marketDate.getTime())) {
+      if (includeMarketDateCandle && normalized.some(item => item.date.getTime() === marketDate.getTime())) {
         currentSessionCandleStatus = 'AVAILABLE';
       }
       rows = await prisma.marketDaily.findMany({
@@ -521,7 +521,8 @@ function toEngineCandle(row) {
 
 async function getEngineTechnicalHistory({
   prisma, brsService, symbol, marketDate, minimumCandles = 50,
-  includeCurrentSession = false, historyField = 'scalpingHistoryCandles',
+  includeCurrentSession = false, requireCurrentSession = includeCurrentSession,
+  historyField = 'scalpingHistoryCandles', supplementOnlyWhenCacheMissing = false,
   onCacheHit, onSupplement, onSupplementError, allowSupplement = true
 }) {
   const name = String(symbol || '').trim();
@@ -529,6 +530,7 @@ async function getEngineTechnicalHistory({
   const date = normalizeMarketDate(marketDate);
   const cutoff = includeCurrentSession ? nextUtcDate(date) : date;
   const supplementCutoff = nextUtcDate(date);
+  const historyCutoff = supplementOnlyWhenCacheMissing ? date : supplementCutoff;
   const snapshot = await getActiveTechnicalSnapshot(prisma, name);
   const cachedAnalysis = snapshot?.analysis || {};
   const cachedRows = Array.isArray(cachedAnalysis[historyField]) ? cachedAnalysis[historyField] : [];
@@ -537,19 +539,45 @@ async function getEngineTechnicalHistory({
   const historyLimit = historyField === 'analysisHistoryCandles'
     ? Math.max(2, Math.min(500, Number(minimumCandles) || 50))
     : CACHE_HISTORY_CANDLES;
-  const validCached = cachedRows.filter(isValidDailyCandle)
+  let validCached = cachedRows.filter(isValidDailyCandle)
     .filter(row => new Date(row.date).getTime() < cutoff.getTime());
   const cachedLatest = validCached.reduce((latest, row) => Math.max(latest, new Date(row.date).getTime()), 0);
   const cacheFresh = cachedLatest >= date.getTime() - 7 * 24 * 60 * 60 * 1000;
   const cachedHasCurrent = validCached.some(row => new Date(row.date).getTime() === date.getTime());
-  if (validCached.length >= Math.max(requiredCacheCandles, Number(minimumCandles) || 0) && cacheFresh && (!includeCurrentSession || cachedHasCurrent)) {
+
+  // Valuable-symbols treats the active-version row itself as the cache boundary.
+  // An existing row must never trigger BRS, even when its payload is incomplete or malformed.
+  if (supplementOnlyWhenCacheMissing) {
+    const activeVersion = await getActiveTechnicalCacheMeta(prisma);
+    if (activeVersion) {
+      const existingRow = await prisma.marketTechnicalCacheSymbol.findUnique({
+        where: { versionId_symbol: { versionId: activeVersion.id, symbol: name } },
+        select: { id: true, payloadJson: true }
+      });
+      if (existingRow) {
+        try {
+          const storedAnalysis = JSON.parse(existingRow.payloadJson || '{}');
+          const storedRows = Array.isArray(storedAnalysis[historyField]) ? storedAnalysis[historyField] : [];
+          validCached = storedRows.filter(isValidDailyCandle)
+            .filter(row => new Date(row.date).getTime() < cutoff.getTime());
+        } catch (_) {
+          validCached = [];
+        }
+        if (typeof onCacheHit === 'function') onCacheHit();
+        return validCached;
+      }
+    }
+  }
+
+  if (validCached.length >= Math.max(requiredCacheCandles, Number(minimumCandles) || 0) && cacheFresh && (!requireCurrentSession || cachedHasCurrent)) {
     if (typeof onCacheHit === 'function') onCacheHit();
     return validCached;
   }
 
   if (!allowSupplement) {
+    const fallbackCutoff = supplementOnlyWhenCacheMissing ? date : supplementCutoff;
     const rows = await prisma.marketDaily.findMany({
-      where: { symbol: name, date: { lt: supplementCutoff } },
+      where: { symbol: name, date: { lt: fallbackCutoff } },
       orderBy: { date: 'desc' }, take: historyLimit,
       select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
     });
@@ -574,6 +602,16 @@ async function getEngineTechnicalHistory({
         select: { id: true, payloadJson: true, candleCount: true }
       });
     }
+    if (supplementOnlyWhenCacheMissing && existingRow) {
+      try {
+        const storedAnalysis = JSON.parse(existingRow.payloadJson || '{}');
+        const storedRows = Array.isArray(storedAnalysis[historyField]) ? storedAnalysis[historyField] : [];
+        return storedRows.filter(isValidDailyCandle)
+          .filter(row => new Date(row.date).getTime() < cutoff.getTime());
+      } catch (_) {
+        return [];
+      }
+    }
     let previousAnalysis = cachedAnalysis;
     if (existingRow?.payloadJson) {
       try { previousAnalysis = JSON.parse(existingRow.payloadJson); } catch (_) {}
@@ -584,7 +622,7 @@ async function getEngineTechnicalHistory({
     const inCooldown = lastAttempt > 0 && Date.now() - lastAttempt < ENGINE_HISTORY_RETRY_COOLDOWN_MS;
     if (inCooldown) {
       const rows = await prisma.marketDaily.findMany({
-        where: { symbol: name, date: { lt: supplementCutoff } },
+        where: { symbol: name, date: { lt: historyCutoff } },
         orderBy: { date: 'desc' }, take: historyLimit,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
@@ -597,7 +635,7 @@ async function getEngineTechnicalHistory({
     if (engineHistoryAttemptAt.size > 5000) {
       engineHistoryAttemptAt.delete(engineHistoryAttemptAt.keys().next().value);
     }
-    if (activeVersion) {
+    if (activeVersion && (!supplementOnlyWhenCacheMissing || existingRow)) {
       const marker = JSON.stringify({ ...previousAnalysis, historySupplementAttemptAt: new Date().toISOString() });
       await prisma.marketTechnicalCacheSymbol.upsert({
         where: { versionId_symbol: { versionId: activeVersion.id, symbol: name } },
@@ -610,13 +648,15 @@ async function getEngineTechnicalHistory({
     try {
       if (typeof onSupplement === 'function') onSupplement();
       result = await ensureSymbolHistory({
-        prisma, brsService, symbol: name, marketDate: date, currentSymbol, historyLimit
+        prisma, brsService, symbol: name, marketDate: date, currentSymbol, historyLimit,
+        requireCurrentCandle: !supplementOnlyWhenCacheMissing,
+        includeMarketDateCandle: !supplementOnlyWhenCacheMissing
       });
     } catch (error) {
       if (typeof onSupplementError === 'function') onSupplementError(error);
       console.warn('[CENTRAL TECHNICAL CACHE] Engine history supplementation failed:', name, error.message);
       const rows = await prisma.marketDaily.findMany({
-        where: { symbol: name, date: { lt: supplementCutoff } },
+        where: { symbol: name, date: { lt: historyCutoff } },
         orderBy: { date: 'desc' }, take: historyLimit,
         select: { date: true, open: true, high: true, low: true, close: true, volume: true, value: true, trades: true }
       });
@@ -625,11 +665,11 @@ async function getEngineTechnicalHistory({
 
     const valid = (Array.isArray(result.candles) ? result.candles : [])
       .filter(isValidDailyCandle)
-      .filter(row => new Date(row.date).getTime() < supplementCutoff.getTime())
+      .filter(row => new Date(row.date).getTime() < historyCutoff.getTime())
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const technical = valid.length >= MIN_ANALYSIS_CANDLES ? technicalAnalysis.analyze(valid) : null;
     const historyQualityStatus = valid.length >= MIN_CANDLES &&
-      result.currentSessionCandleStatus !== 'MISSING' &&
+      (supplementOnlyWhenCacheMissing || result.currentSessionCandleStatus !== 'MISSING') &&
       result.historyProviderStatus !== 'SYMBOL_UNAVAILABLE' ? 'READY' : 'LIMITED_HISTORY';
     const enriched = {
       ...(technical && technical.success === true ? technical : previousAnalysis),

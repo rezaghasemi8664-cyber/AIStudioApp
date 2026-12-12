@@ -16,7 +16,6 @@ const PERSISTENCE_KEY = 'valuableSymbols.snapshot.v1';
 const MAX_RESULTS = 20;
 const MIN_HISTORY = 20;
 const MAX_PRICE_AGE_HOURS = positiveEnv('VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS', 72);
-const MAX_HISTORY_AGE_DAYS = positiveEnv('VALUABLE_SYMBOLS_MAX_HISTORY_AGE_DAYS', 7);
 const MAX_CODAL_REPORT_AGE_DAYS = positiveEnv('VALUABLE_SYMBOLS_MAX_CODAL_REPORT_AGE_DAYS', 540);
 let cachedResults = [];
 let cachedEvaluatedAt = null;
@@ -174,11 +173,14 @@ function historyContainsCurrentMarketDay(history, now = new Date()) {
 
 function isFreshHistory(history, now = Date.now()) {
   if (!Array.isArray(history) || history.length < MIN_HISTORY) return false;
-  const timestamps = history.map(row => parseTimestamp(row && row.date)).filter(value => value !== null);
-  if (timestamps.length !== history.length || timestamps.length < MIN_HISTORY) return false;
+  const timestamps = history.map(row => parseTimestamp(row && row.date));
+  if (timestamps.some(value => value === null) || timestamps.length < MIN_HISTORY) return false;
+  const dayKeys = timestamps.map(value => new Date(value).toISOString().slice(0, 10));
+  // Reject duplicate daily candles and impossible future dates, but do not reject
+  // a complete, otherwise valid history merely because its latest candle is 40+ days old.
+  if (new Set(dayKeys).size !== dayKeys.length) return false;
   const latest = Math.max(...timestamps);
-  const oldestAllowed = now - MAX_HISTORY_AGE_DAYS * 24 * 60 * 60 * 1000;
-  return latest <= now + 24 * 60 * 60 * 1000 && latest >= oldestAllowed;
+  return latest <= now + 24 * 60 * 60 * 1000;
 }
 
 // Convert a Jalali date (the format normally returned by Codal) to a comparable
@@ -569,16 +571,17 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       const history = await centralTechnicalCache.getEngineTechnicalHistory({
         prisma, brsService, symbol: row.symbol, marketDate: historyMarketDate,
         minimumCandles: MIN_HISTORY,
-        // Cached valuable-symbols history is published after market close; the market-date candle is complete.
-        includeCurrentSession: true,
+        // The active technical cache contains the last completed session. Do not require today's candle.
+        includeCurrentSession: false,
+        requireCurrentSession: false,
         historyField: 'valuableHistoryCandles',
+        supplementOnlyWhenCacheMissing: true,
         allowSupplement: allowHistorySupplement,
         onCacheHit: () => { diagnostics.cachedHistoryHits += 1; },
         onSupplement: () => { diagnostics.historyRequests += 1; }
       });
       assertEvaluationRun(runId);
       if (!isFreshHistory(history, nowMs)) { diagnostics.invalidHistory += 1; continue; }
-      if (marketSession.isOpen && !historyContainsCurrentMarketDay(history, now)) { diagnostics.missingCurrentDayHistory += 1; continue; }
       diagnostics.validHistory += 1;
       const technical = analyzeTechnical(history, row.lastPrice);
       if (!technical) { diagnostics.invalidTechnical += 1; continue; }

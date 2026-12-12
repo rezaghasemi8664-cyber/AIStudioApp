@@ -309,14 +309,15 @@ describe('valuable symbols freshness guards', () => {
     expect(codal.getReports).not.toHaveBeenCalled();
   });
 
-  test('rejects technical history whose latest candle is too old or whose dates are missing', () => {
+  test('accepts technically valid history even when its latest candle is 40+ days old', () => {
     const now = Date.parse('2026-10-12T08:00:00.000Z');
     const oldHistory = Array.from({ length: 20 }, (_, index) => ({
-      date: new Date(now - (10 + index) * 86400000),
+      date: new Date(now - (40 + index) * 86400000),
       open: 100, high: 110, low: 90, close: 100
     }));
-    expect(engine.isFreshHistory(oldHistory, now)).toBe(false);
+    expect(engine.isFreshHistory(oldHistory, now)).toBe(true);
     expect(engine.isFreshHistory(oldHistory.map(row => ({ ...row, date: null })), now)).toBe(false);
+    expect(engine.isFreshHistory(oldHistory.concat(oldHistory[0]), now)).toBe(false);
   });
 
   test('uses the central 40-candle technical history snapshot after market close', async () => {
@@ -336,7 +337,8 @@ describe('valuable symbols freshness guards', () => {
 
     await expect(engine.evaluateValuableSymbols({ now, allowClosedRecovery: true })).resolves.toEqual([]);
     expect(centralTechnicalCache.getEngineTechnicalHistory).toHaveBeenCalledWith(expect.objectContaining({
-      symbol: 'CACHE', minimumCandles: 20, includeCurrentSession: true,
+      symbol: 'CACHE', minimumCandles: 20, includeCurrentSession: false,
+      requireCurrentSession: false, supplementOnlyWhenCacheMissing: true,
       historyField: 'valuableHistoryCandles'
     }));
     expect(market.getActiveTechnicalSnapshot).not.toHaveBeenCalled();
@@ -344,7 +346,7 @@ describe('valuable symbols freshness guards', () => {
     expect(codal.getReports).not.toHaveBeenCalled();
   });
 
-  test('uses the central technical cache during the live market session and requests current-session history', async () => {
+  test('uses the central technical cache during the live market session without requiring current-session history', async () => {
     const now = new Date('2026-10-12T08:30:00.000Z');
     marketSnapshot.getActiveSnapshot.mockResolvedValue({ id: 2, activatedAt: '2026-10-12T08:29:00.000Z' });
     marketSnapshot.getActiveSymbols.mockResolvedValue([{
@@ -355,7 +357,8 @@ describe('valuable symbols freshness guards', () => {
 
     await expect(engine.evaluateValuableSymbols({ now })).resolves.toEqual([]);
     expect(centralTechnicalCache.getEngineTechnicalHistory).toHaveBeenCalledWith(expect.objectContaining({
-      symbol: 'LIVE', includeCurrentSession: true, historyField: 'valuableHistoryCandles'
+      symbol: 'LIVE', includeCurrentSession: false, requireCurrentSession: false,
+      supplementOnlyWhenCacheMissing: true, historyField: 'valuableHistoryCandles'
     }));
     expect(market.getSymbolHistory).not.toHaveBeenCalled();
     expect(codal.getReports).not.toHaveBeenCalled();
