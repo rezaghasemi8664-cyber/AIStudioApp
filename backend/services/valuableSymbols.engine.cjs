@@ -106,6 +106,22 @@ async function persistValuableSymbols(results, evaluatedAt, snapshotId = null, o
   return true;
 }
 
+function rankValuableSymbols(results, limit = MAX_RESULTS) {
+  return (Array.isArray(results) ? [...results] : [])
+    .sort((a, b) => {
+      const scoreA = toNumber(a?.score);
+      const scoreB = toNumber(b?.score);
+      // A missing fundamental valuation is unknown, not a perfect technical-only
+      // composite score. Keep such funds eligible, but rank scored candidates first.
+      if (scoreA === null && scoreB !== null) return 1;
+      if (scoreA !== null && scoreB === null) return -1;
+      if (scoreA !== null && scoreB !== null && scoreA !== scoreB) return scoreB - scoreA;
+      return (toNumber(b?.technicalScore) || 0) - (toNumber(a?.technicalScore) || 0) ||
+        String(a?.symbol || '').localeCompare(String(b?.symbol || ''), 'fa');
+    })
+    .slice(0, Math.max(1, Math.min(Number(limit) || MAX_RESULTS, MAX_RESULTS)));
+}
+
 function positiveEnv(name, fallback) {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -587,7 +603,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
           ...technical,
           technicalScore: technical.score,
           score: fundFundamental.score === null
-            ? technical.score
+            ? null
             : Math.round(technical.score * 0.6 + fundFundamental.score * 0.4),
           fundamental: fundFundamental,
           instrumentCategory: 'fund_or_etf',
@@ -634,8 +650,7 @@ async function evaluateValuableSymbolsInternal({ limit = MAX_RESULTS, now = new 
       continue;
     }
   }
-  const rankedResults = results.sort((a, b) => b.score - a.score)
-    .slice(0, Math.max(1, Math.min(Number(limit) || MAX_RESULTS, MAX_RESULTS)));
+  const rankedResults = rankValuableSymbols(results, limit);
   // The market rows are captured once before candidate evaluation. A newer
   // snapshot can become active while history/Codal requests are in flight;
   // discarding the entire run in that case can prevent persistence indefinitely
@@ -673,7 +688,7 @@ function getCachedValuableSymbols() {
 }
 
 module.exports = {
-  evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments,
+  evaluateValuableSymbols, getCachedValuableSymbols, getStoredValuableSymbols, persistValuableSymbols, analyzeTechnical, analyzeFundamental, analyzeFundamentalWithDocuments, rankValuableSymbols,
   isFreshTimestamp, isFreshHistory, historyContainsCurrentMarketDay, getReportAgeDays, getMarketSession,
   buildFundamentalPrecheckDiagnostics, classifyInstrumentForFundamentalEvaluation,
   analyzeFundFundamental: fundFundamentalEvaluation.analyzeFundFundamental,
