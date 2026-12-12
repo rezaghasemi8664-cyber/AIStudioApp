@@ -227,7 +227,7 @@ describe('valuable symbols freshness guards', () => {
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
       symbol: 'AYAR', instrumentCategory: 'fund_or_etf', technicalScore: expect.any(Number),
-      score: expect.any(Number), fundamental: {
+      score: null, fundamental: {
         evaluationType: 'fund_or_etf', accepted: true, scoreStatus: 'unavailable',
         score: null, source: 'fund-market-data'
       }
@@ -237,6 +237,20 @@ describe('valuable symbols freshness guards', () => {
       technicalQualified: 1, codalLookups: 0, fundamentalQualified: 1,
       fundamentalFundEvaluated: 1, fundamentalFundPartial: 1, fundamentalNotApplicable: 0
     });
+  });
+
+
+  test('ranks candidates with a real combined score ahead of funds missing NAV valuation', () => {
+    const ranked = engine.rankValuableSymbols([
+      { symbol: 'FUND-NO-NAV', score: null, technicalScore: 99 },
+      { symbol: 'COMPANY', score: 98, technicalScore: 99 },
+      { symbol: 'FUND-VALUED', score: 97, technicalScore: 98 },
+      { symbol: 'FUND-NO-NAV-LOWER', score: null, technicalScore: 95 }
+    ], 4);
+    expect(ranked.map(item => item.symbol)).toEqual([
+      'COMPANY', 'FUND-VALUED', 'FUND-NO-NAV', 'FUND-NO-NAV-LOWER'
+    ]);
+    expect(ranked[2].score).toBeNull();
   });
 
   test('does not overwrite the previous snapshot when evaluation has insufficient history', async () => {
