@@ -123,9 +123,9 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   const [first, middle, last] = rows.slice(-3);
 
   // A pullback must be followed by a reclaim across sequential fresh snapshots.
-  if (middle.price < first.price && last.price > middle.price && last.price > first.price) {
+  if (middle.price < first.price && last.price > middle.price) {
     const setup = confirmedSetup('PULLBACK_REVERSAL', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'pullback-reclaim', support
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, reboundPct: Number(((last.price / Math.min(first.price, middle.price) - 1) * 100).toFixed(4)), pattern: 'pullback-reclaim', support
     }, deferPriceLevels);
     if (setup) return setup;
   }
