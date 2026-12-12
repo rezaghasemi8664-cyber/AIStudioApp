@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const cron = require('node-cron');
 const prisma = require('../config/prisma.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
+const { normalizeCodalText, isFinancialStatementTitle } = require('./codal-financial-statement.utils.cjs');
 
 const CODAL_SNAPSHOT_CACHE_KEY = 'codal:snapshot:active';
 
@@ -76,27 +77,15 @@ function normalizeAnnouncement(source) {
   return { ...normalized, _archiveKey: crypto.createHash('sha256').update(identity).digest('hex') };
 }
 
-function normalizeCodalText(value) {
-  return String(value || '')
-    .replace(/[\u200c\u200f\u200e]/g, ' ')
-    .replace(/[يى]/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-// A snapshot is complete for fundamental analysis only when it contains an
-// issuer-scoped financial statement. Monthly activity reports and subsidiary
-// statements must not suppress the live issuer-specific CODAL fallback.
 function isIssuerFinancialStatement(item) {
-  const title = normalizeCodalText(first(item, ['title', 'Title']));
-  if (!title || /گزارش فعالیت ماهانه|فعالیت ماهانه|توضیحات\s+(?:در\s+)?(?:خصوص|مورد)|شفاف\s*سازی|رفع\s*ابهام/i.test(title)) return false;
-  if (!/صورت مالی|صورت های مالی|صورتهای مالی|اطلاعات و صورت مالی|اطلاعات و صورت های مالی|صورت وضعیت مالی|ترازنامه|سود و زیان|صورت سود و زیان|financial statement/i.test(title)) return false;
+  const title = first(item, ['title', 'Title']);
+  if (!isFinancialStatementTitle(title)) return false;
 
   const issuer = normalizeCodalText(first(item, ['l30', 'companyName', 'company', 'name']));
   if (!issuer) return true;
   const compactIssuer = issuer.replace(/[\s\u200c\u200f\u200e]/g, '');
-  const namedEntities = [...title.matchAll(/\(([^)]{3,140})\)/g)]
+  const normalizedTitle = normalizeCodalText(title);
+  const namedEntities = [...normalizedTitle.matchAll(/\(([^)]{3,140})\)/g)]
     .map(match => normalizeCodalText(match[1]))
     .filter(value => /شرکت|پتروشیمی|پالایشگاه|بانک|بیمه|معدنی|صنعتی|توسعه|سرمایه گذاری|گروه/.test(value));
   return !namedEntities.some(entity => {

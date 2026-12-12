@@ -41,3 +41,17 @@ describe('CODAL financial issuer scope', () => {
     })).toBe(true);
   });
 });
+
+
+test('does not score explanatory disclosures as financial statements', () => {
+  expect(isScoringFinancialStatement({ l30: issuer, title: 'توضیحات در خصوص اطلاعات و صورت های مالی منتشر شده' })).toBe(false);
+});
+
+test('does not score monthly activity reports as financial statements', () => {
+  expect(isScoringFinancialStatement({ l30: issuer, title: 'گزارش فعالیت ماهانه دوره منتهی به آذر' })).toBe(false);
+});
+
+test('continues to accept actual annual and interim statements', () => {
+  expect(isScoringFinancialStatement({ l30: issuer, title: 'اطلاعات و صورت‌های مالی میان‌دوره‌ای (شرکت ایران خودرو)' })).toBe(true);
+  expect(isScoringFinancialStatement({ l30: issuer, title: 'صورت‌های مالی سالانه حسابرسی‌شده' })).toBe(true);
+});
