@@ -14,6 +14,7 @@ const scalpingSnapshotHistory = require('../services/scalping-snapshot-history.s
 const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
 const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
 const { loadMarketIndexSnapshots } = require('../services/scalping-relative-strength.service.cjs');
+const { runExclusive } = require('../services/market-engine-scheduler-lock.service.cjs');
 
 const {
   tehranDateKey,
@@ -681,16 +682,11 @@ async function runJob(name, fn) {
   }
 }
 
-let scheduledScalpingEngineRunning = false;
-
 async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
   if (!['INTRADAY', 'SWING'].includes(engine)) throw new TypeError('Unknown scalping engine');
+  return runExclusive('scalping:' + engine, async () => {
   if (!isTradingCalendarDay(now) || !isMarketSessionOpenNow(now)) {
     return { status: 'skipped', reason: 'market-session-closed' };
-  }
-  if (scheduledScalpingEngineRunning) {
-    console.warn('[MARKET WORKER] Scalping engine overlap prevented:', engine);
-    return { status: 'skipped', reason: 'another-scalping-engine-running' };
   }
 
   const marketDate = sqlDate(tehranDateKey(now));
@@ -717,7 +713,6 @@ async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
     return { status: 'skipped', reason: 'active-snapshot-empty' };
   }
 
-  scheduledScalpingEngineRunning = true;
   scalpingWorkerStatus.markStarted();
   try {
     const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
@@ -736,9 +731,8 @@ async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
       });
     }
     return { status: updated ? 'success' : 'failed', engine, symbols: symbols.length };
-  } finally {
-    scheduledScalpingEngineRunning = false;
   }
+  });
 }
 
 async function runMarketWorker(io = null) {
