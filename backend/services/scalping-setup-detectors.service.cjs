@@ -224,7 +224,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, market = {}, now
   // Breakout confirmation requires two snapshots above the prior resistance.
   if (first.price <= resistance && middle.price > resistance && last.price > resistance && last.price >= middle.price) {
     const setup = confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'two-snapshot-resistance-break'
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, reboundPct: Number(((last.price / first.price - 1) * 100).toFixed(4)), pattern: 'two-snapshot-resistance-break'
     }, deferPriceLevels);
     if (setup) return setup;
   }
@@ -232,7 +232,7 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, market = {}, now
   // Support rebound requires a touch/near-touch followed by a two-step recovery.
   if (first.price <= support * 1.005 && middle.price > first.price && last.price > middle.price && last.price > support) {
     const setup = confirmedSetup('SUPPORT_REBOUND', priceLevels, {
-      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, pattern: 'support-touch-recovery', support
+      snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, reboundPct: Number(((last.price / first.price - 1) * 100).toFixed(4)), pattern: 'support-touch-recovery', support
     }, deferPriceLevels);
     if (setup) return setup;
   }
