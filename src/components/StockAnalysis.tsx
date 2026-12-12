@@ -2997,7 +2997,7 @@ const clearCurrentAnalysis = () => {
                   </div>
 
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                    <div className="text-[11px] font-semibold leading-5 text-slate-500">ریسک</div>
+                    <div className="text-[11px] font-semibold leading-5 text-slate-500">ریسک کلی سهم</div>
                     <div className={`mt-1 text-[17px] font-extrabold leading-7 ${riskToneClass}`}>
                       {analysisMeta.riskLevel}
                     </div>
