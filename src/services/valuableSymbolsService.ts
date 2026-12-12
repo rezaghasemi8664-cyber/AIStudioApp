@@ -4,7 +4,7 @@ export interface ValuableSymbol {
   symbol: string;
   name: string;
   sector?: string | null;
-  score: number;
+  score: number | null;
   currentPrice: number;
   entryPrice: number;
   targetPrice: number;
