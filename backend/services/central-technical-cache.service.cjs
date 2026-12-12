@@ -56,7 +56,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
 
   // The verified ALL SYMBOLS snapshot is the authoritative source for the
   // current session OHLC. Persist it before asking BRS for historical candles.
-  if (Number(currentVolume) > 0 && !currentCandle && currentSymbol && currentSymbol.dataJson) {
+  if (includeMarketDateCandle && Number(currentVolume) > 0 && !currentCandle && currentSymbol && currentSymbol.dataJson) {
     let snapshot = null;
     try { snapshot = JSON.parse(currentSymbol.dataJson); } catch (_) {}
     const close = snapshot && (snapshot.closePrice ?? snapshot.closingPrice ?? snapshot.close);
@@ -161,7 +161,7 @@ async function ensureSymbolHistory({ prisma, brsService, symbol, marketDate, cur
           }
         });
       }
-      if (normalized.some(item => item.date.getTime() === marketDate.getTime())) {
+      if (includeMarketDateCandle && normalized.some(item => item.date.getTime() === marketDate.getTime())) {
         currentSessionCandleStatus = 'AVAILABLE';
       }
       rows = await prisma.marketDaily.findMany({
