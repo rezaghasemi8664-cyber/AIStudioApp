@@ -249,7 +249,7 @@ describe('central technical cache engine history', () => {
     const onSupplement = jest.fn();
 
     const result = await getEngineTechnicalHistory({
-      prisma, brsService, symbol: 'AAA',
+      prisma, brsService, symbol: 'MISSINGROW',
       marketDate: new Date('2026-12-09T00:00:00.000Z'),
       minimumCandles: 20, historyField: 'valuableHistoryCandles',
       includeCurrentSession: false, requireCurrentSession: false,
@@ -257,11 +257,11 @@ describe('central technical cache engine history', () => {
     });
 
     expect(brsService.getSymbolHistory).toHaveBeenCalledTimes(1);
-    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('AAA', 120);
+    expect(brsService.getSymbolHistory).toHaveBeenCalledWith('MISSINGROW', 120);
     expect(onSupplement).toHaveBeenCalledTimes(1);
     expect(result.length).toBeGreaterThanOrEqual(40);
     expect(cacheWrites).toHaveLength(1);
-    expect(cacheWrites[0].create.symbol).toBe('AAA');
+    expect(cacheWrites[0].create.symbol).toBe('MISSINGROW');
     const persisted = JSON.parse(cacheWrites[0].create.payloadJson);
     expect(persisted.valuableHistoryCandles).toHaveLength(40);
     expect(persisted.historySupplementAttemptAt).toBeTruthy();
