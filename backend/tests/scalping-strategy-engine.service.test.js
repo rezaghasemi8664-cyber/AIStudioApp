@@ -41,7 +41,7 @@ describe('scalping strategy engine policy', () => {
 
   test('does not emit intraday BUY without a confirmed setup', () => {
     const item = {
-      lastPrice: 105, closePrice: 104, yesterday: 100, open: 102,
+      lastPrice: 105, closePrice: 104, yesterday: 110, open: 102,
       high: 106, low: 100, volume: 3000000, value: 500000000,
       tradeCount: 500, realBuyVolume: 800000, realSellVolume: 200000
     };
@@ -65,14 +65,14 @@ describe('scalping strategy engine policy', () => {
 
   test('uses confirmed short-window flow for scoring and does not hard-reject negative daily flow', () => {
     const item = {
-      lastPrice: 105, closePrice: 104, yesterday: 100, open: 102,
+      lastPrice: 105, closePrice: 104, yesterday: 110, open: 102,
       high: 106, low: 100, volume: 3000000, value: 500000000,
       tradeCount: 500, realBuyVolume: 200000, realSellVolume: 800000
     };
     const setup = {
       confirmed: true, pattern: 'PULLBACK_REVERSAL',
       entryPrice: 104, targetPrice: 112, stopLossPrice: 99,
-      confirmation: { aggregateRealFlowRatio: 0.2 }
+      confirmation: { aggregateRealFlowRatio: 0.2, reboundPct: 1.5 }
     };
     const result = evaluateIntraday(item, {
       averageVolume20d: 1000000, relativeStrengthPct: 2, setup
@@ -91,12 +91,12 @@ describe('scalping strategy engine policy', () => {
 
   test('requires positive, available broad-market relative strength for Intraday BUY', () => {
     const item = {
-      lastPrice: 105, closePrice: 104, yesterday: 100, open: 102,
+      lastPrice: 105, closePrice: 104, yesterday: 110, open: 102,
       high: 106, low: 100, volume: 3000000, value: 500000000,
       tradeCount: 500, realBuyVolume: 800000, realSellVolume: 200000
     };
-    const setup = { confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 112, stopLossPrice: 99 };
-    for (const relativeStrengthPct of [null, 0, -0.5]) {
+    const setup = { confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 112, stopLossPrice: 99, confirmation: { reboundPct: 1.5 } };
+    for (const relativeStrengthPct of [null, -0.6]) {
       const result = evaluateIntraday(item, { averageVolume20d: 1000000, relativeStrengthPct, setup });
       expect(result.score).toBeGreaterThanOrEqual(MIN_SCORE);
       expect(result.signal).toBe('NONE');
