@@ -425,10 +425,11 @@ function buildAdvancedTechnicalExplanation(result, candles) {
   lines.push(`• کیفیت اندیکاتورها: ${result?.indicatorQuality || 'نامشخص'}`);
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-function classifyOverallRisk({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
+function buildOverallRiskAssessment({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
   const tech = num(technicalScore);
   const fund = fundamentalAvailable === true ? num(fundamentalScore) : null;
   const coverage = num(dataQuality?.coverageRatio);
+  const reasons = [];
   const severeFactors = [
     tech !== null && tech < 30,
     fund !== null && fund < 30,
@@ -444,19 +445,85 @@ function classifyOverallRisk({ technicalScore, fundamentalScore, technicalTrend,
     !fundamentalAvailable,
   ].filter(Boolean).length;
 
-  if (severeFactors >= 2 || (severeFactors >= 1 && moderateFactors >= 3)) return 'زیاد';
-  if (moderateFactors === 0 && tech !== null && tech >= 70 && (fund === null || fund >= 60)) return 'کم';
-  return 'متوسط';
+  if (tech === null) {
+    reasons.push({ title: 'امتیاز تکنیکال نامشخص', description: 'امتیاز تکنیکال معتبر برای ارزیابی ریسک کلی در دسترس نیست.', value: null, severity: 'warning' });
+  } else if (tech < 30) {
+    reasons.push({ title: 'ضعف شدید تکنیکال', description: 'امتیاز تکنیکال کمتر از ۳۰ است و ضعف قابل‌توجه ساختار نمودار را نشان می‌دهد.', value: tech, severity: 'high' });
+  } else if (tech < 50) {
+    reasons.push({ title: 'قدرت تکنیکال پایین', description: 'امتیاز تکنیکال کمتر از ۵۰ است و قدرت روند/اندیکاتورها محدود است.', value: tech, severity: 'medium' });
+  } else if (tech >= 70) {
+    reasons.push({ title: 'وضعیت تکنیکال مطلوب', description: 'امتیاز تکنیکال ۷۰ یا بیشتر است و عامل کاهنده ریسک محسوب می‌شود.', value: tech, severity: 'positive' });
+  }
+
+  if (!fundamentalAvailable || fund === null) {
+    reasons.push({ title: 'نبود امتیاز بنیادی معتبر', description: 'گزارش یا امتیاز بنیادی معتبر برای این نماد در محاسبه ریسک تأیید نشده است؛ بنابراین ارزیابی بنیادی قطعی نیست.', value: null, severity: 'warning' });
+  } else if (fund < 30) {
+    reasons.push({ title: 'ضعف شدید بنیادی', description: 'امتیاز بنیادی کمتر از ۳۰ است و ریسک بنیادی بالایی ایجاد می‌کند.', value: fund, severity: 'high' });
+  } else if (fund < 45) {
+    reasons.push({ title: 'ضعف بنیادی', description: 'امتیاز بنیادی کمتر از ۴۵ است و نیاز به احتیاط دارد.', value: fund, severity: 'medium' });
+  } else if (fund >= 60) {
+    reasons.push({ title: 'وضعیت بنیادی قابل‌قبول', description: 'امتیاز بنیادی ۶۰ یا بیشتر است و عامل کاهنده ریسک محسوب می‌شود.', value: fund, severity: 'positive' });
+  }
+
+  if (technicalTrend === 'نزولی' && sentiment === 'منفی') {
+    reasons.push({ title: 'هم‌جهتی روند و احساس منفی بازار', description: 'روند تکنیکال نزولی است و احساس بازار نیز منفی گزارش شده؛ هم‌زمانی این دو عامل ریسک کلی را تشدید می‌کند.', value: 'روند نزولی؛ احساس منفی', severity: 'high' });
+  } else if (technicalTrend === 'نزولی') {
+    reasons.push({ title: 'روند تکنیکال نزولی', description: 'جهت روند تکنیکال نزولی است و فشار روندی ریسک سهم را افزایش می‌دهد.', value: technicalTrend, severity: 'medium' });
+  }
+
+  if (sentiment === 'منفی' && technicalTrend !== 'نزولی') {
+    reasons.push({ title: 'احساس منفی بازار', description: 'شرایط معاملات/جریان بازار منفی است؛ این عامل به‌تنهایی به معنی نزولی بودن روند میان‌مدت نیست.', value: sentiment, severity: 'medium' });
+  }
+
+  if (coverage !== null && coverage < 0.6) {
+    reasons.push({ title: 'پوشش ضعیف داده', description: 'کمتر از ۶۰٪ تاریخچه خام به کندل معتبر تبدیل شده است؛ اطمینان به ارزیابی کاهش می‌یابد.', value: Number((coverage * 100).toFixed(1)), severity: 'high' });
+  } else if (coverage !== null && coverage < 0.8) {
+    reasons.push({ title: 'پوشش داده کمتر از حد مطلوب', description: 'پوشش کندل معتبر کمتر از ۸۰٪ است و کیفیت داده نیازمند احتیاط است.', value: Number((coverage * 100).toFixed(1)), severity: 'medium' });
+  }
+
+  let level = 'متوسط';
+  if (severeFactors >= 2 || (severeFactors >= 1 && moderateFactors >= 3)) level = 'زیاد';
+  else if (moderateFactors === 0 && tech !== null && tech >= 70 && (fund === null || fund >= 60)) level = 'کم';
+
+  if (reasons.length === 0) {
+    reasons.push({ title: 'نبود عامل ریسک برجسته', description: 'در شاخص‌های بررسی‌شده عامل هشداردهنده برجسته‌ای ثبت نشده، اما شواهد برای طبقه‌بندی ریسک پایین کافی نیست.', value: null, severity: 'neutral' });
+  }
+  return { level, reasons };
 }
 
-function classifyEntryRisk(signals = {}) {
+function buildEntryRiskAssessment(signals = {}) {
   const rr = num(signals.currentPriceRiskReward);
   const status = signals.entryStatus;
-  if (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1)) return 'زیاد';
-  if (status === 'in_zone' && rr !== null && rr >= 1.5) return 'کم';
-  if (status === 'near_zone' && rr !== null && rr >= 1.5) return 'متوسط';
-  if (rr !== null && rr < 1.5) return 'زیاد';
-  return 'متوسط';
+  const distance = num(signals.entryDistancePercent);
+  const limit = num(signals.entryDistanceLimit);
+  const reasons = [];
+
+  if (status === 'broken') {
+    reasons.push({ title: 'شکست محدوده ورود', description: 'قیمت از کف محدوده ورود عبور کرده است؛ سناریوی ورود قبلی تا بازپس‌گیری محدوده و تأیید مجدد معتبر نیست.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از کف محدوده`, severity: 'high' });
+  } else if (status === 'too_far') {
+    reasons.push({ title: 'فاصله زیاد از محدوده ورود', description: 'قیمت جاری از محدوده ورود پیشنهادی دور شده است؛ خرید در این سطح به معنی تعقیب قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
+  } else if (status === 'in_zone') {
+    reasons.push({ title: 'قیمت داخل محدوده ورود', description: 'قیمت جاری در محدوده ورود محاسبه‌شده قرار دارد.', value: 'داخل محدوده', severity: 'positive' });
+  } else if (status === 'near_zone') {
+    reasons.push({ title: 'قیمت نزدیک محدوده ورود', description: 'قیمت کمی بالاتر از محدوده ورود است و هنوز در فاصله مجاز ارزیابی می‌شود؛ ورود نیازمند تأیید رفتار قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'medium' });
+  } else {
+    reasons.push({ title: 'محدوده ورود نامشخص', description: 'محدوده ورود معتبر در دسترس نیست؛ بنابراین ریسک خرید در قیمت فعلی با اطمینان کافی قابل سنجش نیست.', value: null, severity: 'warning' });
+  }
+
+  if (rr === null) {
+    reasons.push({ title: 'نسبت سود به زیان نامشخص', description: 'هدف و حد ضرر معتبر برای محاسبه نسبت سود به زیان در قیمت جاری هم‌زمان در دسترس نیستند.', value: null, severity: 'warning' });
+  } else if (rr < 1) {
+    reasons.push({ title: 'نسبت سود به زیان نامطلوب', description: 'سود بالقوه تا هدف اول کمتر از زیان بالقوه تا حد ضرر است؛ ورود در قیمت فعلی توجیه مناسبی ندارد.', value: rr, severity: 'high' });
+  } else if (rr < 1.5) {
+    reasons.push({ title: 'نسبت سود به زیان پایین‌تر از معیار', description: 'نسبت سود بالقوه به زیان بالقوه کمتر از حداقل معیار ۱٫۵ است؛ حاشیه بازده مورد انتظار کافی نیست.', value: rr, severity: 'high' });
+  } else {
+    reasons.push({ title: 'نسبت سود به زیان مناسب', description: 'بازده بالقوه تا هدف اول دست‌کم ۱٫۵ برابر زیان بالقوه تا حد ضرر است.', value: rr, severity: 'positive' });
+  }
+
+  let level = 'متوسط';
+  if (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1.5)) level = 'زیاد';
+  else if (status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
+  return { level, reasons };
 }
 
 function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
@@ -477,7 +544,7 @@ function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTr
   if (technicalTrend === 'نزولی') warnings.push('روند تکنیکال نزولی است.');
   if (sentiment === 'منفی') warnings.push('احساس بازار منفی است.');
 
-  const riskLevel = classifyOverallRisk({
+  const riskAssessment = buildOverallRiskAssessment({
     technicalScore: tech, fundamentalScore: fund, technicalTrend, sentiment,
     fundamentalAvailable: hasFundamental, dataQuality,
   });
@@ -590,7 +657,8 @@ async function analyzeStock(params = {}) {
     decision.recommendation = 'HOLD';
     decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن شرایط ورود در قیمت جاری (فاصله از محدوده ورود یا نسبت سود به زیان) به نگهداری تنزل یافت.');
   }
-  const entryRiskLevel = classifyEntryRisk(signals);
+  const entryRiskAssessment = buildEntryRiskAssessment(signals);
+  const entryRiskLevel = entryRiskAssessment.level;
   const technicalScore = num(result.score) ?? 0;
   const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
