@@ -94,7 +94,13 @@ async function initializeSnapshotHistory(prisma, now = Date.now()) {
         realBuyVolume < 0 || realSellVolume < 0 ||
         realBuyVolume + realSellVolume <= 0) continue;
     const history = histories.get(symbol) || [];
-    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume, tradedVolume, bestSellPrice, bestSellVolume, bestBuyPrice, bestBuyVolume });
+    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume,
+      ...(tradedVolume !== null ? { tradedVolume } : {}),
+      ...(bestSellPrice !== null ? { bestSellPrice } : {}),
+      ...(bestSellVolume !== null ? { bestSellVolume } : {}),
+      ...(bestBuyPrice !== null ? { bestBuyPrice } : {}),
+      ...(bestBuyVolume !== null ? { bestBuyVolume } : {})
+    });
     histories.set(symbol, history);
   }
 
@@ -195,7 +201,13 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
         reject('DUPLICATE_OR_OLDER_TIMESTAMP', { symbol: row.symbol, timestamp, previousTimestamp: previous.timestamp });
         continue;
       }
-      history.push({ timestamp, lastPrice: row.lastPrice, realBuyVolume: row.realBuyVolume, realSellVolume: row.realSellVolume, tradedVolume: row.tradedVolume, bestSellPrice: row.bestSellPrice, bestSellVolume: row.bestSellVolume, bestBuyPrice: row.bestBuyPrice, bestBuyVolume: row.bestBuyVolume });
+      history.push({ timestamp, lastPrice: row.lastPrice, realBuyVolume: row.realBuyVolume, realSellVolume: row.realSellVolume,
+        ...(row.tradedVolume !== null ? { tradedVolume: row.tradedVolume } : {}),
+        ...(row.bestSellPrice !== null ? { bestSellPrice: row.bestSellPrice } : {}),
+        ...(row.bestSellVolume !== null ? { bestSellVolume: row.bestSellVolume } : {}),
+        ...(row.bestBuyPrice !== null ? { bestBuyPrice: row.bestBuyPrice } : {}),
+        ...(row.bestBuyVolume !== null ? { bestBuyVolume: row.bestBuyVolume } : {})
+      });
       while (history.length > MAX_SNAPSHOTS_PER_SYMBOL) history.shift();
       while (history.length && timestamp - history[0].timestamp > MAX_HISTORY_AGE_MS) history.shift();
       histories.set(row.symbol, history);
