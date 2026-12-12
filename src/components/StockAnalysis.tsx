@@ -100,6 +100,9 @@ type UnifiedAnalysisResult = AnalysisResult & {
   fundamentalData?: unknown;
   meta?: Record<string, unknown>;
   risk_level?: string;
+  entryRiskLevel?: string;
+  riskReasons?: Array<{ title?: string; description?: string; value?: unknown; severity?: string }>;
+  entryRiskReasons?: Array<{ title?: string; description?: string; value?: unknown; severity?: string }>;
   compositeScore?: number;
   decisionBasis?: string;
   technicalExplanation?: string;
@@ -936,6 +939,9 @@ const showAdjustedDailyCandle = hasAdjustedDailyDisplayData;
       'hold'
     ),
     riskLevel: normalizeEnum(source.riskLevel ?? source.risk_level, riskValues, 'medium'),
+    entryRiskLevel: normalizeEnum(source.entryRiskLevel ?? source.entry_risk_level, riskValues, 'medium'),
+    riskReasons: Array.isArray(source.riskReasons) ? source.riskReasons : [],
+    entryRiskReasons: Array.isArray(source.entryRiskReasons) ? source.entryRiskReasons : [],
     shortTermTrend: normalizeEnum(source.shortTermTrend ?? source.short_term_trend, trendValues, 'neutral'),
     mediumTermTrend: normalizeEnum(source.mediumTermTrend ?? source.medium_term_trend, trendValues, 'neutral'),
     sentiment: normalizeEnum(source.sentiment, sentimentValues, 'neutral'),
@@ -2200,6 +2206,10 @@ const clearCurrentAnalysis = () => {
         typeof analysisData.riskLevel === 'string' ? analysisData.riskLevel : undefined,
         riskMap
       ),
+      entryRiskLevel: translateValue(
+        typeof analysisData.entryRiskLevel === 'string' ? analysisData.entryRiskLevel : undefined,
+        riskMap
+      ),
       shortTermTrend: translateValue(
         typeof analysisData.shortTermTrend === 'string' ? analysisData.shortTermTrend : undefined,
         trendMap
@@ -2996,6 +3006,58 @@ const clearCurrentAnalysis = () => {
                     value={`${faNumber(analysisMeta.confidence)}%`}
                     tone="blue"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                    <SectionHeader
+                      title="ریسک کلی سهم"
+                      subtitle="ارزیابی وضعیت خود سهم بر پایه تکنیکال، بنیادی، روند و کیفیت داده"
+                      tone="slate"
+                    />
+                    <div className={`mb-2 text-[18px] font-extrabold ${riskToneClass}`}>{analysisMeta.riskLevel}</div>
+                    {analysisData.riskReasons?.length ? (
+                      <div className="space-y-2">
+                        {analysisData.riskReasons.map((reason, index) => (
+                          <div key={`overall-risk-${index}`} className="rounded-lg border border-amber-100 bg-white p-3">
+                            <div className="text-[13px] font-bold text-slate-800">{renderableText(reason?.title, 'عامل ارزیابی')}</div>
+                            <div className="mt-1 text-[12px] leading-6 text-slate-600">{renderableText(reason?.description)}</div>
+                            {reason?.value !== null && reason?.value !== undefined ? (
+                              <div className="mt-1 text-[11px] font-semibold text-slate-500">مقدار: {renderableText(reason.value)}</div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[12px] leading-6 text-slate-500">جزئیات ریسک در پاسخ این تحلیل موجود نیست.</div>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4">
+                    <SectionHeader
+                      title="ریسک ورود در قیمت فعلی"
+                      subtitle="میزان مناسب‌بودن خرید در نرخ جاری، مستقل از وضعیت کلی سهم"
+                      tone="rose"
+                    />
+                    <div className={`mb-2 text-[18px] font-extrabold ${getRiskTone(typeof analysisData.entryRiskLevel === 'string' ? analysisData.entryRiskLevel : undefined)}`}>
+                      {analysisMeta.entryRiskLevel || 'نامشخص'}
+                    </div>
+                    {analysisData.entryRiskReasons?.length ? (
+                      <div className="space-y-2">
+                        {analysisData.entryRiskReasons.map((reason, index) => (
+                          <div key={`entry-risk-${index}`} className="rounded-lg border border-rose-100 bg-white p-3">
+                            <div className="text-[13px] font-bold text-slate-800">{renderableText(reason?.title, 'عامل ارزیابی')}</div>
+                            <div className="mt-1 text-[12px] leading-6 text-slate-600">{renderableText(reason?.description)}</div>
+                            {reason?.value !== null && reason?.value !== undefined ? (
+                              <div className="mt-1 text-[11px] font-semibold text-slate-500">مقدار: {renderableText(reason.value)}</div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[12px] leading-6 text-slate-500">جزئیات ریسک ورود در پاسخ این تحلیل موجود نیست.</div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4">
