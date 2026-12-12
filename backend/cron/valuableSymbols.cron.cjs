@@ -5,6 +5,7 @@ const { evaluateValuableSymbols } = require('../services/valuableSymbols.engine.
 const marketSnapshotService = require('../services/marketSnapshot.service.cjs');
 const prisma = require('../config/prisma.cjs');
 const { isTradingCalendarDay, isMarketSessionOpenNow, tehranDateKey } = require('../services/market-session-clock.service.cjs');
+const { runExclusive } = require('../services/market-engine-scheduler-lock.service.cjs');
 
 let running = false;
 const MAX_SNAPSHOT_AGE_MS = 5 * 60 * 1000;
@@ -70,7 +71,7 @@ async function runValuableSymbolsScheduledEvaluation(now = new Date(), io = null
 
 function registerValuableSymbolsCron(io = null) {
   cron.schedule('10-59/20 9-12 * * 6,0-3', () => {
-    runValuableSymbolsScheduledEvaluation(new Date(), io).catch(error => {
+    runExclusive('valuable-symbols', () => runValuableSymbolsScheduledEvaluation(new Date(), io)).catch(error => {
       console.error('[CRON][ValuableSymbols] Scheduled evaluation failed:', error.message);
     });
   }, { timezone: 'Asia/Tehran' });
