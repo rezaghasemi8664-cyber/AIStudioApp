@@ -29,7 +29,7 @@ function isTradingDayAndWithinWindow(date, endMinute) {
   const values = getTehranMinuteOfDay(date);
   const minutesOfDay = Number(values.hour) * 60 + Number(values.minute);
   return ['Sat', 'Sun', 'Mon', 'Tue', 'Wed'].includes(values.weekday) &&
-    minutesOfDay >= SESSION_START_MINUTE && minutesOfDay < endMinute;
+    minutesOfDay >= SESSION_START_MINUTE && minutesOfDay <= endMinute;
 }
 
 function isMarketSessionOpenNow(date = new Date()) {

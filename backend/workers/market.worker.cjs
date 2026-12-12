@@ -14,6 +14,7 @@ const scalpingSnapshotHistory = require('../services/scalping-snapshot-history.s
 const { updateSwingScalpingOpportunities } = require('../services/scalping-swing-engine-worker.service.cjs');
 const { updateIntradayScalpingOpportunities } = require('../services/scalping-intraday-engine-worker.service.cjs');
 const { loadMarketIndexSnapshots } = require('../services/scalping-relative-strength.service.cjs');
+const { runExclusive } = require('../services/market-engine-scheduler-lock.service.cjs');
 
 const {
   tehranDateKey,
@@ -681,6 +682,63 @@ async function runJob(name, fn) {
   }
 }
 
+async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
+  if (!['INTRADAY', 'SWING'].includes(engine)) throw new TypeError('Unknown scalping engine');
+  return runExclusive('scalping:' + engine, async () => {
+    if (!isTradingCalendarDay(now) || !isMarketSessionOpenNow(now)) {
+      return { status: 'skipped', reason: 'market-session-closed' };
+    }
+
+    const marketDate = sqlDate(tehranDateKey(now));
+    const marketCurrent = await prisma.marketCurrent.findUnique({
+      where: { marketDate },
+      select: { marketStatus: true, isStale: true }
+    }).catch(() => null);
+    if (!marketCurrent || marketCurrent.marketStatus !== 'OPEN' || marketCurrent.isStale === true) {
+      return { status: 'skipped', reason: 'no-confirmed-open-market-status' };
+    }
+
+    const activeSnapshot = await marketSnapshotService.getActiveSnapshot();
+    if (!activeSnapshot) return { status: 'skipped', reason: 'active-snapshot-unavailable' };
+    const snapshotAt = activeSnapshot.activatedAt || activeSnapshot.createdAt;
+    if (!snapshotAt || tehranDateKey(new Date(snapshotAt)) !== tehranDateKey(now) ||
+        Date.now() - new Date(snapshotAt).getTime() > 5 * 60 * 1000) {
+      return { status: 'skipped', reason: 'active-snapshot-not-current' };
+    }
+
+    let symbols;
+    try { symbols = JSON.parse(activeSnapshot.symbolsJson); }
+    catch { throw new Error('Active market snapshot contains invalid symbols JSON'); }
+    if (!Array.isArray(symbols) || !symbols.length) {
+      return { status: 'skipped', reason: 'active-snapshot-empty' };
+    }
+
+    scalpingWorkerStatus.markStarted();
+    const updated = engine === 'INTRADAY'
+      ? await runJob('scalping-intraday-engine', async () => {
+          const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
+          return updateIntradayScalpingOpportunities({
+            prisma, brsService, symbols, marketDate,
+            snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots
+          });
+        })
+      : await runJob('scalping-swing-engine', async () => {
+          const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
+          return updateSwingScalpingOpportunities({
+            prisma, brsService, symbols, marketDate, marketIndexSnapshots
+          });
+        });
+    if (updated) {
+      scalpingWorkerStatus.markCompleted(0);
+      centralCache.invalidatePrefix('market:scalping:');
+      if (io) io.emit('scalping-opportunities:updated', {
+        updatedAt: new Date().toISOString(), marketDate, engine
+      });
+    }
+    return { status: updated ? 'success' : 'failed', engine, symbols: symbols.length };
+  });
+}
+
 async function runMarketWorker(io = null) {
   const calendarOpen = isTradingCalendarDay();
   const todayMarketDate = sqlDate(tehranDateKey());
@@ -725,21 +783,10 @@ async function runMarketWorker(io = null) {
   }
   await runJob('market-daily', () => updateMarketDaily(symbols));
   // Industries are already computed once from the same verified snapshot.
-  if (effectiveOpen) scalpingWorkerStatus.markStarted();
-  else scalpingWorkerStatus.markSkipped('market-closed');
-  const marketIndexSnapshots = effectiveOpen
-    ? await loadMarketIndexSnapshots(prisma, todayMarketDate)
-    : [];
-  const intradayUpdated = effectiveOpen
-    ? await runJob('scalping-intraday-engine', async () => updateIntradayScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots }))
-    : false;
-  const swingUpdated = effectiveOpen
-    ? await runJob('scalping-swing-engine', async () => updateSwingScalpingOpportunities({ prisma, brsService, symbols, marketDate: todayMarketDate, marketIndexSnapshots }))
-    : false;
-  if (effectiveOpen && intradayUpdated && swingUpdated) scalpingWorkerStatus.markCompleted(0);
-  if (intradayUpdated || swingUpdated) centralCache.invalidatePrefix('market:scalping:');
-  if (io && (intradayUpdated || swingUpdated)) io.emit('scalping-opportunities:updated', { updatedAt: new Date().toISOString(), marketDate: todayMarketDate });
-  return { status: 'success', symbols: symbols.length, intradayUpdated, swingUpdated };
+  // Scalping engines run on independent staggered schedules using the latest
+  // verified shared snapshot. The market worker only refreshes shared market data.
+  if (!effectiveOpen) scalpingWorkerStatus.markSkipped('market-closed');
+  return { status: 'success', symbols: symbols.length, scalpingScheduledSeparately: true };
 }
 
 function startMarketWorker(io = null) {
@@ -764,14 +811,26 @@ function startMarketWorker(io = null) {
     }
 
     runMarketWorker(io).catch((error) => {
-      console.error('[MARKET WORKER] Initial analytics refresh failed:', error?.message || error);
+      console.error('[MARKET WORKER] Initial market snapshot refresh failed:', error?.message || error);
     });
 
     cron.schedule('*/2 * * * *', () => {
       runMarketWorker(io).catch((error) => {
-        console.error('[MARKET WORKER] Scheduled analytics refresh failed:', error?.message || error);
+        console.error('[MARKET WORKER] Scheduled market snapshot refresh failed:', error?.message || error);
       });
     });
+
+    cron.schedule('*/10 9-12 * * 6,0-3', () => {
+      runScheduledScalpingEngine('INTRADAY', io).catch(error => {
+        console.error('[SCALPING INTRADAY] Scheduled run failed:', error?.message || error);
+      });
+    }, { timezone: 'Asia/Tehran' });
+
+    cron.schedule('5-59/15 9-12 * * 6,0-3', () => {
+      runScheduledScalpingEngine('SWING', io).catch(error => {
+        console.error('[SCALPING SWING] Scheduled run failed:', error?.message || error);
+      });
+    }, { timezone: 'Asia/Tehran' });
   };
   startAnalyticsWorker().catch((error) => {
     console.error('[MARKET WORKER] Startup failed:', error?.message || error);
@@ -786,7 +845,7 @@ function startMarketWorker(io = null) {
     });
   }, { timezone: 'Asia/Tehran' });
 
-  console.log('[MARKET WORKER] Analytics worker started every 2 minutes; index polling remains in market.cron.cjs');
+  console.log('[MARKET WORKER] Shared market snapshot refresh started every 2 minutes; scalping engines scheduled independently (intraday 10m from 09:00, swing 15m from 09:05 Tehran).');
   console.log('[MARKET HISTORY 19:00] Scheduled for 19:00 Asia/Tehran on confirmed trading days');
 }
 

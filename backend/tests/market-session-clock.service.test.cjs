@@ -15,9 +15,10 @@ describe('shared Tehran market session clock', () => {
     expect(progress.elapsedFraction).toBeCloseTo(135 / 210, 4);
   });
 
-  test('closes the live session at 12:30 Tehran and preserves after-hours refresh window', () => {
+  test('keeps the live session open through 12:30 Tehran and preserves after-hours refresh window', () => {
     expect(isMarketSessionOpenNow(new Date('2026-12-08T08:59:00.000Z'))).toBe(true);
-    expect(isMarketSessionOpenNow(new Date('2026-12-08T09:00:00.000Z'))).toBe(false);
+    expect(isMarketSessionOpenNow(new Date('2026-12-08T09:00:00.000Z'))).toBe(true);
+    expect(isMarketSessionOpenNow(new Date('2026-12-08T09:01:00.000Z'))).toBe(false);
     expect(isAllSymbolsRefreshWindowNow(new Date('2026-12-08T15:00:00.000Z'))).toBe(true);
   });
 
