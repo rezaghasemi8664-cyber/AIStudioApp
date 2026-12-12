@@ -83,13 +83,18 @@ async function initializeSnapshotHistory(prisma, now = Date.now()) {
     const lastPrice = finite(row.lastPrice);
     const realBuyVolume = finite(row.realBuyVolume);
     const realSellVolume = finite(row.realSellVolume);
+    const tradedVolume = finite(row.tradedVolume);
+    const bestSellPrice = finite(row.bestSellPrice);
+    const bestSellVolume = finite(row.bestSellVolume);
+    const bestBuyPrice = finite(row.bestBuyPrice);
+    const bestBuyVolume = finite(row.bestBuyVolume);
     if (!symbol || !Number.isFinite(timestamp) || timestamp > now ||
         now - timestamp > MAX_HISTORY_AGE_MS || !(lastPrice > 0) ||
         realBuyVolume === null || realSellVolume === null ||
         realBuyVolume < 0 || realSellVolume < 0 ||
         realBuyVolume + realSellVolume <= 0) continue;
     const history = histories.get(symbol) || [];
-    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume });
+    history.push({ timestamp, lastPrice, realBuyVolume, realSellVolume, tradedVolume, bestSellPrice, bestSellVolume, bestBuyPrice, bestBuyVolume });
     histories.set(symbol, history);
   }
 
@@ -136,6 +141,13 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
     const lastPrice = finite(item && item.lastPrice);
     const realBuyVolume = finite(item && item.realBuyVolume);
     const realSellVolume = finite(item && item.realSellVolume);
+    const tradedVolume = finite(item && item.volume);
+    const sellLevels = item && item.orderBook && Array.isArray(item.orderBook.sell) ? item.orderBook.sell : [];
+    const buyLevels = item && item.orderBook && Array.isArray(item.orderBook.buy) ? item.orderBook.buy : [];
+    const bestSellPrice = finite(sellLevels[0] && sellLevels[0].price);
+    const bestSellVolume = finite(sellLevels[0] && sellLevels[0].volume);
+    const bestBuyPrice = finite(buyLevels[0] && buyLevels[0].price);
+    const bestBuyVolume = finite(buyLevels[0] && buyLevels[0].volume);
     if (!symbol) { reject('MISSING_SYMBOL', { symbol: null }); continue; }
     if (!(lastPrice > 0)) { reject('INVALID_LAST_PRICE', { symbol, lastPrice: item && item.lastPrice }); continue; }
     if (realBuyVolume === null || realSellVolume === null) { reject('MISSING_REAL_FLOW_COUNTER', { symbol, realBuyVolume: item && item.realBuyVolume, realSellVolume: item && item.realSellVolume }); continue; }
@@ -150,7 +162,7 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
       reject('DUPLICATE_OR_OLDER_TIMESTAMP', { symbol, timestamp, previousTimestamp: previous.timestamp });
       continue;
     }
-    pending.push({ symbol, marketDate: sqlDate(activeMarketDate), capturedAt: new Date(timestamp), lastPrice, realBuyVolume, realSellVolume });
+    pending.push({ symbol, marketDate: sqlDate(activeMarketDate), capturedAt: new Date(timestamp), lastPrice, realBuyVolume, realSellVolume, tradedVolume, bestSellPrice, bestSellVolume, bestBuyPrice, bestBuyVolume });
   }
 
   if (pending.length && persistent) {
@@ -183,7 +195,7 @@ async function recordMarketSnapshot(symbols, timestamp = Date.now(), date = new 
         reject('DUPLICATE_OR_OLDER_TIMESTAMP', { symbol: row.symbol, timestamp, previousTimestamp: previous.timestamp });
         continue;
       }
-      history.push({ timestamp, lastPrice: row.lastPrice, realBuyVolume: row.realBuyVolume, realSellVolume: row.realSellVolume });
+      history.push({ timestamp, lastPrice: row.lastPrice, realBuyVolume: row.realBuyVolume, realSellVolume: row.realSellVolume, tradedVolume: row.tradedVolume, bestSellPrice: row.bestSellPrice, bestSellVolume: row.bestSellVolume, bestBuyPrice: row.bestBuyPrice, bestBuyVolume: row.bestBuyVolume });
       while (history.length > MAX_SNAPSHOTS_PER_SYMBOL) history.shift();
       while (history.length && timestamp - history[0].timestamp > MAX_HISTORY_AGE_MS) history.shift();
       histories.set(row.symbol, history);
