@@ -111,7 +111,92 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
   return recent;
 }
 
-function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now(), deferPriceLevels = false, onReject = () => {} } = {}) {
+
+function nearPrice(value, reference) {
+  const a = n(value), b = n(reference);
+  return a !== null && b !== null && Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.000001);
+}
+
+function detectSellQueueReversal(rows, market, priceLevels, deferPriceLevels, onReject) {
+  const allowedMin = n(market && market.allowedMin);
+  const sell = market && market.orderBook && Array.isArray(market.orderBook.sell) ? market.orderBook.sell : [];
+  const buy = market && market.orderBook && Array.isArray(market.orderBook.buy) ? market.orderBook.buy : [];
+  const currentSellAtLimit = allowedMin > 0 && sell[0] && nearPrice(sell[0].price, allowedMin);
+  const historicalQueueRows = rows.filter(row => allowedMin > 0 && nearPrice(row.bestSellPrice, allowedMin));
+  const queueContext = Boolean(currentSellAtLimit || historicalQueueRows.length >= 2);
+  if (!queueContext) return null;
+
+  if (!(allowedMin > 0) || rows.some(row =>
+    n(row.tradedVolume) === null || n(row.bestSellPrice) === null ||
+    n(row.bestSellVolume) === null || n(row.bestSellVolume) < 0)) {
+    onReject('SELL_QUEUE_DATA_UNAVAILABLE');
+    return false;
+  }
+  if (historicalQueueRows.length < 2) {
+    onReject('SELL_QUEUE_HISTORY_INSUFFICIENT');
+    return false;
+  }
+  if (!(n(buy[0] && buy[0].volume) > 0)) {
+    onReject('SELL_QUEUE_BUY_DEMAND_UNAVAILABLE');
+    return false;
+  }
+
+  let depletionIntervals = 0;
+  let cumulativeQueueReduction = 0;
+  let tradedDuringDepletion = 0;
+  for (let i = 1; i < rows.length; i += 1) {
+    const previous = rows[i - 1];
+    const current = rows[i];
+    const previousAtLimit = nearPrice(previous.bestSellPrice, allowedMin);
+    const currentAtLimit = nearPrice(current.bestSellPrice, allowedMin);
+    if (!previousAtLimit) continue;
+    const tradeDelta = n(current.tradedVolume) - n(previous.tradedVolume);
+    if (!(tradeDelta >= 0)) {
+      onReject('SELL_QUEUE_TRADE_VOLUME_RESET');
+      return false;
+    }
+    const queueReduction = currentAtLimit
+      ? Math.max(0, n(previous.bestSellVolume) - n(current.bestSellVolume))
+      : n(previous.bestSellVolume);
+    if (queueReduction > 0) {
+      depletionIntervals += 1;
+      cumulativeQueueReduction += queueReduction;
+      tradedDuringDepletion += tradeDelta;
+    }
+  }
+
+  if (depletionIntervals < 2 || !(cumulativeQueueReduction > 0) ||
+      !(rows[rows.length - 1].bestSellVolume < rows[0].bestSellVolume)) {
+    onReject('SELL_QUEUE_NOT_DEPLETING');
+    return false;
+  }
+  if (tradedDuringDepletion < cumulativeQueueReduction * 0.7) {
+    onReject('SELL_QUEUE_CANCEL_ONLY');
+    return false;
+  }
+
+  const first = rows[0];
+  const middle = rows[rows.length - 2];
+  const last = rows[rows.length - 1];
+  if (!(last.price > first.price && last.price > middle.price)) {
+    onReject('SELL_QUEUE_REVERSAL_UNCONFIRMED');
+    return false;
+  }
+
+  return confirmedSetup('SELL_QUEUE_REVERSAL', priceLevels, {
+    snapshots: rows.length,
+    queueAtLowerLimitSnapshots: historicalQueueRows.length,
+    depletionIntervals,
+    cumulativeQueueReduction,
+    tradedVolumeDuringDepletion: tradedDuringDepletion,
+    executionCoverage: Number((tradedDuringDepletion / cumulativeQueueReduction).toFixed(3)),
+    aggregateRealFlowRatio: rows.aggregateRealFlowRatio,
+    reboundPct: Number(((last.price / first.price - 1) * 100).toFixed(4)),
+    pattern: 'confirmed-sell-queue-depletion-and-reclaim'
+  }, deferPriceLevels);
+}
+
+function detectIntradaySetup({ snapshots, candles, priceLevels, market = {}, now = Date.now(), deferPriceLevels = false, onReject = () => {} } = {}) {
   if (!Array.isArray(candles) || candles.length < 15 || !candles.every(validCandle)) return null;
   const rows = prepareSnapshots(snapshots, now, onReject);
   if (!rows) return null;
@@ -120,6 +205,9 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, now = Date.now()
   const resistance = Math.max(...recentCandles.map(c => n(c.high)));
   // Keep the original three-point confirmed price-pattern rules, using the
   // three newest prices after validating all three independent flow intervals.
+  const queueSetup = detectSellQueueReversal(rows, market, priceLevels, deferPriceLevels, onReject);
+  if (queueSetup) return queueSetup;
+  if (queueSetup === false) return null;
   const [first, middle, last] = rows.slice(-3);
 
   // A pullback must be followed by a reclaim across sequential fresh snapshots.
