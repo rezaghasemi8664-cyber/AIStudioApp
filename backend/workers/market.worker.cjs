@@ -714,8 +714,7 @@ async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
   }
 
   scalpingWorkerStatus.markStarted();
-  try {
-    const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
+  const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
     const updated = engine === 'INTRADAY'
       ? await runJob('scalping-intraday-engine', () => updateIntradayScalpingOpportunities({
           prisma, brsService, symbols, marketDate,
@@ -730,8 +729,7 @@ async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
         updatedAt: new Date().toISOString(), marketDate, engine
       });
     }
-    return { status: updated ? 'success' : 'failed', engine, symbols: symbols.length };
-  }
+  return { status: updated ? 'success' : 'failed', engine, symbols: symbols.length };
   });
 }
 
