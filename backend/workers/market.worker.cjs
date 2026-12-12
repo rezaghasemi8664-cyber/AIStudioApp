@@ -685,51 +685,57 @@ async function runJob(name, fn) {
 async function runScheduledScalpingEngine(engine, io = null, now = new Date()) {
   if (!['INTRADAY', 'SWING'].includes(engine)) throw new TypeError('Unknown scalping engine');
   return runExclusive('scalping:' + engine, async () => {
-  if (!isTradingCalendarDay(now) || !isMarketSessionOpenNow(now)) {
-    return { status: 'skipped', reason: 'market-session-closed' };
-  }
+    if (!isTradingCalendarDay(now) || !isMarketSessionOpenNow(now)) {
+      return { status: 'skipped', reason: 'market-session-closed' };
+    }
 
-  const marketDate = sqlDate(tehranDateKey(now));
-  const marketCurrent = await prisma.marketCurrent.findUnique({
-    where: { marketDate },
-    select: { marketStatus: true, isStale: true }
-  }).catch(() => null);
-  if (!marketCurrent || marketCurrent.marketStatus !== 'OPEN' || marketCurrent.isStale === true) {
-    return { status: 'skipped', reason: 'no-confirmed-open-market-status' };
-  }
+    const marketDate = sqlDate(tehranDateKey(now));
+    const marketCurrent = await prisma.marketCurrent.findUnique({
+      where: { marketDate },
+      select: { marketStatus: true, isStale: true }
+    }).catch(() => null);
+    if (!marketCurrent || marketCurrent.marketStatus !== 'OPEN' || marketCurrent.isStale === true) {
+      return { status: 'skipped', reason: 'no-confirmed-open-market-status' };
+    }
 
-  const activeSnapshot = await marketSnapshotService.getActiveSnapshot();
-  if (!activeSnapshot) return { status: 'skipped', reason: 'active-snapshot-unavailable' };
-  const snapshotAt = activeSnapshot.activatedAt || activeSnapshot.createdAt;
-  if (!snapshotAt || tehranDateKey(new Date(snapshotAt)) !== tehranDateKey(now) ||
-      Date.now() - new Date(snapshotAt).getTime() > 5 * 60 * 1000) {
-    return { status: 'skipped', reason: 'active-snapshot-not-current' };
-  }
+    const activeSnapshot = await marketSnapshotService.getActiveSnapshot();
+    if (!activeSnapshot) return { status: 'skipped', reason: 'active-snapshot-unavailable' };
+    const snapshotAt = activeSnapshot.activatedAt || activeSnapshot.createdAt;
+    if (!snapshotAt || tehranDateKey(new Date(snapshotAt)) !== tehranDateKey(now) ||
+        Date.now() - new Date(snapshotAt).getTime() > 5 * 60 * 1000) {
+      return { status: 'skipped', reason: 'active-snapshot-not-current' };
+    }
 
-  let symbols;
-  try { symbols = JSON.parse(activeSnapshot.symbolsJson); }
-  catch { throw new Error('Active market snapshot contains invalid symbols JSON'); }
-  if (!Array.isArray(symbols) || !symbols.length) {
-    return { status: 'skipped', reason: 'active-snapshot-empty' };
-  }
+    let symbols;
+    try { symbols = JSON.parse(activeSnapshot.symbolsJson); }
+    catch { throw new Error('Active market snapshot contains invalid symbols JSON'); }
+    if (!Array.isArray(symbols) || !symbols.length) {
+      return { status: 'skipped', reason: 'active-snapshot-empty' };
+    }
 
-  scalpingWorkerStatus.markStarted();
-  const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
+    scalpingWorkerStatus.markStarted();
     const updated = engine === 'INTRADAY'
-      ? await runJob('scalping-intraday-engine', () => updateIntradayScalpingOpportunities({
-          prisma, brsService, symbols, marketDate,
-          snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots
-        }))
-      : await runJob('scalping-swing-engine', () => updateSwingScalpingOpportunities({
-          prisma, brsService, symbols, marketDate, marketIndexSnapshots
-        }));
+      ? await runJob('scalping-intraday-engine', async () => {
+          const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
+          return updateIntradayScalpingOpportunities({
+            prisma, brsService, symbols, marketDate,
+            snapshotHistory: scalpingSnapshotHistory, marketIndexSnapshots
+          });
+        })
+      : await runJob('scalping-swing-engine', async () => {
+          const marketIndexSnapshots = await loadMarketIndexSnapshots(prisma, marketDate);
+          return updateSwingScalpingOpportunities({
+            prisma, brsService, symbols, marketDate, marketIndexSnapshots
+          });
+        });
     if (updated) {
+      scalpingWorkerStatus.markCompleted(0);
       centralCache.invalidatePrefix('market:scalping:');
       if (io) io.emit('scalping-opportunities:updated', {
         updatedAt: new Date().toISOString(), marketDate, engine
       });
     }
-  return { status: updated ? 'success' : 'failed', engine, symbols: symbols.length };
+    return { status: updated ? 'success' : 'failed', engine, symbols: symbols.length };
   });
 }
 
