@@ -147,8 +147,11 @@ function calculateIntradayScalpingPriceLevels(candles, signal, currentPrice, mar
       entry, stop, minimumTarget, targetCeiling, rewardRiskRatio: (targetCeiling - entry) / risk
     });
   }
+  const levelMethod = pattern === 'SELL_QUEUE_REVERSAL'
+    ? 'intraday-sell-queue-depletion-atr-v1'
+    : 'intraday-reversal-resistance-atr-v2';
   const levels = result(entry, plannedTarget, stop, support, Math.max(candleResistance, snapshotHigh),
-    volatility || snapshotRange, 'intraday-reversal-resistance-atr-v2', 'MARKET_ENTRY');
+    volatility || snapshotRange, levelMethod, 'MARKET_ENTRY');
   if (!levels) return fail('INTRADAY_INVALID_REWARD_RISK', { entry, stop, requiredTarget });
   return levels;
 }
