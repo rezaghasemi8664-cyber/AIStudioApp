@@ -165,8 +165,11 @@ function detectSellQueueReversal(rows, market, priceLevels, deferPriceLevels, on
     }
   }
 
+  const finalQueueVolume = nearPrice(rows[rows.length - 1].bestSellPrice, allowedMin)
+    ? n(rows[rows.length - 1].bestSellVolume)
+    : 0;
   if (depletionIntervals < 2 || !(cumulativeQueueReduction > 0) ||
-      !(rows[rows.length - 1].bestSellVolume < rows[0].bestSellVolume)) {
+      !(finalQueueVolume < rows[0].bestSellVolume)) {
     onReject('SELL_QUEUE_NOT_DEPLETING');
     return false;
   }
