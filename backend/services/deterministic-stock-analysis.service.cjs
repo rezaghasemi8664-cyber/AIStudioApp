@@ -558,7 +558,8 @@ function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTr
     compositeScore,
     recommendationFa,
     recommendation: ['خرید', 'خرید قوی'].includes(recommendationFa) ? 'BUY' : ['فروش', 'فروش قوی'].includes(recommendationFa) ? 'SELL' : 'HOLD',
-    riskLevel,
+    riskLevel: riskAssessment.level,
+    riskReasons: riskAssessment.reasons,
     compositeTrend,
     decisionBasis: hasFundamental ? 'جمع‌بندی ترکیبی ۶۵٪ تکنیکال و ۳۵٪ بنیادی' : 'جمع‌بندی تکنیکال؛ امتیاز بنیادی عددی معتبر در دسترس نبود',
     riskWarnings: warnings
@@ -690,6 +691,8 @@ async function analyzeStock(params = {}) {
     trend: decision.compositeTrend,
     riskLevel: decision.riskLevel,
     entryRiskLevel,
+    entryRiskReasons: entryRiskAssessment.reasons,
+    riskReasons: decision.riskReasons,
     summary: summary.join(' '),
     technicalAnalysis: advancedTechnicalExplanation,
     technicalExplanation: advancedTechnicalExplanation,
