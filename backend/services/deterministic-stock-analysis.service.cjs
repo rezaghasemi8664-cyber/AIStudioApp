@@ -425,7 +425,41 @@ function buildAdvancedTechnicalExplanation(result, candles) {
   lines.push(`• کیفیت اندیکاتورها: ${result?.indicatorQuality || 'نامشخص'}`);
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, technicalRisk, fundamentalAvailable }) {
+function classifyOverallRisk({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
+  const tech = num(technicalScore);
+  const fund = fundamentalAvailable === true ? num(fundamentalScore) : null;
+  const coverage = num(dataQuality?.coverageRatio);
+  const severeFactors = [
+    tech !== null && tech < 30,
+    fund !== null && fund < 30,
+    technicalTrend === 'نزولی' && sentiment === 'منفی',
+    coverage !== null && coverage < 0.6,
+  ].filter(Boolean).length;
+  const moderateFactors = [
+    tech !== null && tech < 50,
+    fund !== null && fund < 45,
+    technicalTrend === 'نزولی',
+    sentiment === 'منفی',
+    coverage !== null && coverage < 0.8,
+    !fundamentalAvailable,
+  ].filter(Boolean).length;
+
+  if (severeFactors >= 2 || (severeFactors >= 1 && moderateFactors >= 3)) return 'زیاد';
+  if (moderateFactors === 0 && tech !== null && tech >= 70 && (fund === null || fund >= 60)) return 'کم';
+  return 'متوسط';
+}
+
+function classifyEntryRisk(signals = {}) {
+  const rr = num(signals.currentPriceRiskReward);
+  const status = signals.entryStatus;
+  if (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1)) return 'زیاد';
+  if (status === 'in_zone' && rr !== null && rr >= 1.5) return 'کم';
+  if (status === 'near_zone' && rr !== null && rr >= 1.5) return 'متوسط';
+  if (rr !== null && rr < 1.5) return 'زیاد';
+  return 'متوسط';
+}
+
+function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
   const hasFundamental = num(fundamentalScore) !== null && fundamentalAvailable === true;
   const tech = Math.max(0, Math.min(100, num(technicalScore) ?? 50));
   const fund = hasFundamental ? Math.max(0, Math.min(100, num(fundamentalScore))) : null;
@@ -438,13 +472,15 @@ function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTr
   else if (compositeScore <= 40) recommendationFa = 'فروش';
 
   const warnings = [];
-  if (technicalRisk === 'زیاد') warnings.push('ریسک تکنیکال بالا است.');
   if (fund !== null && fund < 40) warnings.push('امتیاز بنیادی پایین است.');
   if (fund === null) warnings.push('امتیاز بنیادی عددی معتبر در دسترس نیست؛ جمع‌بندی فعلی بر مبنای تحلیل تکنیکال انجام شده است.');
   if (technicalTrend === 'نزولی') warnings.push('روند تکنیکال نزولی است.');
   if (sentiment === 'منفی') warnings.push('احساس بازار منفی است.');
 
-  const riskLevel = warnings.length >= 3 || compositeScore < 30 ? 'زیاد' : warnings.length === 0 && compositeScore >= 65 ? 'کم' : 'متوسط';
+  const riskLevel = classifyOverallRisk({
+    technicalScore: tech, fundamentalScore: fund, technicalTrend, sentiment,
+    fundamentalAvailable: hasFundamental, dataQuality,
+  });
   let compositeTrend = technicalTrend || 'خنثی';
   if (technicalTrend === 'صعودی' && sentiment === 'مثبت') compositeTrend = 'صعودی';
   else if (technicalTrend === 'نزولی' && sentiment === 'منفی') compositeTrend = 'نزولی';
@@ -538,18 +574,23 @@ async function analyzeStock(params = {}) {
     fundamental.scoreStatus === 'calculated' &&
     fundamentalScore !== null;
 
-  const technicalRisk = Array.isArray(result.riskWarnings) && result.riskWarnings.length > 1 ? 'زیاد' : 'متوسط';
+  const sentimentForDecision = deriveSentiment(marketData);
   const decision = combineAnalysisDecision({
     technicalScore: num(result.score) ?? 0,
     fundamentalScore,
     technicalTrend: result.trend || 'خنثی',
-    sentiment: deriveSentiment(marketData),
-    technicalRisk,
+    sentiment: sentimentForDecision,
     fundamentalAvailable,
+    dataQuality: data.dataQuality,
   });
   const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
   const signalWarnings = signals.riskWarnings || [];
-  if (signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) { decision.recommendationFa = 'نگهداری'; decision.recommendation = 'HOLD'; decision.riskLevel = 'زیاد'; decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن شرایط ورود در قیمت جاری (فاصله از محدوده ورود یا نسبت سود به زیان) به نگهداری تنزل یافت.'); }
+  if (signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
+    decision.recommendationFa = 'نگهداری';
+    decision.recommendation = 'HOLD';
+    decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن شرایط ورود در قیمت جاری (فاصله از محدوده ورود یا نسبت سود به زیان) به نگهداری تنزل یافت.');
+  }
+  const entryRiskLevel = classifyEntryRisk(signals);
   const technicalScore = num(result.score) ?? 0;
   const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
@@ -580,6 +621,7 @@ async function analyzeStock(params = {}) {
     confidence: Math.max(0, Math.min(100, decision.compositeScore)),
     trend: decision.compositeTrend,
     riskLevel: decision.riskLevel,
+    entryRiskLevel,
     summary: summary.join(' '),
     technicalAnalysis: advancedTechnicalExplanation,
     technicalExplanation: advancedTechnicalExplanation,
