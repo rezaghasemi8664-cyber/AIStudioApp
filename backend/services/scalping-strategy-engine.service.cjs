@@ -150,7 +150,7 @@ function evaluateIntraday(item, options = {}) {
   const signal = rr.valid && result.score >= MIN_SCORE && dailyChangeEligible && relativeStrengthConfirmed ? 'BUY' : 'NONE';
   return {
     engine: 'INTRADAY', signal, score: result.score, components: result.components,
-    reason: signal === 'BUY' ? 'CONFIRMED_NEGATIVE_OR_FLAT_REVERSAL' : (!dailyChangeEligible ? 'DAILY_CHANGE_NOT_NEGATIVE_OR_FLAT' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET'))),
+    reason: signal === 'BUY' ? 'CONFIRMED_NEGATIVE_OR_FLAT_REVERSAL' : (setup.confirmed !== true ? (rr.reason || 'ENTRY_NOT_CONFIRMED') : (!dailyChangeEligible ? 'DAILY_CHANGE_NOT_NEGATIVE_OR_FLAT' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET')))),
     rewardRiskRatio: rr.rewardRiskRatio || null, pct, realFlowRatio: realFlow, intradayWindowFlowRatio: intradayWindowFlow, relativeVolume: rvol
   };
 }
