@@ -939,7 +939,9 @@ const showAdjustedDailyCandle = hasAdjustedDailyDisplayData;
       'hold'
     ),
     riskLevel: normalizeEnum(source.riskLevel ?? source.risk_level, riskValues, 'medium'),
-    entryRiskLevel: normalizeEnum(source.entryRiskLevel ?? source.entry_risk_level, riskValues, 'medium'),
+    entryRiskLevel: source.entryRiskLevel == null && source.entry_risk_level == null
+      ? undefined
+      : normalizeEnum(source.entryRiskLevel ?? source.entry_risk_level, riskValues, 'medium'),
     riskReasons: Array.isArray(source.riskReasons) ? source.riskReasons : [],
     entryRiskReasons: Array.isArray(source.entryRiskReasons) ? source.entryRiskReasons : [],
     shortTermTrend: normalizeEnum(source.shortTermTrend ?? source.short_term_trend, trendValues, 'neutral'),
