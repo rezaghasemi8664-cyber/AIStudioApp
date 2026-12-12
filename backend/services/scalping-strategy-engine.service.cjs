@@ -4,6 +4,7 @@ const MIN_SCORE = 75;
 const MIN_SWING_SCORE = 72;
 const MIN_SWING_RELATIVE_STRENGTH_PCT = -0.5;
 const MIN_REWARD_RISK_RATIO = 1.5;
+const MIN_INTRADAY_RELATIVE_STRENGTH_PCT = -0.5;
 const MIN_DAILY_CANDLES_FOR_SWING = 50;
 
 const WEIGHTS = Object.freeze({
@@ -133,22 +134,23 @@ function evaluateIntraday(item, options = {}) {
   const avgVolume = number(options.averageVolume20d);
   const rvol = avgVolume > 0 ? volume / avgVolume : null;
   const relativeStrength = number(options.relativeStrengthPct);
-  const rr = evaluateEntry(setup, MIN_REWARD_RISK_RATIO, ['PULLBACK_REVERSAL', 'RESISTANCE_BREAKOUT', 'SUPPORT_REBOUND']);
+  const rr = evaluateEntry(setup, MIN_REWARD_RISK_RATIO, ['PULLBACK_REVERSAL', 'RESISTANCE_BREAKOUT', 'SUPPORT_REBOUND', 'SELL_QUEUE_REVERSAL']);
   const factors = {
-    momentum: pct > 0 ? clamp(pct / 3) : 0,
+    momentum: clamp(number(setup.confirmation && setup.confirmation.reboundPct, 0) / 1.5),
     volume: rvol === null ? 0 : clamp((rvol - 0.8) / 1.2),
     realFlow: flowForScoring === null ? 0 : clamp(flowForScoring / 0.35),
-    relativeStrength: relativeStrength === null ? 0 : clamp(relativeStrength / 2),
+    relativeStrength: relativeStrength === null ? 0 : clamp((relativeStrength - MIN_INTRADAY_RELATIVE_STRENGTH_PCT) / 2.5),
     technical: setup.confirmed === true && position >= 0.55 && position <= 0.95 ? 1 : 0,
     liquidity: clamp((Math.log10(Math.max(value, 1)) - 7) / 3) * clamp(trades / 100),
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.intraday, factors);
-  const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength > 0;
-  const signal = rr.valid && result.score >= MIN_SCORE && pct > 0 && relativeStrengthConfirmed ? 'BUY' : 'NONE';
+  const dailyChangeEligible = pct !== null && (pct <= 0 || setup.pattern === 'SELL_QUEUE_REVERSAL');
+  const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength >= MIN_INTRADAY_RELATIVE_STRENGTH_PCT;
+  const signal = rr.valid && result.score >= MIN_SCORE && dailyChangeEligible && relativeStrengthConfirmed ? 'BUY' : 'NONE';
   return {
     engine: 'INTRADAY', signal, score: result.score, components: result.components,
-    reason: signal === 'BUY' ? 'CONFIRMED_INTRADAY_SETUP' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET')),
+    reason: signal === 'BUY' ? 'CONFIRMED_NEGATIVE_OR_FLAT_REVERSAL' : (setup.confirmed !== true ? (rr.reason || 'ENTRY_NOT_CONFIRMED') : (!dailyChangeEligible ? 'DAILY_CHANGE_NOT_NEGATIVE_OR_FLAT' : (!relativeStrengthConfirmed ? 'RELATIVE_STRENGTH_NOT_CONFIRMED' : (rr.reason || 'CONSERVATIVE_FILTERS_NOT_MET')))),
     rewardRiskRatio: rr.rewardRiskRatio || null, pct, realFlowRatio: realFlow, intradayWindowFlowRatio: intradayWindowFlow, relativeVolume: rvol
   };
 }
@@ -216,6 +218,7 @@ module.exports = {
   MIN_SWING_SCORE,
   MIN_SWING_RELATIVE_STRENGTH_PCT,
   MIN_REWARD_RISK_RATIO,
+  MIN_INTRADAY_RELATIVE_STRENGTH_PCT,
   MIN_DAILY_CANDLES_FOR_SWING,
   WEIGHTS,
   ema,

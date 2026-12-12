@@ -35,6 +35,19 @@ function atr(candles, period = 14) {
   return recent.length === period ? recent.reduce((sum, value) => sum + value, 0) / period : null;
 }
 
+function intradayAtr(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length <= period) return null;
+  const ranges = [];
+  for (let i = 1; i < candles.length; i += 1) {
+    const high = finite(candles[i].high), low = finite(candles[i].low);
+    const previousClose = finite(candles[i - 1].close);
+    if (![high, low, previousClose].every(Number.isFinite)) return null;
+    ranges.push(Math.max(high - low, Math.abs(high - previousClose), Math.abs(low - previousClose)));
+  }
+  const recent = ranges.slice(-period);
+  return recent.length === period ? recent.reduce((sum, value) => sum + value, 0) / period : null;
+}
+
 function priceBand(market) {
   const allowedMin = finite(market && market.allowedMin);
   const allowedMax = finite(market && market.allowedMax);
@@ -121,16 +134,24 @@ function calculateIntradayScalpingPriceLevels(candles, signal, currentPrice, mar
     support = Math.min(snapshotLow, candleSupport);
   }
 
+  const volatility = intradayAtr(candles, 14);
+  const structuralFloor = Math.min(snapshotLow, support);
+  if (volatility > 0) stop = Math.max(band.allowedMin, Math.min(stop, structuralFloor - volatility * 0.15));
   const risk = entry - stop;
   if (!(risk > 0)) return fail('INTRADAY_INVALID_STOP', { entry, stop, snapshotLow, snapshotRange });
-  const requiredTarget = entry + risk * MIN_REWARD_RISK_RATIO;
-  if (requiredTarget > targetCeiling) {
+  const minimumTarget = entry + risk * MIN_REWARD_RISK_RATIO;
+  const volatilityTarget = entry + Math.max(risk * 1.8, (volatility || snapshotRange) * 0.75);
+  const plannedTarget = Math.min(volatilityTarget, targetCeiling);
+  if (plannedTarget < minimumTarget) {
     return fail('INTRADAY_REWARD_RISK_UNAVAILABLE_IN_SESSION', {
-      entry, stop, requiredTarget, targetCeiling, rewardRiskRatio: (targetCeiling - entry) / risk
+      entry, stop, minimumTarget, targetCeiling, rewardRiskRatio: (targetCeiling - entry) / risk
     });
   }
-  const levels = result(entry, requiredTarget, stop, support, Math.max(candleResistance, snapshotHigh),
-    snapshotRange, 'intraday-snapshot-structure-v1', 'MARKET_ENTRY');
+  const levelMethod = pattern === 'SELL_QUEUE_REVERSAL'
+    ? 'intraday-sell-queue-depletion-atr-v1'
+    : 'intraday-reversal-resistance-atr-v2';
+  const levels = result(entry, plannedTarget, stop, support, Math.max(candleResistance, snapshotHigh),
+    volatility || snapshotRange, levelMethod, 'MARKET_ENTRY');
   if (!levels) return fail('INTRADAY_INVALID_REWARD_RISK', { entry, stop, requiredTarget });
   return levels;
 }

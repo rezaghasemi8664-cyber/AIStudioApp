@@ -49,7 +49,7 @@ describe('Intraday engine worker integration', () => {
     symbol: 'TEST',
     lastPrice: 110,
     closePrice: 109,
-    yesterday: 105,
+    yesterday: 115,
     open: 106,
     high: 112,
     low: 104,
@@ -80,7 +80,7 @@ describe('Intraday engine worker integration', () => {
       calculateLevels: () => ({ entryPrice: 108, targetPrice: 114, stopLossPrice: 104, entryType: 'MARKET_ENTRY' }),
       detectSetup: () => ({ pattern: 'PULLBACK_REVERSAL', confirmed: true, confirmation: { snapshots: 4, positiveFlowIntervals: 3 } }),
       evaluate: (_item, options) => {
-        expect(options.relativeStrengthPct).toBeCloseTo((110 / 105 - 1) * 100 - 3, 3);
+        expect(options.relativeStrengthPct).toBeCloseTo((110 / 115 - 1) * 100 - 3, 3);
         return {
         signal: 'BUY', score: 82, rewardRiskRatio: 1.5, components: { momentum: 12 },
         pct: 4.7, realFlowRatio: 0.4, relativeVolume: 2

@@ -2,7 +2,7 @@
 
 const { calculateIntradayScalpingPriceLevels } = require('./scalping-engine-price-levels.service.cjs');
 const { detectIntradaySetup } = require('./scalping-setup-detectors.service.cjs');
-const { evaluateIntraday, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
+const { evaluateIntraday, MIN_SCORE, MIN_INTRADAY_RELATIVE_STRENGTH_PCT } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateIntradayRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 const { isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
@@ -25,8 +25,18 @@ function average(values) {
   return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : null;
 }
 
+function hasRecentSellQueueHistory(item, snapshotHistory, now) {
+  const allowedMin = finite(item && item.allowedMin);
+  if (!(allowedMin > 0)) return false;
+  const rows = snapshotHistory.getSymbolSnapshots(item.symbol, { now });
+  return rows.filter(row => finite(row.bestSellPrice) !== null &&
+    Math.abs(finite(row.bestSellPrice) - allowedMin) <= Math.max(0.01, allowedMin * 0.000001) &&
+    finite(row.bestSellVolume) > 0).length >= 2;
+}
+
 function recommendationFor(pattern, levels) {
   const prefix = {
+    SELL_QUEUE_REVERSAL: 'تخلیه تأییدشده صف فروش و برگشت صعودی',
     PULLBACK_REVERSAL: 'بازگشت قیمت پس از اصلاح',
     RESISTANCE_BREAKOUT: 'شکست و تثبیت بالای مقاومت',
     SUPPORT_REBOUND: 'بازگشت قیمت از حمایت'
@@ -63,8 +73,14 @@ async function updateIntradayScalpingOpportunities({
   // First gate on fresh multi-snapshot confirmation; only then spend DB reads.
   const invalidSymbolsSkipped = symbols.filter(item => !item || !isUsableMarketSymbol(item.symbol)).length;
   const snapshotCandidates = symbols
-    .filter(item => item && isUsableMarketSymbol(item.symbol) && finite(item.lastPrice) > 0 &&
-      finite(item.value) > 0 && finite(item.volume) > 0)
+    .filter(item => {
+      if (!item || !isUsableMarketSymbol(item.symbol) || !(finite(item.lastPrice) > 0) ||
+          !(finite(item.yesterday) > 0) || !(finite(item.value) > 0) || !(finite(item.volume) > 0)) return false;
+      const dailyChangePct = ((finite(item.lastPrice) / finite(item.yesterday)) - 1) * 100;
+      // Positive movers remain delegated to Swing, except symbols with fresh,
+      // persisted evidence that they have just emerged from a lower-limit sell queue.
+      return dailyChangePct <= 0 || hasRecentSellQueueHistory(item, snapshotHistory, now);
+    })
     .filter(item => snapshotHistory.getSymbolSnapshots(item.symbol, { now }).length >= 4);
   const ranked = snapshotCandidates
     .slice()
@@ -100,7 +116,7 @@ async function updateIntradayScalpingOpportunities({
 
     const currentPrice = finite(item.lastPrice);
     const setup = detectSetup({
-      snapshots, candles, now, deferPriceLevels: true,
+      snapshots, candles, now, market: { allowedMin: item.allowedMin, orderBook: item.orderBook }, deferPriceLevels: true,
       onReject: reason => {
         const key = reason || 'UNKNOWN_SETUP_REJECTION';
         diagnostics.setupRejects[key] = (diagnostics.setupRejects[key] || 0) + 1;
@@ -142,7 +158,7 @@ async function updateIntradayScalpingOpportunities({
       diagnostics.relativeStrengthDiagnostics[key] = (diagnostics.relativeStrengthDiagnostics[key] || 0) + 1;
       if (diagnostics.rejectedSymbolSamples.length < 100) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'relativeStrength', reason: key });
     });
-    if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
+    if (relativeStrength?.relativeStrengthPct >= MIN_INTRADAY_RELATIVE_STRENGTH_PCT) diagnostics.relativeStrengthValid += 1;
     if (diagnostics.relativeStrengthEvaluations.length < 500) {
       diagnostics.relativeStrengthEvaluations.push({
         symbol: item.symbol,
@@ -152,7 +168,7 @@ async function updateIntradayScalpingOpportunities({
         marketReturnPct: relativeStrength?.marketReturnPct ?? null,
         relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null,
         rejectionReason: relativeStrengthRejectReason,
-        positive: relativeStrength?.relativeStrengthPct > 0
+        accepted: relativeStrength?.relativeStrengthPct >= MIN_INTRADAY_RELATIVE_STRENGTH_PCT
       });
     }
     const result = evaluate(item, { setup: confirmedSetup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });

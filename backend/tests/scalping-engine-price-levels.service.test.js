@@ -37,7 +37,7 @@ describe('engine-specific scalping price levels', () => {
       { pattern: 'PULLBACK_REVERSAL', confirmed: true }
     );
     expect(levels).not.toBeNull();
-    expect(levels.method).toBe('intraday-snapshot-structure-v1');
+    expect(levels.method).toBe('intraday-reversal-resistance-atr-v2');
     expect(levels.entryPrice).toBe(112);
     expect(levels.entryPrice).toBeGreaterThanOrEqual(market.allowedMin);
     expect(levels.targetPrice).toBeLessThanOrEqual(market.allowedMax);
