@@ -2,7 +2,7 @@
 
 const { calculateIntradayScalpingPriceLevels } = require('./scalping-engine-price-levels.service.cjs');
 const { detectIntradaySetup } = require('./scalping-setup-detectors.service.cjs');
-const { evaluateIntraday, MIN_SCORE } = require('./scalping-strategy-engine.service.cjs');
+const { evaluateIntraday, MIN_SCORE, MIN_INTRADAY_RELATIVE_STRENGTH_PCT } = require('./scalping-strategy-engine.service.cjs');
 const { buildEngineStrategyName, buildEngineActiveWhere } = require('./scalping-opportunity-lifecycle.service.cjs');
 const { calculateIntradayRelativeStrength } = require('./scalping-relative-strength.service.cjs');
 const { isValidDailyCandle, isUsableMarketSymbol } = require('./market-daily-history.service.cjs');
@@ -64,6 +64,7 @@ async function updateIntradayScalpingOpportunities({
   const invalidSymbolsSkipped = symbols.filter(item => !item || !isUsableMarketSymbol(item.symbol)).length;
   const snapshotCandidates = symbols
     .filter(item => item && isUsableMarketSymbol(item.symbol) && finite(item.lastPrice) > 0 &&
+      finite(item.yesterday) > 0 && ((finite(item.lastPrice) / finite(item.yesterday) - 1) * 100) <= 0 &&
       finite(item.value) > 0 && finite(item.volume) > 0)
     .filter(item => snapshotHistory.getSymbolSnapshots(item.symbol, { now }).length >= 4);
   const ranked = snapshotCandidates
@@ -142,7 +143,7 @@ async function updateIntradayScalpingOpportunities({
       diagnostics.relativeStrengthDiagnostics[key] = (diagnostics.relativeStrengthDiagnostics[key] || 0) + 1;
       if (diagnostics.rejectedSymbolSamples.length < 100) diagnostics.rejectedSymbolSamples.push({ symbol: item.symbol, stage: 'relativeStrength', reason: key });
     });
-    if (relativeStrength?.relativeStrengthPct > 0) diagnostics.relativeStrengthValid += 1;
+    if (relativeStrength?.relativeStrengthPct >= MIN_INTRADAY_RELATIVE_STRENGTH_PCT) diagnostics.relativeStrengthValid += 1;
     if (diagnostics.relativeStrengthEvaluations.length < 500) {
       diagnostics.relativeStrengthEvaluations.push({
         symbol: item.symbol,
@@ -152,7 +153,7 @@ async function updateIntradayScalpingOpportunities({
         marketReturnPct: relativeStrength?.marketReturnPct ?? null,
         relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null,
         rejectionReason: relativeStrengthRejectReason,
-        positive: relativeStrength?.relativeStrengthPct > 0
+        accepted: relativeStrength?.relativeStrengthPct >= MIN_INTRADAY_RELATIVE_STRENGTH_PCT
       });
     }
     const result = evaluate(item, { setup: confirmedSetup, averageVolume20d, relativeStrengthPct: relativeStrength?.relativeStrengthPct ?? null });
