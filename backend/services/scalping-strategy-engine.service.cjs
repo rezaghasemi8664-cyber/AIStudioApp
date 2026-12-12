@@ -134,7 +134,7 @@ function evaluateIntraday(item, options = {}) {
   const avgVolume = number(options.averageVolume20d);
   const rvol = avgVolume > 0 ? volume / avgVolume : null;
   const relativeStrength = number(options.relativeStrengthPct);
-  const rr = evaluateEntry(setup, MIN_REWARD_RISK_RATIO, ['PULLBACK_REVERSAL', 'RESISTANCE_BREAKOUT', 'SUPPORT_REBOUND']);
+  const rr = evaluateEntry(setup, MIN_REWARD_RISK_RATIO, ['PULLBACK_REVERSAL', 'RESISTANCE_BREAKOUT', 'SUPPORT_REBOUND', 'SELL_QUEUE_REVERSAL']);
   const factors = {
     momentum: clamp(number(setup.confirmation && setup.confirmation.reboundPct, 0) / 1.5),
     volume: rvol === null ? 0 : clamp((rvol - 0.8) / 1.2),
@@ -145,7 +145,7 @@ function evaluateIntraday(item, options = {}) {
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
   };
   const result = scoreComponents(WEIGHTS.intraday, factors);
-  const dailyChangeEligible = pct !== null && pct <= 0;
+  const dailyChangeEligible = pct !== null && (pct <= 0 || setup.pattern === 'SELL_QUEUE_REVERSAL');
   const relativeStrengthConfirmed = relativeStrength !== null && relativeStrength >= MIN_INTRADAY_RELATIVE_STRENGTH_PCT;
   const signal = rr.valid && result.score >= MIN_SCORE && dailyChangeEligible && relativeStrengthConfirmed ? 'BUY' : 'NONE';
   return {
