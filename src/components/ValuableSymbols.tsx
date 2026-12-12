@@ -42,8 +42,8 @@ const ValuableSymbolCard: React.FC<{
         <p className="text-xs text-[var(--color-text-secondary)]">{item.name}{item.sector ? ` · ${item.sector}` : ''}</p>
       </div>
       <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-center">
-        <div className="text-[10px] text-amber-600">{item.instrumentCategory === 'fund_or_etf' && item.fundamental?.score == null ? 'امتیاز تکنیکال' : 'امتیاز ترکیبی'}</div>
-        <div className="font-mono font-bold text-amber-500">{new Intl.NumberFormat('fa-IR').format(item.score)}</div>
+        <div className="text-[10px] text-amber-600">{item.score == null ? 'امتیاز ترکیبی محاسبه‌نشده' : 'امتیاز ترکیبی'}</div>
+        <div className="font-mono font-bold text-amber-500">{item.score == null ? '—' : new Intl.NumberFormat('fa-IR').format(item.score)}</div>
       </div>
     </div>
     <div className="grid grid-cols-2 gap-2">
