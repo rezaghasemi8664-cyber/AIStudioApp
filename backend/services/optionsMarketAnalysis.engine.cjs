@@ -141,8 +141,13 @@ function analyzeContracts(contracts, context={}) {
       ? Math.min(n(underlying.sma20) ?? Infinity,n(underlying.support20) ?? Infinity)
       : Math.max(n(underlying.sma20) ?? -Infinity,n(underlying.resistance20) ?? -Infinity);
     const targetIsAhead=Number.isFinite(targetLevel) && (kind==='call'?targetLevel>spot:targetLevel<spot);
+    // A technically favorable move is not enough: the underlying target must
+    // also cross the option's fee-adjusted break-even level. Otherwise the
+    // option can remain loss-making even when the underlying reaches target.
+    const targetReachesBreakEven=Number.isFinite(targetLevel) && breakEven!==null
+      && (kind==='call'?targetLevel>breakEven:targetLevel<breakEven);
     const stopIsProtective=Number.isFinite(stopLevel) && (kind==='call'?stopLevel<spot:stopLevel>spot);
-    const targetUnderlyingPrice=valid&&targetIsAhead?targetLevel:null;
+    const targetUnderlyingPrice=valid&&targetIsAhead&&targetReachesBreakEven?targetLevel:null;
     const stopUnderlyingPrice=valid&&stopIsProtective?stopLevel:null;
     const targetOptionValue=iv!==null&&targetUnderlyingPrice>0?bs(targetUnderlyingPrice,strike,days/365,iv,kind):null;
     const stopOptionValue=iv!==null&&stopUnderlyingPrice>0?bs(stopUnderlyingPrice,strike,days/365,iv,kind):null;
@@ -150,6 +155,7 @@ function analyzeContracts(contracts, context={}) {
     const rewardAmount=targetOptionValue!==null?targetOptionValue-ask:null;
     const riskReward=riskAmount>0&&rewardAmount>0?rewardAmount/riskAmount:null;
     if(valid&&!targetIsAhead)reasons.push('سطح هدف معتبر در جهت سود نسبت به قیمت فعلی نماد پایه وجود ندارد');
+    else if(valid&&!targetReachesBreakEven)reasons.push('هدف تکنیکال نماد پایه به نقطه سربه‌سر اختیار پس از کارمزد نمی‌رسد');
     if(valid&&!stopIsProtective)reasons.push('سطح حد ضرر معتبر در سمت زیان نسبت به قیمت فعلی نماد پایه وجود ندارد');
     if(valid&&(riskReward===null||riskReward<1.5))reasons.push('نسبت سود به زیان برآوردی کمتر از ۱٫۵ یا سطوح تکنیکال کافی نیست');
     const breakevenMove=valid?(kind==='call'?(breakEven/spot-1)*100:(spot-breakEven)/spot*100):null;
