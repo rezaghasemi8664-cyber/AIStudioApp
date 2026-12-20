@@ -500,21 +500,11 @@ const OptionsMarket: React.FC = () => {
         </div>
         {rankedContracts.length === 0 ? (
           <>
-            <p className="mt-3 text-sm">فعلاً قرارداد واجد شرایط پیشنهاد پیدا نشد. برای ورود، قیمت معتبر عرضه و تقاضا، سررسید حداقل ۷ روزه و فاصله عرضه/تقاضای حداکثر ۲۰٪ لازم است؛ این محدودیت‌ها مانع پیشنهاد بر اساس آخرین معامله قدیمی می‌شوند.</p>
+            <p className="mt-3 text-sm">{analysis?.marketRegime?.regime === 'unknown' ? 'داده معتبر برای تشخیص وضعیت کلی بازار موجود نیست؛ بنابراین موتور به‌صورت محافظه‌کارانه هیچ جهت معاملاتی پیشنهاد نمی‌کند.' : 'در این ارزیابی هیچ قراردادی تمام شروط جهت، روند نماد پایه، قیمت اجرایی و نسبت سود به زیان را هم‌زمان احراز نکرده است.'}</p>
             <div className="mt-3 rounded-lg border border-blue-100 bg-white/80 p-3 dark:border-gray-700 dark:bg-gray-900/70">
-              <p className="text-sm font-semibold">علت کنار گذاشته‌شدن قراردادها (بدون تغییر محدودیت‌ها)</p>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">از {filteredContracts.length.toLocaleString('fa-IR')} قراردادِ منطبق با فیلترها، {rankDiagnostics.eligible.toLocaleString('fa-IR')} قرارداد از بررسی اولیه عبور کرده‌اند.</p>
-              <ul className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
-                <li>قیمت نماد پایه نامعتبر/ناموجود: {rankDiagnostics.counts.spot.toLocaleString('fa-IR')}</li>
-                <li>قیمت اعمال نامعتبر/ناموجود: {rankDiagnostics.counts.strike.toLocaleString('fa-IR')}</li>
-                <li>قیمت فروش/عرضه ناموجود یا صفر: {rankDiagnostics.counts.ask.toLocaleString('fa-IR')}</li>
-                <li>قیمت خرید/تقاضای ناموجود یا صفر: {rankDiagnostics.counts.bid.toLocaleString('fa-IR')}</li>
-                <li>قیمت عرضه کمتر از تقاضا: {rankDiagnostics.counts.crossed.toLocaleString('fa-IR')}</li>
-                <li>نوع اختیار خرید/فروش نامشخص: {rankDiagnostics.counts.kind.toLocaleString('fa-IR')}</li>
-                <li>سررسید نامعتبر یا کمتر از ۷ روز: {rankDiagnostics.counts.expiry.toLocaleString('fa-IR')}</li>
-                <li>فاصله عرضه و تقاضا بیشتر از ۲۰٪: {rankDiagnostics.counts.spread.toLocaleString('fa-IR')}</li>
-              </ul>
-              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">هر قرارداد فقط در اولین علتِ عدم احراز شرایط شمرده می‌شود؛ تعدادها با هم جمع‌پذیرند و محدودیت‌های رتبه‌بندی را تغییر نمی‌دهند.</p>
+              <p className="text-sm font-semibold">خلاصه بررسی موتور بک‌اند</p>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">بررسی‌شده: {analysis?.candidates?.length?.toLocaleString('fa-IR') ?? '—'} · نیازمند پایش: {(analysis?.watchCount ?? 0).toLocaleString('fa-IR')} · رد فنی: {(analysis?.rejectedCount ?? 0).toLocaleString('fa-IR')}</p>
+              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">دلایل اصلی در خروجی هر کاندیدا ذخیره می‌شوند. نبود پیشنهاد، به معنی اجبار به خرید یا فروش نیست.</p>
             </div>
           </>
         ) : (
