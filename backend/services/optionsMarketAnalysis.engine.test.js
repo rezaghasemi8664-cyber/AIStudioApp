@@ -95,3 +95,48 @@ describe('underlying OHLC support and resistance', () => {
     expect(result.resistance20).toBe(124);
   });
 });
+
+
+describe('option target versus fee-adjusted break-even', () => {
+  const { analyzeContracts } = require('./optionsMarketAnalysis.engine.cjs');
+
+  test('does not accept a call whose underlying target remains below strike and break-even', () => {
+    const history = Array.from({ length: 30 }, (_, index) => {
+      const close = 28000 + index * 20 + (index % 3) * 7;
+      return { close, high: close + 25, low: close - 18 };
+    });
+    const spot = history[history.length - 1].close;
+    const result = analyzeContracts([{
+      l18: 'TEST-CALL',
+      base_l18: 'TEST',
+      underlyingLastPrice: spot,
+      strikePrice: 38000,
+      bestAskPrice: 58,
+      bestBidPrice: 56,
+      optionKind: 'call',
+      expiryDate: '2027/01/20',
+      tradedVolume: 10000,
+      openInterest: 20000
+    }], {
+      now: new Date('2026-12-20T08:00:00.000Z').getTime(),
+      market: {
+        updatedAt: new Date('2026-12-20T08:00:00.000Z'),
+        isStale: false,
+        dataJson: JSON.stringify({
+          priceIndexChangePercent: 0.8,
+          priceEqualWeightIndexChangePercent: 0.5
+        })
+      },
+      breadth: { positive: 800, negative: 400, neutral: 20, stale: false },
+      underlyingHistories: { TEST: history }
+    });
+
+    const candidate = result.candidates[0];
+    expect(candidate.breakEvenPrice).toBeGreaterThan(candidate.underlying.resistance20);
+    expect(candidate.targetUnderlyingPrice).toBeNull();
+    expect(candidate.targetOptionValue).toBeNull();
+    expect(candidate.riskReward).toBeNull();
+    expect(candidate.reasons).toContain('هدف تکنیکال نماد پایه به نقطه سربه‌سر اختیار پس از کارمزد نمی‌رسد');
+    expect(candidate.status).not.toBe('eligible');
+  });
+});

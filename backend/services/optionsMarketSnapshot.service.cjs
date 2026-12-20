@@ -148,11 +148,16 @@ async function persistOptionsMarketHistory({ contracts, analysis, source, fetche
       }
     });
     const signalRows = buildOptionSignalSnapshotRows(contracts, analysis, snapshot.id, snapshotAt);
-    if (signalRows.length) {
-      await tx.optionMarketSignalSnapshot.createMany({ data: signalRows });
+    // Keep each INSERT below the database/driver parameter and payload limits.
+    // The enclosing transaction remains atomic across all chunks.
+    const batchSize = 400;
+    for (let offset = 0; offset < signalRows.length; offset += batchSize) {
+      await tx.optionMarketSignalSnapshot.createMany({
+        data: signalRows.slice(offset, offset + batchSize)
+      });
     }
-    return { saved: true, snapshotId: snapshot.id, signalCount: signalRows.length, snapshotAt: snapshotAt.toISOString() };
-  });
+    return { saved: true, snapshotId: snapshot.id, signalCount: signalRows.length, batchSize, snapshotAt: snapshotAt.toISOString() };
+  }, { maxWait: 10000, timeout: 30000 });
 }
 
 async function pruneOptionsMarketHistory(now = new Date()) {
