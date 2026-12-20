@@ -211,12 +211,23 @@ async function getMarketCurrent() {
   });
 }
 
-async function getSymbols({ symbol, limit = 5000 } = {}) {
-  const take = Math.max(1, Math.min(Number(limit) || 5000, 10000));
-  const key = 'market:symbols:' + (symbol || '*') + ':' + take;
+async function getSymbols({ symbol, symbols, limit = 5000 } = {}) {
+  const requestedSymbols = Array.isArray(symbols)
+    ? [...new Set(symbols.map(value => String(value || '').trim()).filter(Boolean))]
+    : [];
+  const normalizedSymbols = requestedSymbols.sort();
+  const take = normalizedSymbols.length
+    ? normalizedSymbols.length
+    : Math.max(1, Math.min(Number(limit) || 5000, 10000));
+  const where = normalizedSymbols.length
+    ? { symbol: { in: normalizedSymbols } }
+    : symbol ? { symbol } : undefined;
+  const key = normalizedSymbols.length
+    ? 'market:symbols:batch:' + normalizedSymbols.join(',')
+    : 'market:symbols:' + (symbol || '*') + ':' + take;
   return centralCache.getOrLoad(key, 10000, async () => {
     const rows = await prisma.marketSymbolCurrent.findMany({
-      where: symbol ? { symbol } : undefined,
+      where,
       orderBy: { symbol: 'asc' },
       take,
     });
