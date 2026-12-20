@@ -36,11 +36,11 @@ describe('deterministic entry scenarios', () => {
     candles[59] = candle('59', 102, 103, 99, 100);
 
     const signals = buildSignals({
-      currentPrice: 100,
+      currentPrice: 99,
       trend: 'خنثی',
       indicators: { atr14: 2, ema20: 100, sma50: 99 },
       supportResistance: {
-        supportZones: [{ price: 100, lower: 99, upper: 101, touches: 3 }],
+        supportZones: [{ price: 98, lower: 97, upper: 99, touches: 3 }],
         resistanceZones: [{ price: 120, lower: 119, upper: 121, touches: 2 }],
       },
     }, candles);
