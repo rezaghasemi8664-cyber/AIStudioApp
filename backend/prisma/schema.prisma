@@ -769,7 +769,7 @@ model TelegramReferralMember {
 }
 
 model TelegramReferralReward {
-  id               Int      @id @default(autoincrement())
+  id               Int      @id(map: "PK_OptionMarketSignalSnapshot") @default(autoincrement())
   inviterId        Int
   milestone        Int
   memberCount      Int
@@ -856,9 +856,9 @@ model admin_scheduler_rules {
 }
 
 model OptionMarketSnapshotHistory {
-  id            Int      @id @default(autoincrement())
+  id            Int      @id(map: "PK_OptionMarketSnapshotHistory") @default(autoincrement())
   snapshotAt    DateTime
-  bucketAt      DateTime @unique
+  bucketAt      DateTime @unique(map: "UQ_OptionMarketSnapshotHistory_bucketAt")
   contractCount Int
   contractsJson String   @db.NVarChar(Max)
   analysisJson  String   @db.NVarChar(Max)
