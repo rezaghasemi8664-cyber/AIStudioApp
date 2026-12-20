@@ -541,7 +541,7 @@ const OptionsMarket: React.FC = () => {
                 <p className="mt-1 text-sm">قیمت خروج قابل اجرا (تقاضا): <strong>{formatPrice(item.exitPrice)}</strong></p>
                 <p className="text-xs text-gray-500">قیمت خروج قابل اجرا بر اساس بهترین تقاضای موجود است؛ هدف قیمتی آینده بدون سناریوی مستقل و بک‌تست نمایش داده نمی‌شود.</p>
                 <ul className="mt-2 list-disc space-y-1 pr-4 text-xs text-gray-600 dark:text-gray-300">
-                  {item.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  {item.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}
                 </ul>
               </div>
             ))}
