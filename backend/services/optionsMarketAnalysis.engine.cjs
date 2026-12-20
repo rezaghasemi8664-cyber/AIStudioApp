@@ -52,7 +52,7 @@ function analyzeUnderlying(rows) {
   const candles=(Array.isArray(rows)?rows:[]).map(r=>n(r.close)).filter(x=>x>0);
   if(candles.length<21)return {trend:'unknown',direction:'none',reasons:['کمتر از ۲۱ کندل معتبر برای تحلیل روند']};
   const last=candles[candles.length-1],prev5=candles[candles.length-6],prev20=candles[candles.length-21];
-  const sma20=candles.slice(-20).reduce((a,b)=>a+b,0)/20;
+  const recent=candles.slice(-20);\n  const sma20=recent.reduce((a,b)=>a+b,0)/20;
   const changes=[];for(let i=Math.max(1,candles.length-14);i<candles.length;i++)changes.push(candles[i]-candles[i-1]);
   const gains=changes.reduce((a,x)=>a+Math.max(0,x),0),loss=changes.reduce((a,x)=>a+Math.max(0,-x),0);
   const rsi=loss===0?100:100-(100/(1+gains/loss));
@@ -63,7 +63,7 @@ function analyzeUnderlying(rows) {
   const reasons=[`بازده ۵ کندل: ${ret5.toFixed(2)}٪`,`بازده ۲۰ کندل: ${ret20.toFixed(2)}٪`,`RSI تقریبی: ${rsi.toFixed(1)}`,last>=sma20?'قیمت بالای میانگین ۲۰ کندل':'قیمت زیر میانگین ۲۰ کندل'];
   if(rsi>=78)reasons.push('اشباع خرید شدید؛ ورود Call بدون اصلاح/تأیید رد می‌شود');
   if(rsi<=22)reasons.push('اشباع فروش شدید؛ ورود Put بدون تأیید برگشت رد می‌شود');
-  return {trend,direction,lastPrice:last,sma20,return5d:ret5,return20d:ret20,rsi,reasons,overbought:rsi>=78,oversold:rsi<=22};
+  return {trend,direction,lastPrice:last,sma20,support20:Math.min(...recent),resistance20:Math.max(...recent),return5d:ret5,return20d:ret20,rsi,reasons,overbought:rsi>=78,oversold:rsi<=22};
 }
 function analyzeContracts(contracts, context={}) {
   const regime=analyzeRegime(context.market), histories=context.underlyingHistories||{}, now=context.now||Date.now(), feeRate=Math.max(0,n(context.feeRate)||0);
@@ -92,13 +92,21 @@ function analyzeContracts(contracts, context={}) {
     const valid=spot>0&&strike>0&&ask>0&&bid>0&&ask>=bid&&kind&&days!==null&&days>=7&&spread!==null&&spread<=20;
     const midpoint=valid?(ask+bid)/2:null,iv=valid?inferIv(spot,strike,days,midpoint,kind):null,greek=iv===null?null:greeks(spot,strike,days,iv,kind);
     const breakEven=valid?(kind==='call'?strike+ask*(1+feeRate):strike-ask*(1+feeRate)):null;
+    const targetUnderlyingPrice=valid?(kind==='call'?underlying.resistance20:underlying.support20):null;
+    const stopUnderlyingPrice=valid?(kind==='call'?Math.min(underlying.sma20,underlying.support20):Math.max(underlying.sma20,underlying.resistance20)):null;
+    const targetOptionValue=iv!==null&&targetUnderlyingPrice>0?bs(targetUnderlyingPrice,strike,days/365,iv,kind):null;
+    const stopOptionValue=iv!==null&&stopUnderlyingPrice>0?bs(stopUnderlyingPrice,strike,days/365,iv,kind):null;
+    const riskAmount=stopOptionValue!==null?ask-stopOptionValue:null;
+    const rewardAmount=targetOptionValue!==null?targetOptionValue-ask:null;
+    const riskReward=riskAmount>0&&rewardAmount>0?rewardAmount/riskAmount:null;
+    if(valid&&(riskReward===null||riskReward<1.5))reasons.push('نسبت سود به زیان برآوردی کمتر از ۱٫۵ یا سطوح تکنیکال کافی نیست');
     const breakevenMove=valid?(kind==='call'?(breakEven/spot-1)*100:(spot-breakEven)/spot*100):null;
     const liquidity=(Math.min(1,Math.log10(volume+1)/4)*.5)+(Math.min(1,Math.log10(oi+1)/5)*.5);
     const spreadScore=spread===null?0:Math.max(0,1-spread/20),moneyness=valid?Math.max(0,1-Math.abs(spot-strike)/spot/.15):0,timeScore=days===null?0:days<14?.5:days<=60?1:days<=120?.8:.55;
     const qualityScore=Math.round(100*(moneyness*.2+timeScore*.15+liquidity*.25+spreadScore*.2+(iv!==null?.2:0)));
-    const hardRejected=!valid, directionAllowed=valid&&regime[`allow${kind==='call'?'Call':'Put'}`]&&underlying.direction===kind&&!underlying.overbought&&!underlying.oversold;
+    const hardRejected=!valid, directionAllowed=valid&&riskReward!==null&&riskReward>=1.5&&regime[`allow${kind==='call'?'Call':'Put'}`]&&underlying.direction===kind&&!underlying.overbought&&!underlying.oversold;
     const status=hardRejected?'rejected':directionAllowed&&reasons.length===0?'eligible':'watch';
-    const result={symbol,baseSymbol:base,kind,days,spot,strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
+    const result={symbol,baseSymbol:base,kind,days,spot,strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,targetUnderlyingPrice,stopUnderlyingPrice,targetOptionValue,stopOptionValue,riskReward,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
     (status==='eligible'?accepted:rejected).push(result);
   }
   accepted.sort((a,b)=>b.qualityScore-a.qualityScore);
