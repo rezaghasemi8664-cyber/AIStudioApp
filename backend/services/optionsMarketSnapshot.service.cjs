@@ -74,6 +74,76 @@ function analyze(contracts) {
   ranked.sort((a,b)=>b.score-a.score);
   return {ranked:ranked.slice(0,3),eligibleCount:ranked.length,counts,analyzedAt:new Date().toISOString(),method:'deterministic-formula'};
 }
+
+function getOptionSnapshotBucket(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  const intervalMs = 15 * 60 * 1000;
+  return new Date(Math.floor(date.getTime() / intervalMs) * intervalMs);
+}
+
+function buildOptionSignalSnapshotRows(contracts, analysis, snapshotHistoryId, snapshotAt) {
+  const contractBySymbol = new Map();
+  for (const contract of Array.isArray(contracts) ? contracts : []) {
+    const symbol = String(first(contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol']) || '').trim();
+    if (symbol) contractBySymbol.set(symbol, contract);
+  }
+  return (Array.isArray(analysis && analysis.ranked) ? analysis.ranked : [])
+    .map(candidate => {
+      const contractSymbol = String(candidate && candidate.symbol || '').trim();
+      if (!contractSymbol) return null;
+      const contract = contractBySymbol.get(contractSymbol) || null;
+      return {
+        snapshotHistoryId,
+        snapshotAt,
+        contractSymbol,
+        baseSymbol: candidate.baseSymbol && candidate.baseSymbol !== '—' ? String(candidate.baseSymbol) : null,
+        optionKind: candidate.kind || null,
+        score: Number.isFinite(Number(candidate.score)) ? Math.round(Number(candidate.score)) : 0,
+        entryPrice: number(candidate.entryPrice),
+        exitPrice: number(candidate.exitPrice),
+        spreadPercent: number(candidate.spreadPercent),
+        expiryDays: Number.isFinite(Number(candidate.days)) ? Math.round(Number(candidate.days)) : null,
+        signalJson: JSON.stringify({ candidate, contract })
+      };
+    })
+    .filter(Boolean);
+}
+
+async function persistOptionsMarketHistory({ contracts, analysis, source, fetchedAt }) {
+  const snapshotAt = fetchedAt instanceof Date ? fetchedAt : new Date(fetchedAt);
+  const bucketAt = getOptionSnapshotBucket(snapshotAt);
+  const existing = await prisma.optionMarketSnapshotHistory.findUnique({ where: { bucketAt } });
+  if (existing) return { saved: false, reason: 'bucket-already-recorded', snapshotId: existing.id };
+
+  return prisma.$transaction(async tx => {
+    const snapshot = await tx.optionMarketSnapshotHistory.create({
+      data: {
+        snapshotAt,
+        bucketAt,
+        contractCount: contracts.length,
+        contractsJson: JSON.stringify(contracts),
+        analysisJson: JSON.stringify(analysis),
+        source: String(source || 'brs-live'),
+        fetchedAt: snapshotAt
+      }
+    });
+    const signalRows = buildOptionSignalSnapshotRows(contracts, analysis, snapshot.id, snapshotAt);
+    if (signalRows.length) {
+      await tx.optionMarketSignalSnapshot.createMany({ data: signalRows });
+    }
+    return { saved: true, snapshotId: snapshot.id, signalCount: signalRows.length, snapshotAt: snapshotAt.toISOString() };
+  });
+}
+
+async function pruneOptionsMarketHistory(now = new Date()) {
+  const cutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  return prisma.$transaction(async tx => {
+    const signals = await tx.optionMarketSignalSnapshot.deleteMany({ where: { snapshotAt: { lt: cutoff } } });
+    const snapshots = await tx.optionMarketSnapshotHistory.deleteMany({ where: { snapshotAt: { lt: cutoff } } });
+    return { cutoff: cutoff.toISOString(), deletedSignals: signals.count, deletedSnapshots: snapshots.count };
+  });
+}
+
 async function refreshOptionsMarketSnapshot(io) {
   if(running) return {skipped:true,reason:'already-running'};
   running=true;
@@ -91,12 +161,19 @@ async function refreshOptionsMarketSnapshot(io) {
       create:{id:1,contractCount:contracts.length,contractsJson:JSON.stringify(contracts),analysisJson:JSON.stringify(analysis),source:'brs-live',fetchedAt:now,analyzedAt:new Date(analysis.analyzedAt),updatedAt:now},
       update:{contractCount:contracts.length,contractsJson:JSON.stringify(contracts),analysisJson:JSON.stringify(analysis),source:'brs-live',fetchedAt:now,analyzedAt:new Date(analysis.analyzedAt),updatedAt:now}
     });
+    let history = { saved: false, reason: 'not-attempted' };
+    try {
+      history = await persistOptionsMarketHistory({ contracts, analysis, source: record.source, fetchedAt: record.fetchedAt });
+    } catch (historyError) {
+      console.error('[OPTIONS MARKET] Historical snapshot persistence failed:', historyError.message);
+      history = { saved: false, error: historyError.message };
+    }
     const cachedSnapshot = { contracts, analysis, contractCount:record.contractCount, source:record.source, fetchedAt:record.fetchedAt, analyzedAt:record.analyzedAt, updatedAt:record.updatedAt };
     centralCache.set('market:options:current', cachedSnapshot);
     try { await require('./optionsExitAlert.service.cjs').evaluateOptionExitAlerts(contracts); } catch (alertError) { console.error('[OPTIONS EXIT ALERT] Evaluation failed:', alertError.message); }
     if(io) io.emit('options-market:updated',{contracts,analysis,contractCount:record.contractCount,source:record.source,fetchedAt:record.fetchedAt.toISOString(),analyzedAt:record.analyzedAt.toISOString(),updatedAt:record.updatedAt.toISOString()});
     console.log('[OPTIONS MARKET] Snapshot committed',JSON.stringify({contractCount:record.contractCount,updatedAt:record.updatedAt.toISOString(),eligibleCount:analysis.eligibleCount}));
-    return {updated:true,contractCount:record.contractCount,analysis};
+    return {updated:true,contractCount:record.contractCount,analysis,history};
   } catch(error) {
     console.error('[OPTIONS MARKET] Refresh failed; retaining previous valid snapshot:',error.message);
     return {updated:false,error:error.message};
@@ -114,4 +191,4 @@ async function getCurrentOptionsMarket() {
     return {contracts:Array.isArray(contracts)?contracts:[],analysis,contractCount:row.contractCount,source:row.source,fetchedAt:row.fetchedAt,analyzedAt:row.analyzedAt,updatedAt:row.updatedAt};
   });
 }
-module.exports={refreshOptionsMarketSnapshot,getCurrentOptionsMarket,analyze};
+module.exports={refreshOptionsMarketSnapshot,getCurrentOptionsMarket,analyze,getOptionSnapshotBucket,buildOptionSignalSnapshotRows,pruneOptionsMarketHistory};
