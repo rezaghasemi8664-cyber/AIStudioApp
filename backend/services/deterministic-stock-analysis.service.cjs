@@ -357,9 +357,12 @@ function buildSignals(result, candles) {
   const breakoutTarget = breakoutEntry !== null ? firstTargetAbove(breakoutEntry) : null;
   const latest = candles[candles.length - 1] || {};
   const prior = candles[candles.length - 2] || {};
+  // A breakout candle alone is not a retest. Require a prior close above
+  // resistance, followed by a pullback into the level and a close back above it.
   const breakoutConfirmed = breakoutLevel !== null &&
-    num(latest.close) !== null && num(latest.close) > breakoutLevel &&
-    num(prior.close) !== null && num(prior.close) <= breakoutLevel;
+    num(prior.close) !== null && num(prior.close) > breakoutLevel &&
+    num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 &&
+    num(latest.close) !== null && num(latest.close) > breakoutLevel;
   const breakoutPlan = makePlan({
     type: 'breakout_retest', title: 'خرید پس از شکست مقاومت',
     entry: breakoutEntry, stop: breakoutStop, target: breakoutTarget,
@@ -378,6 +381,7 @@ function buildSignals(result, candles) {
     : null;
   const continuationTarget = current !== null ? firstTargetAbove(current) : null;
   const continuationConfirmed = current !== null && ema20 !== null && current > ema20 &&
+    num(latest.close) !== null && num(prior.close) !== null && num(latest.close) > num(prior.close) &&
     (sma50 === null || ema20 >= sma50) &&
     (result.trend === 'صعودی' || result.trend === 'مثبت');
   const continuationPlan = makePlan({
