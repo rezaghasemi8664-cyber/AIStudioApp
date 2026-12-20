@@ -306,6 +306,24 @@ function deriveMultiLevels(candles,result){
  candidates.sort((a,b)=>a.price-b.price);const targetDetails=[];for(const x of candidates){if(targetDetails.some(y=>Math.abs(y.price-x.price)<gap))continue;targetDetails.push(x);if(targetDetails.length===3)break;}
  const targets={};targetDetails.forEach((x,i)=>targets['target'+(i+1)]=x.price);return{entryPoints,targets,targetDetails};
 }
+function assessExecutableEntry(plan, executionPrice, minimumRiskReward = 1.5) {
+  const entry = num(executionPrice);
+  const stop = num(plan?.stopLoss);
+  const target = num(plan?.targetPrice);
+  if (entry === null || stop === null || target === null || !(stop > 0 && stop < entry && target > entry)) {
+    return { executable: false, executionPrice: entry, riskReward: null, reason: 'invalid_execution_levels' };
+  }
+  const risk = entry - stop;
+  const reward = target - entry;
+  const riskReward = Number((reward / risk).toFixed(2));
+  return {
+    executable: riskReward >= minimumRiskReward,
+    executionPrice: entry,
+    riskReward,
+    reason: riskReward >= minimumRiskReward ? 'risk_reward_acceptable' : 'execution_price_reduced_risk_reward',
+  };
+}
+
 function buildSignals(result, candles) {
   const levels = deriveMultiLevels(candles, result);
   const current = num(result.currentPrice) ?? first(candles[candles.length - 1]?.close);
@@ -337,42 +355,76 @@ function buildSignals(result, candles) {
   const supportStop = supportLower !== null && supportLower > 0
     ? Math.round(supportLower - Math.max(atr * 0.5, supportLower * 0.01))
     : (supportPrice && atr ? Math.round(supportPrice - atr * 1.5) : null);
-  const supportTarget = supportPrice !== null ? firstTargetAbove(supportPrice) : null;
+  const latest = candles[candles.length - 1] || {};
+  const prior = candles[candles.length - 2] || {};
+  const supportUpper = num(supportZone?.upper) ?? supportPrice;
+  const supportConfirmed = supportPrice !== null && supportUpper !== null &&
+    num(latest.low) !== null && num(latest.low) <= supportUpper * 1.01 &&
+    num(latest.close) !== null && num(latest.close) > supportUpper &&
+    num(latest.close) > num(latest.open) &&
+    num(prior.close) !== null && num(latest.close) > num(prior.close);
   const supportPlan = makePlan({
     type: 'support_pullback', title: 'خرید روی حمایت',
     entry: supportPrice, stop: supportStop, target: supportTarget,
-    trigger: supportEntry ? 'wait_for_price_reaction' : 'unavailable',
-    reason: supportEntry
-      ? 'رسیدن قیمت به ناحیه حمایت و مشاهده واکنش مثبت/تأیید برگشت؛ برخورد به‌تنهایی سیگنال خرید نیست.'
-      : 'حمایت معتبر برای این سناریو شناسایی نشد.',
+    trigger: supportEntry ? (supportConfirmed ? 'confirmed' : 'wait_for_price_reaction') : 'unavailable',
+    reason: !supportEntry
+      ? 'حمایت معتبر برای این سناریو شناسایی نشد.'
+      : supportConfirmed
+        ? 'قیمت حمایت را لمس کرده و با کندل صعودی بالای محدوده بسته شده است؛ واکنش مثبت تأیید شده است.'
+        : 'برای تأیید ورود، قیمت باید حمایت را لمس کند و با کندل صعودی بالای محدوده بسته شود؛ برخورد به‌تنهایی کافی نیست.',
     zone: supportZone,
   });
 
-  const breakoutResistance = resistances
+  // Build the reference resistance only from candles that precede the recent
+  // breakout/retest window. This prevents the post-breakout price from
+  // filtering the broken resistance out of the candidate list.
+  const referenceCandles = candles.slice(0, -3);
+  const referenceClose = num(referenceCandles[referenceCandles.length - 1]?.close);
+  const referenceLevels = referenceCandles.length >= 10
+    ? technical.supportResistance(referenceCandles, 60, { atr })
+    : { resistanceZones: [] };
+  const breakoutResistance = (referenceLevels.resistanceZones || [])
     .map(z => ({ ...z, price: num(z.price) }))
-    .filter(z => z.price !== null && current !== null && z.price > current)
+    .filter(z => z.price !== null && referenceClose !== null && z.price > referenceClose)
     .sort((x, y) => x.price - y.price)[0] || null;
   const breakoutLevel = breakoutResistance?.price ?? null;
-  const breakoutEntry = breakoutLevel !== null && atr !== null ? Math.round(breakoutLevel + atr * 0.15) : null;
-  const breakoutStop = breakoutEntry !== null && atr !== null
-    ? Math.round(Math.min(breakoutLevel - atr * 0.35, breakoutEntry - atr * 1.25))
+  let breakoutIndex = -1;
+  let retestConfirmed = false;
+  if (breakoutLevel !== null && candles.length >= 3) {
+    const firstCandidate = Math.max(1, candles.length - 3);
+    for (let i = firstCandidate; i < candles.length - 1; i += 1) {
+      const before = candles[i - 1];
+      const breakout = candles[i];
+      if (num(before.close) <= breakoutLevel && num(breakout.close) > breakoutLevel) {
+        breakoutIndex = i;
+      }
+    }
+    const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
+    const latestAfterBreakout = breakoutIndex >= 0 && breakoutIndex < candles.length - 1;
+    retestConfirmed = Boolean(latestAfterBreakout &&
+      num(breakoutCandle?.close) > breakoutLevel &&
+      num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 &&
+      num(latest.close) !== null && num(latest.close) > breakoutLevel &&
+      num(latest.close) > num(latest.open) &&
+      // No intervening close may invalidate the breakout.
+      candles.slice(breakoutIndex + 1, -1).every(c => num(c.close) > breakoutLevel));
+  }
+  const breakoutEntry = breakoutLevel !== null && atr !== null
+    ? (retestConfirmed ? Math.round(current) : Math.round(breakoutLevel + atr * 0.15))
+    : null;
+  const breakoutStop = breakoutLevel !== null && atr !== null
+    ? Math.round(breakoutLevel - atr * 0.35)
     : null;
   const breakoutTarget = breakoutEntry !== null ? firstTargetAbove(breakoutEntry) : null;
-  const latest = candles[candles.length - 1] || {};
-  const prior = candles[candles.length - 2] || {};
-  // A breakout candle alone is not a retest. Require a prior close above
-  // resistance, followed by a pullback into the level and a close back above it.
-  const breakoutConfirmed = breakoutLevel !== null &&
-    num(prior.close) !== null && num(prior.close) > breakoutLevel &&
-    num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 &&
-    num(latest.close) !== null && num(latest.close) > breakoutLevel;
   const breakoutPlan = makePlan({
     type: 'breakout_retest', title: 'خرید پس از شکست مقاومت',
     entry: breakoutEntry, stop: breakoutStop, target: breakoutTarget,
-    trigger: breakoutConfirmed ? 'confirmed' : (breakoutLevel !== null ? 'wait_for_breakout_and_retest' : 'unavailable'),
-    reason: breakoutConfirmed
-      ? 'شکست مقاومت در آخرین کندل ثبت شده؛ ورود فقط پس از تثبیت و پولبک موفق به سطح شکسته‌شده.'
-      : 'پس از عبور معتبر از مقاومت و تثبیت بالای آن، پولبک موفق به سطح شکست باید تأیید شود.',
+    trigger: retestConfirmed ? 'confirmed' : (breakoutLevel !== null ? 'wait_for_breakout_and_retest' : 'unavailable'),
+    reason: retestConfirmed
+      ? 'مقاومت ابتدا شکسته شده و در کندل بعدی پولبک به سطح شکسته‌شده با بسته‌شدن صعودی بالای آن تأیید شده است.'
+      : breakoutLevel !== null
+        ? 'سطح مقاومت پیش از شکست شناسایی شده است؛ ابتدا بسته‌شدن بالای آن و سپس پولبک موفق و بازپس‌گیری سطح لازم است.'
+        : 'مقاومت معتبر پیش از شکست برای این سناریو شناسایی نشد.',
     zone: breakoutResistance ? { lower: breakoutResistance.lower, upper: breakoutResistance.upper, touches: breakoutResistance.touches } : null,
   });
 
@@ -921,4 +973,4 @@ async function analyzeStock(params = {}) {
   };
 }
 
-module.exports = { analyzeStock, deriveMultiLevels, buildSignals };
+module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry };
