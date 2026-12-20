@@ -4,7 +4,9 @@ const MIN_SCORE = 75;
 const MIN_SWING_SCORE = 72;
 const MIN_SWING_RELATIVE_STRENGTH_PCT = -0.5;
 const MIN_REWARD_RISK_RATIO = 1.5;
-const MIN_INTRADAY_RELATIVE_STRENGTH_PCT = -0.5;
+// Daily candidates are intentionally flat/negative; reject only extreme relative
+// weakness. Ordinary underperformance is scored, not used as an automatic veto.
+const MIN_INTRADAY_RELATIVE_STRENGTH_PCT = -6;
 const MIN_DAILY_CANDLES_FOR_SWING = 50;
 
 const WEIGHTS = Object.freeze({
@@ -139,7 +141,7 @@ function evaluateIntraday(item, options = {}) {
     momentum: clamp(number(setup.confirmation && setup.confirmation.reboundPct, 0) / 1.5),
     volume: rvol === null ? 0 : clamp((rvol - 0.8) / 1.2),
     realFlow: flowForScoring === null ? 0 : clamp(flowForScoring / 0.35),
-    relativeStrength: relativeStrength === null ? 0 : clamp((relativeStrength - MIN_INTRADAY_RELATIVE_STRENGTH_PCT) / 2.5),
+    relativeStrength: relativeStrength === null ? 0 : clamp((relativeStrength - MIN_INTRADAY_RELATIVE_STRENGTH_PCT) / 5.5),
     technical: setup.confirmed === true && position >= 0.55 && position <= 0.95 ? 1 : 0,
     liquidity: clamp((Math.log10(Math.max(value, 1)) - 7) / 3) * clamp(trades / 100),
     entryQuality: rr.valid ? clamp((rr.rewardRiskRatio - MIN_REWARD_RISK_RATIO) / 1.5 + 0.5) : 0
