@@ -811,10 +811,11 @@ async function analyzeStock(params = {}) {
   const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
   const signalWarnings = signals.riskWarnings || [];
   const confirmedScenario = (signals.entryScenarios || []).some(x => x.eligible === true);
-  if (!confirmedScenario && signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
+  if (!confirmedScenario && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
     decision.recommendationFa = 'نگهداری';
     decision.recommendation = 'HOLD';
-    decision.riskWarnings.push('هیچ‌یک از سناریوهای ورود (حمایت، شکست مقاومت یا ادامه روند) هم‌زمان تأیید و دارای نسبت سود به زیان کافی نیست.');
+    const entryGateReason = 'پیشنهاد خرید صادر نشد؛ هیچ‌یک از سناریوهای ورود (حمایت، شکست مقاومت یا ادامه روند) هم‌زمان تأیید نشده و نسبت سود به زیان کافی ندارد. نسبت سود به زیان خرید در قیمت جاری به‌تنهایی جایگزین تأیید محرک ورود نیست.';
+    if (!decision.riskWarnings.includes(entryGateReason)) decision.riskWarnings.push(entryGateReason);
   }
   const entryRiskAssessment = buildEntryRiskAssessment(signals);
   const entryRiskLevel = entryRiskAssessment.level;
