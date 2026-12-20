@@ -77,7 +77,10 @@ function analyze(contracts) {
 }
 
 async function analyzeWithContext(contracts) {
-  const market = await sharedMarketService.getMarketCurrent().catch(() => null);
+  const [market, breadth] = await Promise.all([
+    sharedMarketService.getMarketCurrent().catch(() => null),
+    sharedMarketService.getBreadth().catch(() => null)
+  ]);
   const bases = [...new Set(contracts.map(c => String(first(c, ['base_l18','baseL18','baseSymbol','BaseSymbol','underlyingSymbol']) || '').trim()).filter(Boolean))];
   const underlyingHistories = {};
   // Read only the shared MarketDaily cache; never request individual BRS histories.
@@ -89,7 +92,7 @@ async function analyzeWithContext(contracts) {
     }));
     for (const [symbol, rows] of results) underlyingHistories[symbol] = rows;
   }
-  return optionsAnalysisEngine.analyzeContracts(contracts, { market, underlyingHistories });
+  return optionsAnalysisEngine.analyzeContracts(contracts, { market, breadth, underlyingHistories });
 }
 
 function getOptionSnapshotBucket(value = new Date()) {
