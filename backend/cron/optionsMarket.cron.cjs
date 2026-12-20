@@ -2,29 +2,24 @@
 
 const cron = require('node-cron');
 const optionsMarketService = require('../services/optionsMarketSnapshot.service.cjs');
+const sharedMarketService = require('../services/sharedMarket.service.cjs');
 
 let registered = false;
-const TEHRAN_TIME_ZONE = 'Asia/Tehran';
-const TRADING_DAYS = new Set(['Sat', 'Sun', 'Mon', 'Tue', 'Wed']);
-const MARKET_OPEN_MINUTE = 9 * 60;
-const MARKET_CLOSE_MINUTE = 12 * 60 + 30;
 
-function isOptionsMarketTradingWindow(now = new Date()) {
+// Read the exact normalized market status used by GET /api/market/index.
+// No separate weekday, holiday, or time-window calculation is performed here.
+// This is a DB/cache read only and does not issue a BRS request.
+async function isOptionsMarketCaptureAllowed() {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: TEHRAN_TIME_ZONE,
-      weekday: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23'
-    }).formatToParts(now);
-    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-    const minutesOfDay = Number(values.hour) * 60 + Number(values.minute);
-    return TRADING_DAYS.has(values.weekday) &&
-      minutesOfDay >= MARKET_OPEN_MINUTE &&
-      minutesOfDay < MARKET_CLOSE_MINUTE;
+    if (!sharedMarketService || typeof sharedMarketService.getMarketCurrent !== 'function') {
+      console.error('[CRON][OptionsMarket] Shared dashboard market status service unavailable; capture skipped.');
+      return false;
+    }
+
+    const market = await sharedMarketService.getMarketCurrent();
+    return market?.marketStatus === 'OPEN';
   } catch (error) {
-    console.error('[CRON][OptionsMarket] Could not determine Tehran trading window:', error.message);
+    console.error('[CRON][OptionsMarket] Could not read dashboard market status; capture skipped:', error.message);
     return false;
   }
 }
@@ -33,9 +28,10 @@ function registerOptionsMarketCron(io) {
   if (registered) return;
   registered = true;
 
-  cron.schedule('* * * * *', async () => {
-    // Never call BRS outside the Tehran exchange's regular trading days/hours.
-    if (!isOptionsMarketTradingWindow()) return;
+  cron.schedule('*/15 * * * *', async () => {
+    // Capture only while the main dashboard itself reports the market as OPEN.
+    // CLOSED, missing, or unavailable status means no BRS request and no history row.
+    if (!(await isOptionsMarketCaptureAllowed())) return;
 
     try {
       // The scheduler is the sole writer. User requests only read the stored snapshot.
@@ -43,9 +39,19 @@ function registerOptionsMarketCron(io) {
     } catch (error) {
       console.error('[CRON][OptionsMarket] Tick failed:', error.message);
     }
-  }, { timezone: TEHRAN_TIME_ZONE });
+  }, { timezone: 'Asia/Tehran' });
 
-  console.log('[CRON] options-market-refresh registered (every minute; BRS refresh only Sat-Wed, 09:00-12:30 Asia/Tehran)');
+  cron.schedule('10 0 * * *', async () => {
+    try {
+      const result = await optionsMarketService.pruneOptionsMarketHistory();
+      console.log('[CRON][OptionsMarket] 90-day retention completed:', JSON.stringify(result));
+    } catch (error) {
+      console.error('[CRON][OptionsMarket] 90-day retention failed:', error.message);
+    }
+  }, { timezone: 'Asia/Tehran' });
+
+  console.log('[CRON] options-market-refresh registered (every 15 minutes; gated exclusively by main dashboard MarketCurrent OPEN/CLOSED status)');
+  console.log('[CRON] options-market-90-day-retention registered (daily at 00:10 Asia/Tehran)');
 }
 
-module.exports = { registerOptionsMarketCron, isOptionsMarketTradingWindow };
+module.exports = { registerOptionsMarketCron, isOptionsMarketCaptureAllowed };

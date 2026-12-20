@@ -57,7 +57,7 @@ function getTehranMarketWindow(date = new Date()) {
   const minutesOfDay = hour * 60 + minute;
   const isTradingDay = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed'].includes(weekday);
   const isWithinSession =
-    minutesOfDay >= 9 * 60 && minutesOfDay < 12 * 60 + 30;
+    minutesOfDay >= 9 * 60 && minutesOfDay <= 12 * 60 + 30;
 
   return {
     isTradingDay,

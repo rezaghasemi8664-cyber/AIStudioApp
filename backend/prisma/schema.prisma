@@ -769,7 +769,7 @@ model TelegramReferralMember {
 }
 
 model TelegramReferralReward {
-  id               Int      @id @default(autoincrement())
+  id               Int      @id(map: "PK_OptionMarketSignalSnapshot") @default(autoincrement())
   inviterId        Int
   milestone        Int
   memberCount      Int
@@ -852,6 +852,45 @@ model admin_scheduler_rules {
   createdAt       DateTime  @default(dbgenerated("sysdatetime()"), map: "DF__admin_sch__creat__0682EC34")
   updatedAt       DateTime  @default(dbgenerated("sysdatetime()"), map: "DF__admin_sch__updat__0777106D")
   User            User      @relation(fields: [createdBy], references: [id], onUpdate: NoAction, map: "FK_admin_scheduler_rules_user")
+  @@schema("dbo")
+}
+
+model OptionMarketSnapshotHistory {
+  id            Int      @id(map: "PK_OptionMarketSnapshotHistory") @default(autoincrement())
+  snapshotAt    DateTime
+  bucketAt      DateTime @unique(map: "UQ_OptionMarketSnapshotHistory_bucketAt")
+  contractCount Int
+  contractsJson String   @db.NVarChar(Max)
+  analysisJson  String   @db.NVarChar(Max)
+  source        String   @db.NVarChar(50)
+  fetchedAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([snapshotAt], map: "IX_OptionMarketSnapshotHistory_snapshotAt")
+  @@map("OptionMarketSnapshotHistory")
+  @@schema("dbo")
+}
+
+model OptionMarketSignalSnapshot {
+  id               Int      @id @default(autoincrement())
+  snapshotHistoryId Int
+  snapshotAt       DateTime
+  contractSymbol   String   @db.NVarChar(100)
+  baseSymbol       String?  @db.NVarChar(100)
+  optionKind       String?  @db.NVarChar(10)
+  score            Int
+  entryPrice       Float?
+  exitPrice        Float?
+  spreadPercent    Float?
+  expiryDays       Int?
+  signalJson       String   @db.NVarChar(Max)
+  createdAt        DateTime @default(now())
+
+  @@unique([snapshotHistoryId, contractSymbol], map: "UQ_OptionMarketSignalSnapshot_snapshot_contract")
+  @@index([snapshotAt], map: "IX_OptionMarketSignalSnapshot_snapshotAt")
+  @@index([contractSymbol, snapshotAt], map: "IX_OptionMarketSignalSnapshot_contract_snapshot")
+  @@index([baseSymbol, snapshotAt], map: "IX_OptionMarketSignalSnapshot_base_snapshot")
+  @@map("OptionMarketSignalSnapshot")
   @@schema("dbo")
 }
 
