@@ -339,12 +339,15 @@ function buildSignals(result, candles) {
     const s = stop == null || stop === '' ? null : num(stop);
     const t = target == null || target === '' ? null : num(target);
     const valid = e !== null && s !== null && t !== null && s > 0 && s < e && t > e;
-    const rr = valid ? Number(((t - e) / (e - s)).toFixed(2)) : null;
+    const execution = valid
+      ? assessExecutableEntry({ stopLoss: s, targetPrice: t }, e)
+      : { executable: false, riskReward: null };
+    const rr = execution.riskReward;
     return {
       type, title, entryPrice: e, stopLoss: s, targetPrice: t,
       riskReward: rr, trigger, reason, zone,
       status: !valid ? 'unavailable' : (rr >= 1.5 ? 'قابل‌بررسی' : 'نیازمند انتظار'),
-      eligible: Boolean(valid && rr >= 1.5 && trigger === 'confirmed'),
+      eligible: Boolean(valid && execution.executable && trigger === 'confirmed'),
     };
   };
 
