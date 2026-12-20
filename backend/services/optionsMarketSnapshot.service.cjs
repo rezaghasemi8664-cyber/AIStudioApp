@@ -5,6 +5,7 @@ const brsService = require('./brs.service.cjs');
 const sharedMarketService = require('./sharedMarket.service.cjs');
 const brsRoutes = require('../routes/brs.routes.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
+const optionsAnalysisEngine = require('./optionsMarketAnalysis.engine.cjs');
 
 let running = false;
 
@@ -75,6 +76,22 @@ function analyze(contracts) {
   return {ranked:ranked.slice(0,3),eligibleCount:ranked.length,counts,analyzedAt:new Date().toISOString(),method:'deterministic-formula'};
 }
 
+async function analyzeWithContext(contracts) {
+  const market = await sharedMarketService.getMarketCurrent().catch(() => null);
+  const bases = [...new Set(contracts.map(c => String(first(c, ['base_l18','baseL18','baseSymbol','BaseSymbol','underlyingSymbol']) || '').trim()).filter(Boolean))];
+  const underlyingHistories = {};
+  // Read only the shared MarketDaily cache; never request individual BRS histories.
+  for (let i = 0; i < bases.length; i += 8) {
+    const batch = bases.slice(i, i + 8);
+    const results = await Promise.all(batch.map(async symbol => {
+      try { return [symbol, await sharedMarketService.getSymbolHistory(symbol, 60)]; }
+      catch (_) { return [symbol, []]; }
+    }));
+    for (const [symbol, rows] of results) underlyingHistories[symbol] = rows;
+  }
+  return optionsAnalysisEngine.analyzeContracts(contracts, { market, underlyingHistories });
+}
+
 function getOptionSnapshotBucket(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
   const intervalMs = 15 * 60 * 1000;
@@ -87,7 +104,7 @@ function buildOptionSignalSnapshotRows(contracts, analysis, snapshotHistoryId, s
     const symbol = String(first(contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol']) || '').trim();
     if (symbol) contractBySymbol.set(symbol, contract);
   }
-  return (Array.isArray(analysis && analysis.ranked) ? analysis.ranked : [])
+  return (Array.isArray(analysis && analysis.candidates) ? analysis.candidates : (Array.isArray(analysis && analysis.ranked) ? analysis.ranked : []))
     .map(candidate => {
       const contractSymbol = String(candidate && candidate.symbol || '').trim();
       if (!contractSymbol) return null;
@@ -98,12 +115,12 @@ function buildOptionSignalSnapshotRows(contracts, analysis, snapshotHistoryId, s
         contractSymbol,
         baseSymbol: candidate.baseSymbol && candidate.baseSymbol !== '—' ? String(candidate.baseSymbol) : null,
         optionKind: candidate.kind || null,
-        score: Number.isFinite(Number(candidate.score)) ? Math.round(Number(candidate.score)) : 0,
-        entryPrice: number(candidate.entryPrice),
-        exitPrice: number(candidate.exitPrice),
+        score: Number.isFinite(Number(candidate.qualityScore ?? candidate.score)) ? Math.round(Number(candidate.qualityScore ?? candidate.score)) : 0,
+        entryPrice: number(candidate.entryAsk ?? candidate.entryPrice),
+        exitPrice: number(candidate.exitBid ?? candidate.exitPrice),
         spreadPercent: number(candidate.spreadPercent),
         expiryDays: Number.isFinite(Number(candidate.days)) ? Math.round(Number(candidate.days)) : null,
-        signalJson: JSON.stringify({ candidate, contract })
+        signalJson: JSON.stringify({ candidate, contract, status: candidate.status || 'legacy' })
       };
     })
     .filter(Boolean);
@@ -154,7 +171,7 @@ async function refreshOptionsMarketSnapshot(io) {
     const symbols=await sharedMarketService.getSymbols({limit:10000});
     const contracts=brsRoutes.enrichOptionContracts(raw,Array.isArray(symbols)?symbols:[]);
     if(!Array.isArray(contracts)||!contracts.length) throw new Error('Option-contract enrichment failed; previous snapshot retained');
-    const analysis=analyze(contracts);
+    const analysis=await analyzeWithContext(contracts);
     const now=new Date();
     const record=await prisma.optionMarketCurrent.upsert({
       where:{id:1},
@@ -172,7 +189,7 @@ async function refreshOptionsMarketSnapshot(io) {
     centralCache.set('market:options:current', cachedSnapshot);
     try { await require('./optionsExitAlert.service.cjs').evaluateOptionExitAlerts(contracts); } catch (alertError) { console.error('[OPTIONS EXIT ALERT] Evaluation failed:', alertError.message); }
     if(io) io.emit('options-market:updated',{contracts,analysis,contractCount:record.contractCount,source:record.source,fetchedAt:record.fetchedAt.toISOString(),analyzedAt:record.analyzedAt.toISOString(),updatedAt:record.updatedAt.toISOString()});
-    console.log('[OPTIONS MARKET] Snapshot committed',JSON.stringify({contractCount:record.contractCount,updatedAt:record.updatedAt.toISOString(),eligibleCount:analysis.eligibleCount}));
+    console.log('[OPTIONS MARKET] Snapshot committed',JSON.stringify({contractCount:record.contractCount,updatedAt:record.updatedAt.toISOString(),eligibleCount:analysis.eligibleCount,watchCount:analysis.watchCount,rejectedCount:analysis.rejectedCount,regime:analysis.marketRegime && analysis.marketRegime.regime}));
     return {updated:true,contractCount:record.contractCount,analysis,history};
   } catch(error) {
     console.error('[OPTIONS MARKET] Refresh failed; retaining previous valid snapshot:',error.message);
