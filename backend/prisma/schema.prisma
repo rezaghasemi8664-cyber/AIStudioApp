@@ -855,6 +855,45 @@ model admin_scheduler_rules {
   @@schema("dbo")
 }
 
+model OptionMarketSnapshotHistory {
+  id            Int      @id @default(autoincrement())
+  snapshotAt    DateTime
+  bucketAt      DateTime @unique
+  contractCount Int
+  contractsJson String   @db.NVarChar(Max)
+  analysisJson  String   @db.NVarChar(Max)
+  source        String   @db.NVarChar(50)
+  fetchedAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([snapshotAt], map: "IX_OptionMarketSnapshotHistory_snapshotAt")
+  @@map("OptionMarketSnapshotHistory")
+  @@schema("dbo")
+}
+
+model OptionMarketSignalSnapshot {
+  id               Int      @id @default(autoincrement())
+  snapshotHistoryId Int
+  snapshotAt       DateTime
+  contractSymbol   String   @db.NVarChar(100)
+  baseSymbol       String?  @db.NVarChar(100)
+  optionKind       String?  @db.NVarChar(10)
+  score            Int
+  entryPrice       Float?
+  exitPrice        Float?
+  spreadPercent    Float?
+  expiryDays       Int?
+  signalJson       String   @db.NVarChar(Max)
+  createdAt        DateTime @default(now())
+
+  @@unique([snapshotHistoryId, contractSymbol], map: "UQ_OptionMarketSignalSnapshot_snapshot_contract")
+  @@index([snapshotAt], map: "IX_OptionMarketSignalSnapshot_snapshotAt")
+  @@index([contractSymbol, snapshotAt], map: "IX_OptionMarketSignalSnapshot_contract_snapshot")
+  @@index([baseSymbol, snapshotAt], map: "IX_OptionMarketSignalSnapshot_base_snapshot")
+  @@map("OptionMarketSignalSnapshot")
+  @@schema("dbo")
+}
+
 model OptionMarketCurrent {
   id             Int      @id
   contractCount  Int
