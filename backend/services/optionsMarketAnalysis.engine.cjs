@@ -3,6 +3,10 @@
 // Deterministic options decision engine. All market/underlying inputs are supplied
 // by the shared database cache; this module never makes upstream BRS requests.
 const DAY_MS = 86400000;
+// Reject a contract when its enriched live underlying quote materially diverges
+// from the latest persisted daily close. Keep the quote as the valuation spot only
+// when both sources agree within this conservative tolerance.
+const SPOT_HISTORY_MAX_DEVIATION_PERCENT = 2;
 function n(v) { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; }
 function first(o, keys) { for (const k of keys) if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return null; }
 function normText(v) { return String(v || '').trim().toLowerCase(); }
@@ -89,7 +93,7 @@ function analyzeUnderlying(rows) {
       };
     })
     .filter(Boolean);
-  if(candles.length<21)return {trend:'unknown',direction:'none',reasons:['کمتر از ۲۱ کندل معتبر برای تحلیل روند']};
+  if(candles.length<21)return {trend:'unknown',direction:'none',lastPrice:candles.length?candles[candles.length-1].close:null,reasons:['کمتر از ۲۱ کندل معتبر برای تحلیل روند']};
   const closes=candles.map(c=>c.close);
   const last=closes[closes.length-1],prev5=closes[closes.length-6],prev20=closes[closes.length-21];
   const recent=candles.slice(-20);
@@ -125,6 +129,11 @@ function analyzeContracts(contracts, context={}) {
     const spread=ask>0&&bid>0&&ask>=bid?((ask-bid)/((ask+bid)/2))*100:null;
     if(spread===null||spread>20)reasons.push('فاصله عرضه و تقاضا بیش از ۲۰٪ یا نامشخص است');
     const underlying=analyzeUnderlying(histories[base]||[]);
+    const historyLastPrice=n(underlying.lastPrice);
+    const spotDeviationPercent=spot>0&&historyLastPrice>0?Math.abs(spot-historyLastPrice)/historyLastPrice*100:null;
+    const spotConsistencyStatus=spotDeviationPercent===null?'unverified':spotDeviationPercent<=SPOT_HISTORY_MAX_DEVIATION_PERCENT?'consistent':'mismatch';
+    if(spotConsistencyStatus==='unverified')reasons.push('قیمت پایه با آخرین قیمت تاریخچه معتبر قابل تطبیق نیست؛ محاسبات اختیار متوقف شد');
+    else if(spotConsistencyStatus==='mismatch')reasons.push(`اختلاف قیمت پایه زنده با آخرین قیمت تاریخچه ${spotDeviationPercent.toFixed(2)}٪ است و از حد مجاز ${SPOT_HISTORY_MAX_DEVIATION_PERCENT}٪ بیشتر است؛ سیگنال تا تطبیق داده‌ها مسدود شد`);
     if(underlying.direction==='none')reasons.push('روند مستقل نماد پایه جهت معاملاتی معتبر ندارد');
     if(kind==='call'&&!regime.allowCall)reasons.push('رژیم کلی بازار از Call پشتیبانی نمی‌کند');
     if(kind==='put'&&!regime.allowPut)reasons.push('رژیم کلی بازار از Put پشتیبانی نمی‌کند');
@@ -133,7 +142,7 @@ function analyzeContracts(contracts, context={}) {
     if(kind==='put'&&underlying.oversold)reasons.push('نماد پایه در محدوده اشباع فروش است');
     const volume=Math.max(0,n(first(c,['tradedVolume','tvol','volume','qTotTran5J']))||0),oi=Math.max(0,n(first(c,['openInterest','interest_open','interestOpen','OI']))||0);
     if(volume===0&&oi===0)reasons.push('حجم و موقعیت باز هر دو صفر/ناموجودند');
-    const valid=spot>0&&strike>0&&ask>0&&bid>0&&ask>=bid&&kind&&days!==null&&days>=7&&spread!==null&&spread<=20;
+    const valid=spot>0&&spotConsistencyStatus==='consistent'&&strike>0&&ask>0&&bid>0&&ask>=bid&&kind&&days!==null&&days>=7&&spread!==null&&spread<=20;
     const midpoint=valid?(ask+bid)/2:null,iv=valid?inferIv(spot,strike,days,midpoint,kind):null,greek=iv===null?null:greeks(spot,strike,days,iv,kind);
     const breakEven=valid?(kind==='call'?strike+ask*(1+feeRate):strike-ask*(1+feeRate)):null;
     const targetLevel=kind==='call'?underlying.resistance20:underlying.support20;
@@ -164,7 +173,7 @@ function analyzeContracts(contracts, context={}) {
     const qualityScore=Math.round(100*(moneyness*.2+timeScore*.15+liquidity*.25+spreadScore*.2+(iv!==null?.2:0)));
     const hardRejected=!valid, directionAllowed=valid&&riskReward!==null&&riskReward>=1.5&&regime[`allow${kind==='call'?'Call':'Put'}`]&&underlying.direction===kind&&!underlying.overbought&&!underlying.oversold;
     const status=hardRejected?'rejected':directionAllowed&&reasons.length===0?'eligible':'watch';
-    const result={symbol,baseSymbol:base,kind,days,spot,strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,targetUnderlyingPrice,stopUnderlyingPrice,targetOptionValue,stopOptionValue,riskAmount,rewardAmount,riskReward,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
+    const result={symbol,baseSymbol:base,kind,days,spot,historyLastPrice,spotDeviationPercent,spotConsistencyStatus,maxSpotDeviationPercent:SPOT_HISTORY_MAX_DEVIATION_PERCENT,spotSource:'shared-market-symbol-lastPrice',strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,targetUnderlyingPrice,stopUnderlyingPrice,targetOptionValue,stopOptionValue,riskAmount,rewardAmount,riskReward,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
     (status==='eligible'?accepted:rejected).push(result);
   }
   accepted.sort((a,b)=>b.qualityScore-a.qualityScore);
