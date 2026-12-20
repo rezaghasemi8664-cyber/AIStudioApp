@@ -1,5 +1,9 @@
 'use strict';
 
+jest.mock('../services/analysis-data.provider.cjs', () => ({}));
+jest.mock('../services/sharedMarket.service.cjs', () => ({}));
+jest.mock('../services/technical-analysis-cache-reader.service.cjs', () => ({}));
+
 const { buildSignals, assessExecutableEntry } = require('../services/deterministic-stock-analysis.service.cjs');
 
 function candle(date, open, high, low, close) {
