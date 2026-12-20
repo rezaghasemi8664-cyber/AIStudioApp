@@ -339,12 +339,17 @@ function buildSignals(result, candles) {
     const s = stop == null || stop === '' ? null : num(stop);
     const t = target == null || target === '' ? null : num(target);
     const valid = e !== null && s !== null && t !== null && s > 0 && s < e && t > e;
+    // Once a trigger is confirmed, evaluate the trade at the current executable
+    // price rather than the earlier planned zone/level. Waiting scenarios retain
+    // their planned entry price until the trigger actually occurs.
+    const executionPrice = trigger === 'confirmed' ? current : e;
     const execution = valid
-      ? assessExecutableEntry({ stopLoss: s, targetPrice: t }, e)
-      : { executable: false, riskReward: null };
+      ? assessExecutableEntry({ stopLoss: s, targetPrice: t }, executionPrice)
+      : { executable: false, executionPrice: null, riskReward: null };
     const rr = execution.riskReward;
     return {
-      type, title, entryPrice: e, stopLoss: s, targetPrice: t,
+      type, title, entryPrice: e, executionPrice: execution.executionPrice,
+      stopLoss: s, targetPrice: t,
       riskReward: rr, trigger, reason, zone,
       status: !valid ? 'unavailable' : (rr >= 1.5 ? 'قابل‌بررسی' : 'نیازمند انتظار'),
       eligible: Boolean(valid && execution.executable && trigger === 'confirmed'),
