@@ -22,7 +22,7 @@ function isOptionsMarketTradingWindow(now = new Date()) {
     const minutesOfDay = Number(values.hour) * 60 + Number(values.minute);
     return TRADING_DAYS.has(values.weekday) &&
       minutesOfDay >= MARKET_OPEN_MINUTE &&
-      minutesOfDay < MARKET_CLOSE_MINUTE;
+      minutesOfDay <= MARKET_CLOSE_MINUTE;
   } catch (error) {
     console.error('[CRON][OptionsMarket] Could not determine Tehran trading window:', error.message);
     return false;
@@ -33,7 +33,7 @@ function registerOptionsMarketCron(io) {
   if (registered) return;
   registered = true;
 
-  cron.schedule('* * * * *', async () => {
+  cron.schedule('*/15 * * * *', async () => {
     // Never call BRS outside the Tehran exchange's regular trading days/hours.
     if (!isOptionsMarketTradingWindow()) return;
 
@@ -45,7 +45,17 @@ function registerOptionsMarketCron(io) {
     }
   }, { timezone: TEHRAN_TIME_ZONE });
 
-  console.log('[CRON] options-market-refresh registered (every minute; BRS refresh only Sat-Wed, 09:00-12:30 Asia/Tehran)');
+  cron.schedule('10 0 * * *', async () => {
+    try {
+      const result = await optionsMarketService.pruneOptionsMarketHistory();
+      console.log('[CRON][OptionsMarket] 90-day retention completed:', JSON.stringify(result));
+    } catch (error) {
+      console.error('[CRON][OptionsMarket] 90-day retention failed:', error.message);
+    }
+  }, { timezone: TEHRAN_TIME_ZONE });
+
+  console.log('[CRON] options-market-refresh registered (every 15 minutes; BRS refresh only Sat-Wed, 09:00-12:30 Asia/Tehran)');
+  console.log('[CRON] options-market-90-day-retention registered (daily at 00:10 Asia/Tehran)');
 }
 
 module.exports = { registerOptionsMarketCron, isOptionsMarketTradingWindow };
