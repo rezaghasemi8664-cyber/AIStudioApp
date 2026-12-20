@@ -54,7 +54,12 @@ router.get('/signals', authenticate, async (_req, res) => {
     }
     // Recommendation fundamentals may be cached, but the displayed price and
     // derived entry/target levels must come from the latest shared market row.
-    const marketRows = await market.getSymbols({ limit: 1200 });
+    // Refresh only the symbols in this persisted recommendation snapshot.
+    // A global alphabetic row limit can silently omit valid candidates near the
+    // end of the market universe.
+    const marketRows = await market.getSymbols({
+      symbols: cached.results.map(item => item && item.symbol).filter(Boolean)
+    });
     const filteredReasons = {};
     const refreshedResults = refreshValuableSymbolPrices(
       cached.results,
