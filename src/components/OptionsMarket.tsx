@@ -325,7 +325,7 @@ const OptionsMarket: React.FC = () => {
   );
 
   // Ranking and eligibility are produced only by the backend decision engine.
-  const rankedContracts = useMemo(() => {
+  const rankedContracts: any[] = useMemo(() => {
     const bySymbol = new Map(filteredContracts.map(contract => [getValue(contract, ['l18','L18','symbol','Symbol','contractSymbol']), contract]));
     return (Array.isArray(analysis?.ranked) ? analysis.ranked : [])
       .filter((candidate: any) => !selectedBaseSymbol || candidate.baseSymbol === selectedBaseSymbol)
