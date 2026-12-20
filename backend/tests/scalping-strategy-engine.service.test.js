@@ -89,21 +89,22 @@ describe('scalping strategy engine policy', () => {
     expect(neutralDailyFlow.signal).toBe('BUY');
   });
 
-  test('requires positive, available broad-market relative strength for Intraday BUY', () => {
+  test('requires available relative strength and permits ordinary intraday underperformance', () => {
     const item = {
       lastPrice: 105, closePrice: 104, yesterday: 110, open: 102,
       high: 106, low: 100, volume: 3000000, value: 500000000,
       tradeCount: 500, realBuyVolume: 800000, realSellVolume: 200000
     };
     const setup = { confirmed: true, pattern: 'PULLBACK_REVERSAL', entryPrice: 104, targetPrice: 112, stopLossPrice: 99, confirmation: { reboundPct: 1.5 } };
-    for (const relativeStrengthPct of [null, -0.6]) {
+    const unavailable = evaluateIntraday(item, { averageVolume20d: 1000000, relativeStrengthPct: null, setup });
+    expect(unavailable.score).toBeGreaterThanOrEqual(MIN_SCORE);
+    expect(unavailable.signal).toBe('NONE');
+    expect(unavailable.reason).toBe('RELATIVE_STRENGTH_NOT_CONFIRMED');
+
+    for (const relativeStrengthPct of [-0.6, -4.5, 2]) {
       const result = evaluateIntraday(item, { averageVolume20d: 1000000, relativeStrengthPct, setup });
-      expect(result.score).toBeGreaterThanOrEqual(MIN_SCORE);
-      expect(result.signal).toBe('NONE');
-      expect(result.reason).toBe('RELATIVE_STRENGTH_NOT_CONFIRMED');
+      expect(result.signal).toBe('BUY');
     }
-    const outperforming = evaluateIntraday(item, { averageVolume20d: 1000000, relativeStrengthPct: 2, setup });
-    expect(outperforming.signal).toBe('BUY');
   });
 
   test('uses the worker-provided session-normalized relative volume for Swing scoring', () => {
