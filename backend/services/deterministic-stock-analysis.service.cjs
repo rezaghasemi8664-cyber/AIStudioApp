@@ -316,7 +316,10 @@ function buildSignals(result, candles) {
   const targets = levels.targetDetails || [];
   const firstTargetAbove = (price) => targets.find(x => num(x.price) !== null && num(x.price) > price)?.price ?? (atr && price ? Math.round(price + atr * 2) : null);
   const makePlan = ({ type, title, entry, stop, target, trigger, reason, zone = null }) => {
-    const e = num(entry), s = num(stop), t = num(target);
+    // Number(null) is 0 in JavaScript; preserve absent plan levels as null.
+    const e = entry == null || entry === '' ? null : num(entry);
+    const s = stop == null || stop === '' ? null : num(stop);
+    const t = target == null || target === '' ? null : num(target);
     const valid = e !== null && s !== null && t !== null && s > 0 && s < e && t > e;
     const rr = valid ? Number(((t - e) / (e - s)).toFixed(2)) : null;
     return {
@@ -638,6 +641,7 @@ function buildEntryRiskAssessment(signals = {}) {
   const scenarios = Array.isArray(signals.entryScenarios) ? signals.entryScenarios : [];
   const eligible = scenarios.filter(x => x && x.eligible === true && num(x.riskReward) !== null);
   const bestEligible = eligible.sort((x, y) => num(y.riskReward) - num(x.riskReward))[0] || null;
+  const confirmedButIneligible = scenarios.find(x => x && x.trigger === 'confirmed' && x.eligible !== true) || null;
   const reasons = [];
 
   if (bestEligible) {
@@ -658,7 +662,12 @@ function buildEntryRiskAssessment(signals = {}) {
   } else if (status === 'broken') {
     reasons.push({ title: 'شکست محدوده ورود حمایتی', description: 'قیمت از کف محدوده حمایت عبور کرده است؛ سناریوی خرید روی حمایت تا بازپس‌گیری محدوده و تأیید مجدد معتبر نیست.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از کف محدوده`, severity: 'high' });
   } else if (status === 'too_far') {
-    reasons.push({ title: 'فاصله زیاد از محدوده ورود حمایتی', description: 'قیمت جاری از محدوده خرید روی حمایت دور شده است و هنوز سناریوی شکست یا ادامه روند تأیید نشده؛ تعقیب قیمت توصیه نمی‌شود.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
+    const scenarioExplanation = confirmedButIneligible
+      ? (num(confirmedButIneligible.riskReward) === null
+        ? `محرک سناریوی «${confirmedButIneligible.title}» تأیید شده، اما حد ضرر یا هدف معتبر برای محاسبه نسبت سود به زیان در دسترس نیست؛ بنابراین ورود هنوز مجاز نیست.`
+        : `محرک سناریوی «${confirmedButIneligible.title}» تأیید شده، اما نسبت سود به زیان ${formatNumber(confirmedButIneligible.riskReward)} و کمتر از حداقل معیار ۱٫۵ است؛ بنابراین ورود هنوز مجاز نیست.`)
+      : 'قیمت جاری از محدوده خرید روی حمایت دور شده و هنوز محرک سناریوی شکست یا ادامه روند تأیید نشده است؛ تعقیب قیمت توصیه نمی‌شود.';
+    reasons.push({ title: confirmedButIneligible ? 'محرک تأیید شده؛ نسبت سود به زیان ناکافی' : 'فاصله زیاد از محدوده ورود حمایتی', description: `قیمت جاری از محدوده ورود حمایتی دور است. ${scenarioExplanation}`, value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
   } else if (status === 'in_zone') {
     reasons.push({ title: 'قیمت داخل محدوده ورود حمایتی', description: 'قیمت جاری در محدوده ورود محاسبه‌شده قرار دارد؛ واکنش مثبت قیمت همچنان باید تأیید شود.', value: 'داخل محدوده', severity: 'positive' });
   } else if (status === 'near_zone') {
