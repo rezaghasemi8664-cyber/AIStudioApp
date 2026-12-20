@@ -355,6 +355,7 @@ function buildSignals(result, candles) {
   const supportStop = supportLower !== null && supportLower > 0
     ? Math.round(supportLower - Math.max(atr * 0.5, supportLower * 0.01))
     : (supportPrice && atr ? Math.round(supportPrice - atr * 1.5) : null);
+  const supportTarget = supportPrice !== null ? firstTargetAbove(supportPrice) : null;
   const latest = candles[candles.length - 1] || {};
   const prior = candles[candles.length - 2] || {};
   const supportUpper = num(supportZone?.upper) ?? supportPrice;
