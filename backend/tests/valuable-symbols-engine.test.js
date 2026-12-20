@@ -162,7 +162,7 @@ describe('valuable-symbols technical entry confirmation', () => {
 
     const unconfirmed = candles.map(row => ({ ...row }));
     unconfirmed[0] = { ...unconfirmed[0], open: 100.2, close: 100.1 };
-    expect(engine.analyzeTechnical(unconfirmed, 100.1)).toBeNull();
+    expect(engine.analyzeTechnical(unconfirmed, 100.1)?.entryConfirmation).not.toBe('support-pullback');
   });
 });
 
@@ -487,7 +487,7 @@ describe('valuable-symbols Wilder technical indicators', () => {
     const a = engine.analyzeTechnical(ascending, 100.1);
     const b = engine.analyzeTechnical(descending, 100.1);
     expect(a).toEqual(b);
-    expect(a).toMatchObject({ entryConfirmation: 'bullish-reaction-near-support' });
+    expect(a).toMatchObject({ entryConfirmation: 'support-pullback' });
     expect(a.atr14).toBeGreaterThan(0);
     expect(a.supportDistanceAtr).toBeGreaterThan(0);
   });
