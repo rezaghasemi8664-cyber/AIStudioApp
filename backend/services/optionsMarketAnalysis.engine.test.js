@@ -140,3 +140,74 @@ describe('option target versus fee-adjusted break-even', () => {
     expect(candidate.status).not.toBe('eligible');
   });
 });
+
+
+describe('underlying spot and persisted history consistency', () => {
+  const { analyzeContracts } = require('./optionsMarketAnalysis.engine.cjs');
+  const baseContext = {
+    now: new Date('2026-12-20T08:00:00.000Z').getTime(),
+    market: {
+      updatedAt: new Date('2026-12-20T08:00:00.000Z'),
+      isStale: false,
+      dataJson: JSON.stringify({
+        priceIndexChangePercent: 0.8,
+        priceEqualWeightIndexChangePercent: 0.5
+      })
+    },
+    breadth: { positive: 800, negative: 400, neutral: 20, stale: false }
+  };
+  const history = Array.from({ length: 30 }, (_, index) => {
+    const close = 100000 + index * 100;
+    return { close, high: close + 150, low: close - 150 };
+  });
+  const contract = spot => ({
+    l18: 'TEST-CALL',
+    base_l18: 'TEST',
+    underlyingLastPrice: spot,
+    strikePrice: 101000,
+    bestAskPrice: 1000,
+    bestBidPrice: 990,
+    optionKind: 'call',
+    expiryDate: '2027/01/20',
+    tradedVolume: 10000,
+    openInterest: 20000
+  });
+
+  test('blocks valuation when live spot differs from latest persisted close by more than 2%', () => {
+    const historyLastPrice = history[history.length - 1].close;
+    const result = analyzeContracts([contract(historyLastPrice * 1.044)], {
+      ...baseContext,
+      underlyingHistories: { TEST: history }
+    });
+    const candidate = result.candidates[0];
+    expect(candidate.spotConsistencyStatus).toBe('mismatch');
+    expect(candidate.spotDeviationPercent).toBeGreaterThan(2);
+    expect(candidate.status).toBe('rejected');
+    expect(candidate.breakEvenPrice).toBeNull();
+    expect(candidate.iv).toBeNull();
+    expect(candidate.reasons.some(reason => reason.includes('اختلاف قیمت پایه زنده'))).toBe(true);
+  });
+
+  test('allows calculations only when live spot is within the 2% tolerance', () => {
+    const historyLastPrice = history[history.length - 1].close;
+    const result = analyzeContracts([contract(historyLastPrice * 1.01)], {
+      ...baseContext,
+      underlyingHistories: { TEST: history }
+    });
+    const candidate = result.candidates[0];
+    expect(candidate.spotConsistencyStatus).toBe('consistent');
+    expect(candidate.spotDeviationPercent).toBeLessThanOrEqual(2);
+    expect(candidate.breakEvenPrice).not.toBeNull();
+  });
+
+  test('blocks valuation when no persisted history price is available', () => {
+    const result = analyzeContracts([contract(102000)], {
+      ...baseContext,
+      underlyingHistories: { TEST: [] }
+    });
+    const candidate = result.candidates[0];
+    expect(candidate.spotConsistencyStatus).toBe('unverified');
+    expect(candidate.status).toBe('rejected');
+    expect(candidate.breakEvenPrice).toBeNull();
+  });
+});
