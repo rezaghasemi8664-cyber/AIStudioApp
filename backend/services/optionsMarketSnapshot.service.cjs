@@ -84,7 +84,7 @@ async function analyzeWithContext(contracts) {
   for (let i = 0; i < bases.length; i += 8) {
     const batch = bases.slice(i, i + 8);
     const results = await Promise.all(batch.map(async symbol => {
-      try { return [symbol, await sharedMarketService.getSymbolHistory(symbol, 60)]; }
+      try { const rows = await sharedMarketService.getSymbolHistory(symbol, 60); return [symbol, Array.isArray(rows) ? rows.slice().reverse() : []]; }
       catch (_) { return [symbol, []]; }
     }));
     for (const [symbol, rows] of results) underlyingHistories[symbol] = rows;
