@@ -202,7 +202,7 @@ function rankOptionContract(contract: OptionContract) {
   };
 }
 
-let cachedOptionContracts: { contracts: OptionContract[]; updatedAt: number; analyzedAt: string | null } | null = null;
+let cachedOptionContracts: { contracts: OptionContract[]; updatedAt: number; analyzedAt: string | null; analysis: any } | null = null;
 
 const tehranDateTime = (value?: string | Date | null) => {
   if (!value) return 'هنوز ثبت نشده';
@@ -214,6 +214,7 @@ const tehranDateTime = (value?: string | Date | null) => {
 const OptionsMarket: React.FC = () => {
   const [activeView, setActiveView] = useState<'market' | 'portfolio'>('market');
   const [contracts, setContracts] = useState<OptionContract[]>(() => cachedOptionContracts?.contracts ?? []);
+  const [analysis, setAnalysis] = useState<any>(() => cachedOptionContracts?.analysis ?? null);
   const [loading, setLoading] = useState(() => !cachedOptionContracts);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(() => cachedOptionContracts ? new Date(cachedOptionContracts.updatedAt) : null);
@@ -242,7 +243,9 @@ const OptionsMarket: React.FC = () => {
       }
       const updatedAt = new Date((result as any).updatedAt || (result as any).fetchedAt || Date.now());
       const analyzedAt = typeof (result as any).analyzedAt === 'string' ? (result as any).analyzedAt : null;
-      cachedOptionContracts = { contracts: result.data, updatedAt: updatedAt.getTime(), analyzedAt };
+      const serverAnalysis = (result as any).analysis || null;
+      cachedOptionContracts = { contracts: result.data, updatedAt: updatedAt.getTime(), analyzedAt, analysis: serverAnalysis };
+      setAnalysis(serverAnalysis);
       setContracts(result.data);
       setLastUpdated(updatedAt);
       setLastAnalyzedAt(analyzedAt);
@@ -270,7 +273,9 @@ const OptionsMarket: React.FC = () => {
       if (!payload || !Array.isArray(payload.contracts)) return;
       const updatedAt = new Date(payload.updatedAt || payload.fetchedAt || Date.now());
       const analyzedAt = payload.analyzedAt ? new Date(payload.analyzedAt).toISOString() : null;
-      cachedOptionContracts = { contracts: payload.contracts, updatedAt: updatedAt.getTime(), analyzedAt };
+      const serverAnalysis = (payload as any).analysis || null;
+      cachedOptionContracts = { contracts: payload.contracts, updatedAt: updatedAt.getTime(), analyzedAt, analysis: serverAnalysis };
+      setAnalysis(serverAnalysis);
       setContracts(payload.contracts);
       setLastUpdated(updatedAt);
       setLastAnalyzedAt(analyzedAt);
@@ -319,14 +324,15 @@ const OptionsMarket: React.FC = () => {
     [contracts, selectedBaseSymbol, selectedExpiry]
   );
 
-  const rankedContracts = useMemo(
-    () => filteredContracts
-      .map((contract) => rankOptionContract(contract))
-      .filter((item): item is NonNullable<ReturnType<typeof rankOptionContract>> => item !== null)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 3),
-    [filteredContracts]
-  );
+  // Ranking and eligibility are produced only by the backend decision engine.
+  const rankedContracts: any[] = useMemo(() => {
+    const bySymbol = new Map(filteredContracts.map(contract => [getValue(contract, ['l18','L18','symbol','Symbol','contractSymbol']), contract]));
+    return (Array.isArray(analysis?.ranked) ? analysis.ranked : [])
+      .filter((candidate: any) => !selectedBaseSymbol || candidate.baseSymbol === selectedBaseSymbol)
+      .filter((candidate: any) => !selectedExpiry || getValue(bySymbol.get(candidate.symbol) || {}, EXPIRY_KEYS) === selectedExpiry)
+      .map((candidate: any) => ({ contract: bySymbol.get(candidate.symbol), score: candidate.qualityScore, days: candidate.days, entryPrice: candidate.entryAsk, exitPrice: candidate.exitBid, modelExitPrice: null, spreadPercent: candidate.spreadPercent, reasons: candidate.reasons || [], decision: candidate }))
+      .filter((item: any) => !!item.contract);
+  }, [analysis, filteredContracts, selectedBaseSymbol, selectedExpiry]);
 
   const saveSelectedOptionsToPortfolio = useCallback(async () => {
     setPortfolioSaveError(null);
@@ -431,6 +437,11 @@ const OptionsMarket: React.FC = () => {
         </div>
       </div>
 
+      <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
+        <div className="flex flex-wrap items-center justify-between gap-2"><strong>رژیم کلی بازار</strong><span className="font-bold">{analysis?.marketRegime?.regime === 'bullish' ? 'صعودی' : analysis?.marketRegime?.regime === 'bearish' ? 'نزولی' : analysis?.marketRegime?.regime === 'high-risk' ? 'پرریسک' : analysis?.marketRegime?.regime === 'neutral' ? 'خنثی' : 'نامشخص'}</span></div>
+        <p className="mt-2 text-xs text-gray-500">فرصت‌های تأییدشده: {(analysis?.eligibleCount ?? 0).toLocaleString('fa-IR')} · نیازمند پایش: {(analysis?.watchCount ?? 0).toLocaleString('fa-IR')} · ردشده: {(analysis?.rejectedCount ?? 0).toLocaleString('fa-IR')}</p>
+        <p className="mt-1 text-xs text-gray-500">{analysis?.probabilityNote || 'احتمال سود بدون بک‌تست معتبر ارائه نمی‌شود.'}</p>
+      </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
           <p className="text-sm text-gray-500 dark:text-gray-400">تعداد قراردادهای دریافتی</p>
@@ -482,28 +493,18 @@ const OptionsMarket: React.FC = () => {
       <section className="rounded-xl border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-900 dark:bg-blue-950/20">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="font-bold">رتبه‌بندی فرمولی قراردادها</h3>
-            <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">امتیاز ۰ تا ۱۰۰ بر اساس نزدیکی به قیمت پایه، زمان تا سررسید، حجم/موقعیت باز، فاصله عرضه و تقاضا و نسبت حق‌بیمه به قیمت پایه است. فقط قراردادهایی با قیمت عرضه و تقاضای معتبر، سررسید حداقل ۷ روز و فاصله حداکثر ۲۰٪ وارد رتبه‌بندی می‌شوند؛ امتیاز، احتمال سود را تضمین نمی‌کند.</p>
+            <h3 className="font-bold">پیشنهادهای موتور یکپارچه تحلیل آپشن</h3>
+            <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">رتبه‌بندی و تشخیص جهت فقط در بک‌اند انجام می‌شود و بر پایه رژیم بازار، روند نماد پایه، هم‌جهتی Call/Put، نقدشوندگی و قابلیت اجرای قیمت است. امتیاز کیفیت قرارداد است، نه احتمال سود.</p>
           </div>
           <span className="text-xs text-gray-500">فقط داده‌های دارای قیمت و سررسید قابل‌محاسبه</span>
         </div>
         {rankedContracts.length === 0 ? (
           <>
-            <p className="mt-3 text-sm">فعلاً قرارداد واجد شرایط پیشنهاد پیدا نشد. برای ورود، قیمت معتبر عرضه و تقاضا، سررسید حداقل ۷ روزه و فاصله عرضه/تقاضای حداکثر ۲۰٪ لازم است؛ این محدودیت‌ها مانع پیشنهاد بر اساس آخرین معامله قدیمی می‌شوند.</p>
+            <p className="mt-3 text-sm">{analysis?.marketRegime?.regime === 'unknown' ? 'داده معتبر برای تشخیص وضعیت کلی بازار موجود نیست؛ بنابراین موتور به‌صورت محافظه‌کارانه هیچ جهت معاملاتی پیشنهاد نمی‌کند.' : 'در این ارزیابی هیچ قراردادی تمام شروط جهت، روند نماد پایه، قیمت اجرایی و نسبت سود به زیان را هم‌زمان احراز نکرده است.'}</p>
             <div className="mt-3 rounded-lg border border-blue-100 bg-white/80 p-3 dark:border-gray-700 dark:bg-gray-900/70">
-              <p className="text-sm font-semibold">علت کنار گذاشته‌شدن قراردادها (بدون تغییر محدودیت‌ها)</p>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">از {filteredContracts.length.toLocaleString('fa-IR')} قراردادِ منطبق با فیلترها، {rankDiagnostics.eligible.toLocaleString('fa-IR')} قرارداد از بررسی اولیه عبور کرده‌اند.</p>
-              <ul className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
-                <li>قیمت نماد پایه نامعتبر/ناموجود: {rankDiagnostics.counts.spot.toLocaleString('fa-IR')}</li>
-                <li>قیمت اعمال نامعتبر/ناموجود: {rankDiagnostics.counts.strike.toLocaleString('fa-IR')}</li>
-                <li>قیمت فروش/عرضه ناموجود یا صفر: {rankDiagnostics.counts.ask.toLocaleString('fa-IR')}</li>
-                <li>قیمت خرید/تقاضای ناموجود یا صفر: {rankDiagnostics.counts.bid.toLocaleString('fa-IR')}</li>
-                <li>قیمت عرضه کمتر از تقاضا: {rankDiagnostics.counts.crossed.toLocaleString('fa-IR')}</li>
-                <li>نوع اختیار خرید/فروش نامشخص: {rankDiagnostics.counts.kind.toLocaleString('fa-IR')}</li>
-                <li>سررسید نامعتبر یا کمتر از ۷ روز: {rankDiagnostics.counts.expiry.toLocaleString('fa-IR')}</li>
-                <li>فاصله عرضه و تقاضا بیشتر از ۲۰٪: {rankDiagnostics.counts.spread.toLocaleString('fa-IR')}</li>
-              </ul>
-              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">هر قرارداد فقط در اولین علتِ عدم احراز شرایط شمرده می‌شود؛ تعدادها با هم جمع‌پذیرند و محدودیت‌های رتبه‌بندی را تغییر نمی‌دهند.</p>
+              <p className="text-sm font-semibold">خلاصه بررسی موتور بک‌اند</p>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">بررسی‌شده: {analysis?.candidates?.length?.toLocaleString('fa-IR') ?? '—'} · نیازمند پایش: {(analysis?.watchCount ?? 0).toLocaleString('fa-IR')} · رد فنی: {(analysis?.rejectedCount ?? 0).toLocaleString('fa-IR')}</p>
+              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">دلایل اصلی در خروجی هر کاندیدا ذخیره می‌شوند. نبود پیشنهاد، به معنی اجبار به خرید یا فروش نیست.</p>
             </div>
           </>
         ) : (
@@ -512,7 +513,7 @@ const OptionsMarket: React.FC = () => {
               <div key={getValue(item.contract, ['l18', 'symbol', 'contractSymbol']) + '-' + index} className="rounded-lg border border-blue-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
                 <div className="flex items-center justify-between gap-2">
                   <strong>{getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol'])}</strong>
-                  <span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-900 dark:bg-blue-900 dark:text-blue-100">امتیاز {item.score}</span>
+                  <span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-900 dark:bg-blue-900 dark:text-blue-100">کیفیت {item.score}</span>
                 </div>
                 <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
                   <input type="checkbox" checked={Boolean(selectedOptionSymbols[getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol', 'ContractSymbol']).trim().toUpperCase()])} onChange={(event) => { const symbol = getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol', 'ContractSymbol']).trim().toUpperCase(); setSelectedOptionSymbols((current) => ({ ...current, [symbol]: event.target.checked })); setPortfolioSaveError(null); }} />
@@ -528,14 +529,19 @@ const OptionsMarket: React.FC = () => {
                   <input type="number" min="1" step="1" inputMode="numeric" value={optionPurchaseQuantities[getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol', 'ContractSymbol']).trim().toUpperCase()] ?? '1'} onChange={(event) => { const symbol = getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol', 'ContractSymbol']).trim().toUpperCase(); setOptionPurchaseQuantities((current) => ({ ...current, [symbol]: event.target.value })); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800" />
                 </label>
                 <p className="mt-2 text-sm">نماد پایه: {getValue(item.contract, BASE_SYMBOL_KEYS)}</p>
+                <p className="text-sm">جهت تحلیل: <strong>{item.decision?.kind === 'call' ? 'Call / اختیار خرید' : 'Put / اختیار فروش'}</strong> · روند پایه: <strong>{item.decision?.underlying?.trend === 'uptrend' ? 'صعودی' : item.decision?.underlying?.trend === 'downtrend' ? 'نزولی' : 'خنثی/نامشخص'}</strong></p>
+                <p className="text-sm">سربه‌سر بر اساس عرضه: <strong>{formatPrice(item.decision?.breakEvenPrice)}</strong> · حرکت لازم: <strong>{typeof item.decision?.breakEvenMovePercent === 'number' ? item.decision.breakEvenMovePercent.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪' : '—'}</strong></p>
+                <p className="text-sm">حد ضرر/هدف تکنیکال نماد پایه: <strong>{formatPrice(item.decision?.stopUnderlyingPrice)}</strong> / <strong>{formatPrice(item.decision?.targetUnderlyingPrice)}</strong></p>
+                <p className="text-sm">نسبت سود به زیان مدل‌محور: <strong>{typeof item.decision?.riskReward === 'number' ? item.decision.riskReward.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) : 'تأیید نشده'}</strong></p>
+                <p className="text-xs text-gray-500">IV: {typeof item.decision?.iv === 'number' ? (item.decision.iv * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 }) + '٪ (تخمینی)' : 'ناموجود'} · دلتا: {typeof item.decision?.greeks?.delta === 'number' ? item.decision.greeks.delta.toLocaleString('fa-IR', { maximumFractionDigits: 3 }) : '—'} · تتا روزانه: {typeof item.decision?.greeks?.thetaPerDay === 'number' ? item.decision.greeks.thetaPerDay.toLocaleString('fa-IR', { maximumFractionDigits: 4 }) : '—'}</p>
                 <p className="text-sm">سررسید: {getValue(item.contract, EXPIRY_KEYS)} · {item.days} روز</p>
                 <p className="mt-1 text-sm">قیمت پیشنهادی ورود (هر واحد): <strong>{formatPrice(item.entryPrice)}</strong></p>
                 <p className="text-xs text-gray-500">بر مبنای بهترین قیمت عرضه ثبت‌شده؛ قیمت سفارش واقعی ممکن است تغییر کند</p>
                 <p className="mt-1 text-sm">بهترین تقاضای فعلی (فروش لحظه‌ای): <strong>{formatPrice(item.exitPrice)}</strong></p>
-                <p className="mt-1 text-sm">قیمت هدف خروج مدل‌محور: <strong>{item.modelExitPrice === null ? 'محاسبه نشد؛ داده/فرض مدل کافی نیست' : formatPrice(item.modelExitPrice)}</strong></p>
-                <p className="text-xs text-gray-500">هدف بر پایه نوسان ضمنی استخراج‌شده از قیمت میانی و حرکت یک انحراف معیار به نفع موقعیت در مدل بلک–شولز با نرخ بدون ریسک صفر است؛ تخمین نظری است، نه تضمین قیمت آینده.</p>
+                <p className="mt-1 text-sm">قیمت خروج قابل اجرا (تقاضا): <strong>{formatPrice(item.exitPrice)}</strong></p>
+                <p className="text-xs text-gray-500">قیمت خروج قابل اجرا بر اساس بهترین تقاضای موجود است؛ هدف قیمتی آینده بدون سناریوی مستقل و بک‌تست نمایش داده نمی‌شود.</p>
                 <ul className="mt-2 list-disc space-y-1 pr-4 text-xs text-gray-600 dark:text-gray-300">
-                  {item.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  {item.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}
                 </ul>
               </div>
             ))}
