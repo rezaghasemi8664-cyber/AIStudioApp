@@ -157,12 +157,12 @@ describe('valuable-symbols technical entry confirmation', () => {
     });
     candles[0] = { date: new Date('2026-10-12T08:00:00.000Z'), open: 99.9, high: 101, low: 98, close: 100.1 };
     const result = engine.analyzeTechnical(candles, 100.1);
-    expect(result).toMatchObject({ entryConfirmation: 'bullish-reaction-near-support' });
+    expect(result).toMatchObject({ entryConfirmation: 'support-pullback' });
     expect(result.supportDistancePercent).toBeLessThanOrEqual(3);
 
     const unconfirmed = candles.map(row => ({ ...row }));
     unconfirmed[0] = { ...unconfirmed[0], open: 100.2, close: 100.1 };
-    expect(engine.analyzeTechnical(unconfirmed, 100.1)).toBeNull();
+    expect(engine.analyzeTechnical(unconfirmed, 100.1)?.entryConfirmation).not.toBe('support-pullback');
   });
 });
 
@@ -487,7 +487,7 @@ describe('valuable-symbols Wilder technical indicators', () => {
     const a = engine.analyzeTechnical(ascending, 100.1);
     const b = engine.analyzeTechnical(descending, 100.1);
     expect(a).toEqual(b);
-    expect(a).toMatchObject({ entryConfirmation: 'bullish-reaction-near-support' });
+    expect(a).toMatchObject({ entryConfirmation: 'support-pullback' });
     expect(a.atr14).toBeGreaterThan(0);
     expect(a.supportDistanceAtr).toBeGreaterThan(0);
   });

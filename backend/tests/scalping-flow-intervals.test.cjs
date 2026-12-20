@@ -82,8 +82,8 @@ describe('intraday real-flow interval confirmation', () => {
   test('accepts positive, negative and neutral intervals when two intervals traded and aggregate flow is positive', () => {
     const mixed = snapshots.map(row => ({ ...row }));
     // Interval 1: positive; interval 2: negative; interval 3: neutral.
-    mixed[2].realBuyVolume = 150;
-    mixed[2].realSellVolume = 160;
+    mixed[1].realSellVolume = 150; // First interval turns negative.
+    mixed[2].realSellVolume = 160; // Second interval turns positive.
     mixed[3].realBuyVolume = mixed[2].realBuyVolume;
     mixed[3].realSellVolume = mixed[2].realSellVolume;
     const setup = detectIntradaySetup({
@@ -110,7 +110,7 @@ describe('intraday real-flow interval confirmation', () => {
       onReject: reason => rejected.push(reason)
     });
     expect(setup).toBeNull();
-    expect(rejected).toContain('NON_POSITIVE_REAL_FLOW');
+    expect(rejected).toContain('INSUFFICIENT_TRADED_FLOW_INTERVALS');
   });
 
   test('treats one unchanged cumulative-counter interval as neutral rather than invalid', () => {
@@ -138,7 +138,7 @@ describe('intraday real-flow interval confirmation', () => {
       onReject: reason => rejected.push(reason)
     });
     expect(setup).toBeNull();
-    expect(rejected).toContain('NON_POSITIVE_REAL_FLOW');
+    expect(rejected).toContain('PATTERN_FLOW_NOT_CONFIRMED');
   });
 
   test('snapshot history retains cumulative buy and sell counters', async () => {

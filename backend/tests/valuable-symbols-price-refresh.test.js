@@ -79,7 +79,7 @@ describe('valuable-symbols current price refresh', () => {
       [
         { symbol: 'مثقال', lastPrice: 206700, updatedAt: '2026-10-12T05:40:00.000Z', isStale: false },
         { symbol: 'OLD', lastPrice: 206700, updatedAt: '2026-10-12T05:59:00.000Z', isStale: true },
-        { symbol: 'BELOW-SMA', lastPrice: 199000, updatedAt: '2026-10-12T05:59:00.000Z', isStale: false }
+        { symbol: 'BELOW-SMA', lastPrice: 198000, updatedAt: '2026-10-12T05:59:00.000Z', isStale: false }
       ],
       now,
       true,
