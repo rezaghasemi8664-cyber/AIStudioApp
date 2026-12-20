@@ -109,7 +109,8 @@ function analyzeUnderlying(rows) {
   return {trend,direction,lastPrice:last,sma20,support20,resistance20,return5d:ret5,return20d:ret20,rsi,reasons,overbought:rsi>=78,oversold:rsi<=22};
 }
 function analyzeContracts(contracts, context={}) {
-  const marketContext=normalizeMarketContext(context.market,context.breadth);\n  const regime=analyzeRegime(marketContext), histories=context.underlyingHistories||{}, now=context.now||Date.now(), feeRate=Math.max(0,n(context.feeRate)||0);
+  const marketContext=normalizeMarketContext(context.market,context.breadth);
+  const regime=analyzeRegime(marketContext), histories=context.underlyingHistories||{}, now=context.now||Date.now(), feeRate=Math.max(0,n(context.feeRate)||0);
   const accepted=[],rejected=[];
   for(const c of Array.isArray(contracts)?contracts:[]) {
     const symbol=String(first(c,['l18','L18','symbol','Symbol','contractSymbol'])||'—'),base=String(first(c,['base_l18','baseL18','baseSymbol','BaseSymbol','underlyingSymbol'])||'—');
