@@ -21,16 +21,25 @@ const searchParams = new URLSearchParams(window.location.search);
 const paymentStatus = searchParams.get('payment');
 const isPaymentReturn = ['success', 'failed', 'cancelled', 'pending'].includes(paymentStatus || '');
 
-// The root path normally renders the public landing page. A payment gateway,
-// however, returns to the root with payment query parameters. That return must
-// render the authenticated App so the existing session can be restored.
-const isPublicLandingPage =
-  (normalizedPath === '/' || normalizedPath === '/about') && !isPaymentReturn;
+// Installed web apps (including browser "Add to Home Screen" launches)
+// should open the application directly instead of showing the public landing page.
+// iOS Safari exposes the standalone state through navigator.standalone.
+const isStandaloneLaunch =
+  window.matchMedia?.('(display-mode: standalone)').matches === true ||
+  (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
 
-// Do not clear an authenticated session during a payment-gateway callback.
-// The callback is a full-page navigation to the root URL, and the App needs
-// the persisted token/currentUser to restore the session.
-if (!isPublicLandingPage && !isPaymentReturn) {
+// The root path normally renders the public landing page in a regular browser.
+// Payment gateway callbacks and installed-app launches must render App so that
+// the login screen (or an existing authenticated session) can be restored.
+const isPublicLandingPage =
+  (normalizedPath === '/' || normalizedPath === '/about') &&
+  !isPaymentReturn &&
+  !isStandaloneLaunch;
+
+// Preserve saved authentication when an installed app starts. This allows
+// App to restore an existing session, or show Login when no session exists.
+// Regular browser navigation keeps the existing session-clearing behavior.
+if (!isPublicLandingPage && !isPaymentReturn && !isStandaloneLaunch) {
   try {
     localStorage.removeItem('currentUser');
     localStorage.removeItem('user');
