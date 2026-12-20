@@ -306,15 +306,154 @@ function deriveMultiLevels(candles,result){
  candidates.sort((a,b)=>a.price-b.price);const targetDetails=[];for(const x of candidates){if(targetDetails.some(y=>Math.abs(y.price-x.price)<gap))continue;targetDetails.push(x);if(targetDetails.length===3)break;}
  const targets={};targetDetails.forEach((x,i)=>targets['target'+(i+1)]=x.price);return{entryPoints,targets,targetDetails};
 }
-function buildSignals(result,candles){
- const levels=deriveMultiLevels(candles,result),current=num(result.currentPrice)??first(candles[candles.length-1]?.close),entryPoint=levels.entryPoints[0]||null,entry=entryPoint?.price??current,atrValue=num(result.indicators?.atr14),supports=Array.isArray(result.supportResistance?.supportZones)?result.supportResistance.supportZones:[],support=supports.find(z=>num(z.price)!==null&&num(z.price)<entry),buffer=Math.max((atrValue??entry*0.02)*0.5,entry*0.01),structural=support?Math.round((num(support.lower)??num(support.price))-buffer):null,volatility=atrValue!==null?Math.round(entry-atrValue*2):Math.round(entry*0.93),stopLoss=structural!==null&&entry-structural<=(atrValue??entry*0.02)*3.5?structural:volatility,target=num(levels.targets.target1),risk=entry-stopLoss,reward=target===null?null:target-entry,riskReward=risk>0&&reward>0?Number((reward/risk).toFixed(2)):null;
- const riskWarnings=[];if(riskReward===null||riskReward<1.5)riskWarnings.push('نسبت سود به زیان برنامه‌ریزی‌شده از نقطه ورود تا هدف اول کمتر از حداقل ۱٫۵ است.');if(atrValue!==null&&entry-stopLoss>atrValue*3.5)riskWarnings.push('فاصله حد ضرر بیش از ۳٫۵ برابر ATR است؛ اندازه موقعیت باید کاهش یابد یا معامله انجام نشود.');
- let entryStatus='unavailable',entryDistancePercent=null,entryDistanceLimit=null,currentPriceRiskReward=null;
- if(current!==null&&entryPoint){const lower=num(entryPoint.zone?.lower)??entry,upper=num(entryPoint.zone?.upper)??entry,tolerance=Math.max((atrValue??current*0.015)*1.5,current*0.02);entryDistanceLimit=Number((tolerance/current*100).toFixed(2));if(current<lower){entryStatus='broken';entryDistancePercent=Number(((lower-current)/current*100).toFixed(2));riskWarnings.push('قیمت فعلی به زیر کف محدوده ورود پیشنهادی شکسته است؛ تا بازپس‌گیری محدوده و تأیید حمایت، ورود مجاز نیست.');}else if(current<=upper){entryStatus='in_zone';entryDistancePercent=0;}else{const distance=current-upper;entryDistancePercent=Number((distance/current*100).toFixed(2));entryStatus=distance<=tolerance?'near_zone':'too_far';if(entryStatus==='too_far')riskWarnings.push('قیمت فعلی بیش از فاصله مجاز از محدوده ورود قرار دارد؛ تعقیب قیمت و خرید در نرخ جاری تأیید نمی‌شود.');}}
- else{riskWarnings.push('محدوده ورود معتبر برای ارزیابی خرید در قیمت فعلی در دسترس نیست.');}
- if(current!==null&&target!==null&&stopLoss!==null&&current>stopLoss&&target>current){currentPriceRiskReward=Number(((target-current)/(current-stopLoss)).toFixed(2));if(currentPriceRiskReward<1.5)riskWarnings.push('نسبت سود به زیان با فرض خرید در قیمت فعلی کمتر از حداقل ۱٫۵ است؛ امتیاز بنیادی یا نسبت محاسبه‌شده از ورود پایین‌تر، مجوز خرید در نرخ جاری نیست.');}else if(current!==null&&stopLoss!==null&&current<=stopLoss){riskWarnings.push('قیمت فعلی به حد ضرر یا پایین‌تر از آن رسیده است؛ سناریوی ورود قبلی اعتبار ندارد.');}else if(current!==null&&target!==null&&target<=current){riskWarnings.push('هدف اول در قیمت فعلی یا پایین‌تر از آن قرار دارد؛ فضای صعودی کافی برای ورود جدید وجود ندارد.');}
- const exitPoints=levels.targetDetails.map((x,i)=>({price:x.price,reason:x.reason,zone:x.zone,suggestedAction:i===0?'خروج پله‌ای اول / ذخیره بخشی از سود':'بررسی خروج پله‌ای بعدی'}));
- return{entryPoints:levels.entryPoints,exitPoints,stopLoss,targets:levels.targets,riskReward,riskAmount:risk,rewardAmount:reward,currentPriceRiskReward,entryStatus,entryDistancePercent,entryDistanceLimit,riskWarnings};
+function buildSignals(result, candles) {
+  const levels = deriveMultiLevels(candles, result);
+  const current = num(result.currentPrice) ?? first(candles[candles.length - 1]?.close);
+  const atr = num(result.indicators?.atr14) ?? (current ? current * 0.02 : null);
+  const supports = Array.isArray(result.supportResistance?.supportZones) ? result.supportResistance.supportZones : [];
+  const resistances = Array.isArray(result.supportResistance?.resistanceZones) ? result.supportResistance.resistanceZones : [];
+  const entries = levels.entryPoints || [];
+  const targets = levels.targetDetails || [];
+  const firstTargetAbove = (price) => targets.find(x => num(x.price) !== null && num(x.price) > price)?.price ?? (atr && price ? Math.round(price + atr * 2) : null);
+  const makePlan = ({ type, title, entry, stop, target, trigger, reason, zone = null }) => {
+    const e = num(entry), s = num(stop), t = num(target);
+    const valid = e !== null && s !== null && t !== null && s > 0 && s < e && t > e;
+    const rr = valid ? Number(((t - e) / (e - s)).toFixed(2)) : null;
+    return {
+      type, title, entryPrice: e, stopLoss: s, targetPrice: t,
+      riskReward: rr, trigger, reason, zone,
+      status: !valid ? 'unavailable' : (rr >= 1.5 ? 'قابل‌بررسی' : 'نیازمند انتظار'),
+      eligible: Boolean(valid && rr >= 1.5 && trigger === 'confirmed'),
+    };
+  };
+
+  const supportEntry = entries[0] || null;
+  const supportPrice = num(supportEntry?.price);
+  const supportZone = supportEntry?.zone;
+  const supportLower = num(supportZone?.lower) ?? supportPrice;
+  const supportStop = supportLower !== null && supportLower > 0
+    ? Math.round(supportLower - Math.max(atr * 0.5, supportLower * 0.01))
+    : (supportPrice && atr ? Math.round(supportPrice - atr * 1.5) : null);
+  const supportTarget = supportPrice !== null ? firstTargetAbove(supportPrice) : null;
+  const supportPlan = makePlan({
+    type: 'support_pullback', title: 'خرید روی حمایت',
+    entry: supportPrice, stop: supportStop, target: supportTarget,
+    trigger: supportEntry ? 'wait_for_price_reaction' : 'unavailable',
+    reason: supportEntry
+      ? 'رسیدن قیمت به ناحیه حمایت و مشاهده واکنش مثبت/تأیید برگشت؛ برخورد به‌تنهایی سیگنال خرید نیست.'
+      : 'حمایت معتبر برای این سناریو شناسایی نشد.',
+    zone: supportZone,
+  });
+
+  const breakoutResistance = resistances
+    .map(z => ({ ...z, price: num(z.price) }))
+    .filter(z => z.price !== null && current !== null && z.price > current)
+    .sort((x, y) => x.price - y.price)[0] || null;
+  const breakoutLevel = breakoutResistance?.price ?? null;
+  const breakoutEntry = breakoutLevel !== null && atr !== null ? Math.round(breakoutLevel + atr * 0.15) : null;
+  const breakoutStop = breakoutEntry !== null && atr !== null
+    ? Math.round(Math.min(breakoutLevel - atr * 0.35, breakoutEntry - atr * 1.25))
+    : null;
+  const breakoutTarget = breakoutEntry !== null ? firstTargetAbove(breakoutEntry) : null;
+  const latest = candles[candles.length - 1] || {};
+  const prior = candles[candles.length - 2] || {};
+  // A breakout candle alone is not a retest. Require a prior close above
+  // resistance, followed by a pullback into the level and a close back above it.
+  const breakoutConfirmed = breakoutLevel !== null &&
+    num(prior.close) !== null && num(prior.close) > breakoutLevel &&
+    num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 &&
+    num(latest.close) !== null && num(latest.close) > breakoutLevel;
+  const breakoutPlan = makePlan({
+    type: 'breakout_retest', title: 'خرید پس از شکست مقاومت',
+    entry: breakoutEntry, stop: breakoutStop, target: breakoutTarget,
+    trigger: breakoutConfirmed ? 'confirmed' : (breakoutLevel !== null ? 'wait_for_breakout_and_retest' : 'unavailable'),
+    reason: breakoutConfirmed
+      ? 'شکست مقاومت در آخرین کندل ثبت شده؛ ورود فقط پس از تثبیت و پولبک موفق به سطح شکسته‌شده.'
+      : 'پس از عبور معتبر از مقاومت و تثبیت بالای آن، پولبک موفق به سطح شکست باید تأیید شود.',
+    zone: breakoutResistance ? { lower: breakoutResistance.lower, upper: breakoutResistance.upper, touches: breakoutResistance.touches } : null,
+  });
+
+  const ema20 = first(result.indicators?.ema20, result.indicators?.sma20);
+  const sma50 = first(result.indicators?.sma50);
+  const continuationEntry = current;
+  const continuationStop = current !== null && atr !== null
+    ? Math.round(Math.max(current - atr * 1.5, (ema20 !== null && ema20 < current ? ema20 - atr * 0.25 : current - atr * 1.5)))
+    : null;
+  const continuationTarget = current !== null ? firstTargetAbove(current) : null;
+  const continuationConfirmed = current !== null && ema20 !== null && current > ema20 &&
+    num(latest.close) !== null && num(prior.close) !== null && num(latest.close) > num(prior.close) &&
+    (sma50 === null || ema20 >= sma50) &&
+    (result.trend === 'صعودی' || result.trend === 'مثبت');
+  const continuationPlan = makePlan({
+    type: 'trend_continuation', title: 'خرید در ادامه روند صعودی / اصلاح کم‌عمق',
+    entry: continuationEntry, stop: continuationStop, target: continuationTarget,
+    trigger: continuationConfirmed ? 'confirmed' : 'wait_for_trend_confirmation',
+    reason: continuationConfirmed
+      ? 'قیمت بالای میانگین کوتاه‌مدت و ساختار روند صعودی است؛ ورود پله‌ای با حد ضرر مستقل و کنترل نسبت سود به زیان.'
+      : 'برای ورود در ادامه روند، تثبیت بالای EMA20 و هم‌جهتی میانگین‌ها/روند لازم است.',
+  });
+
+  const entryScenarios = [supportPlan, breakoutPlan, continuationPlan];
+  const entryPoint = supportEntry;
+  const entry = supportPrice ?? current;
+  const supportForStop = supports.find(z => num(z.price) !== null && num(z.price) < entry);
+  const legacyStop = supportForStop
+    ? Math.round((num(supportForStop.lower) ?? num(supportForStop.price)) - Math.max((atr ?? entry * 0.02) * 0.5, entry * 0.01))
+    : (entry !== null && atr !== null ? Math.round(entry - atr * 1.5) : null);
+  const legacyTarget = num(levels.targets?.target1);
+  const legacyRisk = legacyStop !== null && entry !== null ? entry - legacyStop : null;
+  const legacyReward = legacyTarget !== null && entry !== null ? legacyTarget - entry : null;
+  const riskReward = legacyRisk > 0 && legacyReward > 0 ? Number((legacyReward / legacyRisk).toFixed(2)) : null;
+
+  let entryStatus = 'unavailable', entryDistancePercent = null, entryDistanceLimit = null;
+  if (current !== null && entryPoint) {
+    const lower = num(entryPoint.zone?.lower) ?? entry;
+    const upper = num(entryPoint.zone?.upper) ?? entry;
+    const tolerance = Math.max((atr ?? current * 0.015) * 1.5, current * 0.02);
+    entryDistanceLimit = Number((tolerance / current * 100).toFixed(2));
+    if (current < lower) {
+      entryStatus = 'broken';
+      entryDistancePercent = Number(((lower - current) / current * 100).toFixed(2));
+    } else if (current <= upper) {
+      entryStatus = 'in_zone';
+      entryDistancePercent = 0;
+    } else {
+      const distance = current - upper;
+      entryDistancePercent = Number((distance / current * 100).toFixed(2));
+      entryStatus = distance <= tolerance ? 'near_zone' : 'too_far';
+    }
+  }
+
+  // Evaluate a fresh trade opened at the live price with its own volatility/
+  // structure stop. Never reuse the deeper pullback stop for this calculation.
+  const currentStop = current !== null && atr !== null
+    ? Math.round(Math.max(current - atr * 1.5, (ema20 !== null && ema20 < current ? ema20 - atr * 0.25 : current - atr * 1.5)))
+    : null;
+  const currentTarget = current !== null ? firstTargetAbove(current) : null;
+  const currentRisk = current !== null && currentStop !== null ? current - currentStop : null;
+  const currentReward = currentTarget !== null && current !== null ? currentTarget - current : null;
+  const currentPriceRiskReward = currentRisk > 0 && currentReward > 0
+    ? Number((currentReward / currentRisk).toFixed(2))
+    : null;
+
+  const riskWarnings = [];
+  if (riskReward === null || riskReward < 1.5) riskWarnings.push('نسبت سود به زیان سناریوی خرید روی حمایت کمتر از حداقل ۱٫۵ است.');
+  if (entryStatus === 'broken') riskWarnings.push('قیمت فعلی به زیر کف محدوده حمایت شکسته است؛ تا بازپس‌گیری محدوده و تأیید حمایت، ورود مجاز نیست.');
+  if (entryStatus === 'too_far') riskWarnings.push('قیمت فعلی از محدوده خرید روی حمایت دور شده است؛ این موضوع به‌تنهایی سناریوی شکست یا ادامه روند را رد نمی‌کند.');
+  if (currentPriceRiskReward === null || currentPriceRiskReward < 1.5) riskWarnings.push('نسبت سود به زیان خرید در قیمت جاری کمتر از حداقل ۱٫۵ است؛ برای خرید در نرخ جاری باید منتظر اصلاح حد ضرر/هدف یا تأیید سناریوی مناسب ماند.');
+
+  const exitPoints = (levels.targetDetails || []).map((x, i) => ({
+    price: x.price, reason: x.reason, zone: x.zone,
+    suggestedAction: i === 0 ? 'خروج پله‌ای اول / ذخیره بخشی از سود' : 'بررسی خروج پله‌ای بعدی',
+  }));
+  return {
+    entryPoints: levels.entryPoints, entryScenarios,
+    exitPoints, stopLoss: legacyStop, targets: levels.targets,
+    riskReward, riskAmount: legacyRisk, rewardAmount: legacyReward,
+    currentPriceStopLoss: currentStop, currentPriceTarget: currentTarget,
+    currentPriceRiskReward, entryStatus, entryDistancePercent, entryDistanceLimit,
+    riskWarnings,
+  };
 }
 function formatPrice(value) {
   const n = num(value);
@@ -496,36 +635,54 @@ function buildEntryRiskAssessment(signals = {}) {
   const status = signals.entryStatus;
   const distance = num(signals.entryDistancePercent);
   const limit = num(signals.entryDistanceLimit);
+  const scenarios = Array.isArray(signals.entryScenarios) ? signals.entryScenarios : [];
+  const eligible = scenarios.filter(x => x && x.eligible === true && num(x.riskReward) !== null);
+  const bestEligible = eligible.sort((x, y) => num(y.riskReward) - num(x.riskReward))[0] || null;
   const reasons = [];
 
-  if (status === 'broken') {
-    reasons.push({ title: 'شکست محدوده ورود', description: 'قیمت از کف محدوده ورود عبور کرده است؛ سناریوی ورود قبلی تا بازپس‌گیری محدوده و تأیید مجدد معتبر نیست.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از کف محدوده`, severity: 'high' });
+  if (bestEligible) {
+    reasons.push({
+      title: 'سناریوی ورود تأییدشده',
+      description: `سناریوی «${bestEligible.title}» با حد ضرر و هدف مستقل، شرایط ورود و نسبت سود به زیان قابل‌قبول دارد.`,
+      value: `نسبت سود به زیان ${formatNumber(bestEligible.riskReward)}`,
+      severity: 'positive',
+    });
+    if (status === 'too_far') {
+      reasons.push({
+        title: 'فاصله از حمایت؛ نه رد سناریوی روند',
+        description: 'قیمت از محدوده خرید روی حمایت دور است، اما سناریوی مستقل شکست/ادامه روند تأیید شده است؛ فاصله از حمایت به‌تنهایی ریسک این سناریو را زیاد نمی‌کند.',
+        value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از حمایت`,
+        severity: 'neutral',
+      });
+    }
+  } else if (status === 'broken') {
+    reasons.push({ title: 'شکست محدوده ورود حمایتی', description: 'قیمت از کف محدوده حمایت عبور کرده است؛ سناریوی خرید روی حمایت تا بازپس‌گیری محدوده و تأیید مجدد معتبر نیست.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از کف محدوده`, severity: 'high' });
   } else if (status === 'too_far') {
-    reasons.push({ title: 'فاصله زیاد از محدوده ورود', description: 'قیمت جاری از محدوده ورود پیشنهادی دور شده است؛ خرید در این سطح به معنی تعقیب قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
+    reasons.push({ title: 'فاصله زیاد از محدوده ورود حمایتی', description: 'قیمت جاری از محدوده خرید روی حمایت دور شده است و هنوز سناریوی شکست یا ادامه روند تأیید نشده؛ تعقیب قیمت توصیه نمی‌شود.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
   } else if (status === 'in_zone') {
-    reasons.push({ title: 'قیمت داخل محدوده ورود', description: 'قیمت جاری در محدوده ورود محاسبه‌شده قرار دارد.', value: 'داخل محدوده', severity: 'positive' });
+    reasons.push({ title: 'قیمت داخل محدوده ورود حمایتی', description: 'قیمت جاری در محدوده ورود محاسبه‌شده قرار دارد؛ واکنش مثبت قیمت همچنان باید تأیید شود.', value: 'داخل محدوده', severity: 'positive' });
   } else if (status === 'near_zone') {
-    reasons.push({ title: 'قیمت نزدیک محدوده ورود', description: 'قیمت کمی بالاتر از محدوده ورود است و هنوز در فاصله مجاز ارزیابی می‌شود؛ ورود نیازمند تأیید رفتار قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'medium' });
+    reasons.push({ title: 'قیمت نزدیک محدوده ورود حمایتی', description: 'قیمت کمی بالاتر از محدوده ورود است و هنوز در فاصله مجاز ارزیابی می‌شود؛ ورود نیازمند تأیید رفتار قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'medium' });
   } else {
     reasons.push({ title: 'محدوده ورود نامشخص', description: 'محدوده ورود معتبر در دسترس نیست؛ بنابراین ریسک خرید در قیمت فعلی با اطمینان کافی قابل سنجش نیست.', value: null, severity: 'warning' });
   }
 
   if (rr === null) {
-    reasons.push({ title: 'نسبت سود به زیان نامشخص', description: 'هدف و حد ضرر معتبر برای محاسبه نسبت سود به زیان در قیمت جاری هم‌زمان در دسترس نیستند.', value: null, severity: 'warning' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری نامشخص', description: 'هدف و حد ضرر مستقل برای خرید در قیمت جاری هم‌زمان در دسترس نیستند.', value: null, severity: 'warning' });
   } else if (rr < 1) {
-    reasons.push({ title: 'نسبت سود به زیان نامطلوب', description: 'سود بالقوه تا هدف اول کمتر از زیان بالقوه تا حد ضرر است؛ ورود در قیمت فعلی توجیه مناسبی ندارد.', value: rr, severity: 'high' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری نامطلوب', description: 'سود بالقوه تا هدف اول کمتر از زیان بالقوه تا حد ضرر مستقل خرید جاری است.', value: rr, severity: 'high' });
   } else if (rr < 1.5) {
-    reasons.push({ title: 'نسبت سود به زیان پایین‌تر از معیار', description: 'نسبت سود بالقوه به زیان بالقوه کمتر از حداقل معیار ۱٫۵ است؛ حاشیه بازده مورد انتظار کافی نیست.', value: rr, severity: 'high' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری پایین‌تر از معیار', description: 'نسبت سود بالقوه به زیان بالقوه کمتر از حداقل معیار ۱٫۵ است.', value: rr, severity: 'high' });
   } else {
-    reasons.push({ title: 'نسبت سود به زیان مناسب', description: 'بازده بالقوه تا هدف اول دست‌کم ۱٫۵ برابر زیان بالقوه تا حد ضرر است.', value: rr, severity: 'positive' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری مناسب', description: 'بازده بالقوه تا هدف اول دست‌کم ۱٫۵ برابر زیان بالقوه با حد ضرر مستقل خرید جاری است.', value: rr, severity: 'positive' });
   }
 
   let level = 'متوسط';
-  if (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1.5)) level = 'زیاد';
-  else if (status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
+  if (bestEligible && rr !== null && rr >= 1.5) level = 'کم';
+  else if (!bestEligible && (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1))) level = 'زیاد';
+  else if (!bestEligible && status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
   return { level, reasons };
 }
-
 function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
   const hasFundamental = num(fundamentalScore) !== null && fundamentalAvailable === true;
   const tech = Math.max(0, Math.min(100, num(technicalScore) ?? 50));
@@ -653,10 +810,11 @@ async function analyzeStock(params = {}) {
   });
   const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
   const signalWarnings = signals.riskWarnings || [];
-  if (signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
+  const confirmedScenario = (signals.entryScenarios || []).some(x => x.eligible === true);
+  if (!confirmedScenario && signalWarnings.length && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
     decision.recommendationFa = 'نگهداری';
     decision.recommendation = 'HOLD';
-    decision.riskWarnings.push('پیشنهاد خرید به دلیل نامناسب بودن شرایط ورود در قیمت جاری (فاصله از محدوده ورود یا نسبت سود به زیان) به نگهداری تنزل یافت.');
+    decision.riskWarnings.push('هیچ‌یک از سناریوهای ورود (حمایت، شکست مقاومت یا ادامه روند) هم‌زمان تأیید و دارای نسبت سود به زیان کافی نیست.');
   }
   const entryRiskAssessment = buildEntryRiskAssessment(signals);
   const entryRiskLevel = entryRiskAssessment.level;
@@ -712,6 +870,9 @@ async function analyzeStock(params = {}) {
     stopLoss: signals.stopLoss,
     targets: signals.targets,
     currentPriceRiskReward: signals.currentPriceRiskReward,
+    currentPriceStopLoss: signals.currentPriceStopLoss,
+    currentPriceTarget: signals.currentPriceTarget,
+    entryScenarios: signals.entryScenarios,
     entryStatus: signals.entryStatus,
     entryDistancePercent: signals.entryDistancePercent,
     marketData,

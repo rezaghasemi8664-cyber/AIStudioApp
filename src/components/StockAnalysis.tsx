@@ -110,6 +110,8 @@ type UnifiedAnalysisResult = AnalysisResult & {
   ontology_version?: string;
   targets?: Record<string, number>;
   stopLoss?: number | null;
+  currentPriceStopLoss?: number | null;
+  currentPriceRiskReward?: number | null;
 
   // Deterministic technical-analysis metadata
   dataQuality?: unknown;
@@ -1045,6 +1047,10 @@ const showAdjustedDailyCandle = hasAdjustedDailyDisplayData;
       entryPoints: normalizePoints(signals.entryPoints ?? source.entryPoints),
       exitPoints: normalizePoints(signals.exitPoints ?? source.exitPoints),
       stopLoss: toNum(signals.stopLoss ?? source.stopLoss) ?? null,
+      currentPriceStopLoss: toNum(signals.currentPriceStopLoss ?? source.currentPriceStopLoss) ?? null,
+      currentPriceTarget: toNum(signals.currentPriceTarget ?? source.currentPriceTarget) ?? null,
+      currentPriceRiskReward: toNum(signals.currentPriceRiskReward ?? source.currentPriceRiskReward) ?? null,
+      entryScenarios: Array.isArray(signals.entryScenarios ?? source.entryScenarios) ? (signals.entryScenarios ?? source.entryScenarios) : [],
       targets:
         signals.targets && typeof signals.targets === 'object'
           ? signals.targets
@@ -2244,6 +2250,11 @@ const clearCurrentAnalysis = () => {
   }, [analysisData]);
 
   const entryPoints = analysisData?.signals?.entryPoints ?? [];
+  const entryScenarios = Array.isArray((analysisData?.signals as any)?.entryScenarios)
+    ? (analysisData?.signals as any).entryScenarios as Array<Record<string, any>>
+    : [];
+  const currentPriceStopLoss = toNum((analysisData?.signals as any)?.currentPriceStopLoss);
+  const currentPriceRiskReward = toNum((analysisData?.signals as any)?.currentPriceRiskReward);
   const exitPoints = analysisData?.signals?.exitPoints ?? [];
   const targets = analysisData?.signals?.targets ?? analysisData?.targets ?? {};
   const stopLoss = analysisData?.signals?.stopLoss ?? analysisData?.stopLoss;
@@ -3278,6 +3289,45 @@ const clearCurrentAnalysis = () => {
                           {formatNumber(stopLoss)}
                         </div>
                       </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
+                  <SectionHeader
+                    title="سناریوهای مستقل ورود"
+                    subtitle="هر روش ورود، قیمت، حد ضرر، هدف و نسبت سود به زیان مخصوص خود را دارد."
+                    tone="blue"
+                  />
+                  {entryScenarios.length === 0 ? (
+                    <div className="text-[13px] text-slate-500">جزئیات سناریوهای ورود در پاسخ این تحلیل موجود نیست.</div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                      {entryScenarios.map((scenario, index) => (
+                        <div key={scenario.type || index} className="rounded-xl border border-sky-100 bg-white p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[13px] font-extrabold text-slate-800">{renderableText(scenario.title, 'سناریوی ورود')}</div>
+                            <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${scenario.eligible ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                              {scenario.eligible ? 'تأییدشده' : 'در انتظار تأیید'}
+                            </span>
+                          </div>
+                          <div className="mt-3 space-y-2 text-[12px]">
+                            <DetailRow label="قیمت ورود" value={formatNumber(scenario.entryPrice)} />
+                            <DetailRow label="حد ضرر مستقل" value={formatNumber(scenario.stopLoss)} />
+                            <DetailRow label="هدف اول" value={formatNumber(scenario.targetPrice)} />
+                            <DetailRow label="نسبت سود به زیان" value={scenario.riskReward == null ? '—' : formatDecimal(scenario.riskReward, 2)} />
+                          </div>
+                          <div className="mt-2 text-[11px] leading-6 text-slate-600">{renderableText(scenario.reason)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-3 rounded-lg border border-rose-100 bg-white p-3">
+                    <div className="text-[12px] font-bold text-rose-700">ارزیابی مستقل خرید در قیمت فعلی</div>
+                    <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <DetailRow label="حد ضرر خرید در نرخ جاری" value={formatNumber(currentPriceStopLoss)} />
+                      <DetailRow label="هدف خرید در نرخ جاری" value={formatNumber((analysisData?.signals as any)?.currentPriceTarget)} />
+                      <DetailRow label="نسبت سود به زیان" value={currentPriceRiskReward == null ? '—' : formatDecimal(currentPriceRiskReward, 2)} />
                     </div>
                   </div>
                 </div>
