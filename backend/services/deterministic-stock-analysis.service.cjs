@@ -322,7 +322,7 @@ function buildSignals(result, candles) {
     return {
       type, title, entryPrice: e, stopLoss: s, targetPrice: t,
       riskReward: rr, trigger, reason, zone,
-      status: !valid ? 'unavailable' : (rr >= 1.5 ? ' قابل‌بررسی' : 'نیازمند انتظار'),
+      status: !valid ? 'unavailable' : (rr >= 1.5 ? 'قابل‌بررسی' : 'نیازمند انتظار'),
       eligible: Boolean(valid && rr >= 1.5 && trigger === 'confirmed'),
     };
   };
@@ -631,36 +631,54 @@ function buildEntryRiskAssessment(signals = {}) {
   const status = signals.entryStatus;
   const distance = num(signals.entryDistancePercent);
   const limit = num(signals.entryDistanceLimit);
+  const scenarios = Array.isArray(signals.entryScenarios) ? signals.entryScenarios : [];
+  const eligible = scenarios.filter(x => x && x.eligible === true && num(x.riskReward) !== null);
+  const bestEligible = eligible.sort((x, y) => num(y.riskReward) - num(x.riskReward))[0] || null;
   const reasons = [];
 
-  if (status === 'broken') {
-    reasons.push({ title: 'شکست محدوده ورود', description: 'قیمت از کف محدوده ورود عبور کرده است؛ سناریوی ورود قبلی تا بازپس‌گیری محدوده و تأیید مجدد معتبر نیست.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از کف محدوده`, severity: 'high' });
+  if (bestEligible) {
+    reasons.push({
+      title: 'سناریوی ورود تأییدشده',
+      description: `سناریوی «${bestEligible.title}» با حد ضرر و هدف مستقل، شرایط ورود و نسبت سود به زیان قابل‌قبول دارد.`,
+      value: `نسبت سود به زیان ${formatNumber(bestEligible.riskReward)}`,
+      severity: 'positive',
+    });
+    if (status === 'too_far') {
+      reasons.push({
+        title: 'فاصله از حمایت؛ نه رد سناریوی روند',
+        description: 'قیمت از محدوده خرید روی حمایت دور است، اما سناریوی مستقل شکست/ادامه روند تأیید شده است؛ فاصله از حمایت به‌تنهایی ریسک این سناریو را زیاد نمی‌کند.',
+        value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از حمایت`,
+        severity: 'neutral',
+      });
+    }
+  } else if (status === 'broken') {
+    reasons.push({ title: 'شکست محدوده ورود حمایتی', description: 'قیمت از کف محدوده حمایت عبور کرده است؛ سناریوی خرید روی حمایت تا بازپس‌گیری محدوده و تأیید مجدد معتبر نیست.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله از کف محدوده`, severity: 'high' });
   } else if (status === 'too_far') {
-    reasons.push({ title: 'فاصله زیاد از محدوده ورود', description: 'قیمت جاری از محدوده ورود پیشنهادی دور شده است؛ خرید در این سطح به معنی تعقیب قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
+    reasons.push({ title: 'فاصله زیاد از محدوده ورود حمایتی', description: 'قیمت جاری از محدوده خرید روی حمایت دور شده است و هنوز سناریوی شکست یا ادامه روند تأیید نشده؛ تعقیب قیمت توصیه نمی‌شود.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'high' });
   } else if (status === 'in_zone') {
-    reasons.push({ title: 'قیمت داخل محدوده ورود', description: 'قیمت جاری در محدوده ورود محاسبه‌شده قرار دارد.', value: 'داخل محدوده', severity: 'positive' });
+    reasons.push({ title: 'قیمت داخل محدوده ورود حمایتی', description: 'قیمت جاری در محدوده ورود محاسبه‌شده قرار دارد؛ واکنش مثبت قیمت همچنان باید تأیید شود.', value: 'داخل محدوده', severity: 'positive' });
   } else if (status === 'near_zone') {
-    reasons.push({ title: 'قیمت نزدیک محدوده ورود', description: 'قیمت کمی بالاتر از محدوده ورود است و هنوز در فاصله مجاز ارزیابی می‌شود؛ ورود نیازمند تأیید رفتار قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'medium' });
+    reasons.push({ title: 'قیمت نزدیک محدوده ورود حمایتی', description: 'قیمت کمی بالاتر از محدوده ورود است و هنوز در فاصله مجاز ارزیابی می‌شود؛ ورود نیازمند تأیید رفتار قیمت است.', value: distance === null ? null : `${formatNumber(distance)}٪ فاصله؛ حد مجاز ${formatNumber(limit)}٪`, severity: 'medium' });
   } else {
     reasons.push({ title: 'محدوده ورود نامشخص', description: 'محدوده ورود معتبر در دسترس نیست؛ بنابراین ریسک خرید در قیمت فعلی با اطمینان کافی قابل سنجش نیست.', value: null, severity: 'warning' });
   }
 
   if (rr === null) {
-    reasons.push({ title: 'نسبت سود به زیان نامشخص', description: 'هدف و حد ضرر معتبر برای محاسبه نسبت سود به زیان در قیمت جاری هم‌زمان در دسترس نیستند.', value: null, severity: 'warning' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری نامشخص', description: 'هدف و حد ضرر مستقل برای خرید در قیمت جاری هم‌زمان در دسترس نیستند.', value: null, severity: 'warning' });
   } else if (rr < 1) {
-    reasons.push({ title: 'نسبت سود به زیان نامطلوب', description: 'سود بالقوه تا هدف اول کمتر از زیان بالقوه تا حد ضرر است؛ ورود در قیمت فعلی توجیه مناسبی ندارد.', value: rr, severity: 'high' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری نامطلوب', description: 'سود بالقوه تا هدف اول کمتر از زیان بالقوه تا حد ضرر مستقل خرید جاری است.', value: rr, severity: 'high' });
   } else if (rr < 1.5) {
-    reasons.push({ title: 'نسبت سود به زیان پایین‌تر از معیار', description: 'نسبت سود بالقوه به زیان بالقوه کمتر از حداقل معیار ۱٫۵ است؛ حاشیه بازده مورد انتظار کافی نیست.', value: rr, severity: 'high' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری پایین‌تر از معیار', description: 'نسبت سود بالقوه به زیان بالقوه کمتر از حداقل معیار ۱٫۵ است.', value: rr, severity: 'high' });
   } else {
-    reasons.push({ title: 'نسبت سود به زیان مناسب', description: 'بازده بالقوه تا هدف اول دست‌کم ۱٫۵ برابر زیان بالقوه تا حد ضرر است.', value: rr, severity: 'positive' });
+    reasons.push({ title: 'نسبت سود به زیان خرید جاری مناسب', description: 'بازده بالقوه تا هدف اول دست‌کم ۱٫۵ برابر زیان بالقوه با حد ضرر مستقل خرید جاری است.', value: rr, severity: 'positive' });
   }
 
   let level = 'متوسط';
-  if (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1.5)) level = 'زیاد';
-  else if (status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
+  if (bestEligible && rr !== null && rr >= 1.5) level = 'کم';
+  else if (!bestEligible && (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1))) level = 'زیاد';
+  else if (!bestEligible && status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
   return { level, reasons };
 }
-
 function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
   const hasFundamental = num(fundamentalScore) !== null && fundamentalAvailable === true;
   const tech = Math.max(0, Math.min(100, num(technicalScore) ?? 50));
