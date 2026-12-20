@@ -21,7 +21,7 @@ describe('deterministic entry scenarios', () => {
     const signals = buildSignals({
       currentPrice: 102,
       trend: 'صعودی',
-      indicators: { atr14: 2, ema20: 100, sma50: 99 },
+      indicators: { atr14: 10, ema20: 100, sma50: 99 },
       supportResistance: {
         supportZones: [{ price: 100, lower: 99, upper: 101, touches: 3 }],
         resistanceZones: [{ price: 120, lower: 119, upper: 121, touches: 2 }],
@@ -31,6 +31,8 @@ describe('deterministic entry scenarios', () => {
     const support = signals.entryScenarios.find(x => x.type === 'support_pullback');
     expect(support.trigger).toBe('confirmed');
     expect(support.eligible).toBe(true);
+    expect(support.executionPrice).toBe(102);
+    expect(support.riskReward).toBeGreaterThanOrEqual(1.5);
   });
 
   test('does not confirm support from a touch without a bullish reclaim', () => {
