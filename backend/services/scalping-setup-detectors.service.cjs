@@ -1,7 +1,8 @@
 'use strict';
 
 // Fail-closed setup detection. Four cumulative snapshots produce three validated
-// intervals; at least two must contain trades and aggregate net real flow must be positive.
+// intervals; at least two must contain trades. Price patterns apply recency-aware
+// flow confirmation instead of requiring positive aggregate flow across the window.
 const MIN_INTRADAY_SNAPSHOTS = 4;
 // The market worker runs every two minutes. Allow up to one minute of
 // scheduling/fetch jitter per interval and for the newest sample; four valid
