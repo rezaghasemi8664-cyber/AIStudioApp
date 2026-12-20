@@ -97,12 +97,12 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
   const totalFlowVolume = totalBuy + totalSell;
   const aggregateRealFlowRatio = totalFlowVolume > 0 ? (totalBuy - totalSell) / totalFlowVolume : null;
 
-  // Require actual trading in at least two of the three intervals and a
-  // positive volume-weighted net flow across the full window. This allows a
-  // positive + negative + neutral sequence when its aggregate remains positive,
-  // without accepting a lone traded interval or net selling pressure.
-  if (tradedFlowIntervals < 2 || !(aggregateRealFlowRatio > 0)) {
-    onReject('NON_POSITIVE_REAL_FLOW'); return null;
+  // Require activity in at least two intervals, but do not require positive
+  // aggregate flow before a price pattern is even inspected. Early reversals
+  // can begin while the full-window net flow is still negative; each setup
+  // applies a recency-aware flow confirmation after its price pattern appears.
+  if (tradedFlowIntervals < 2) {
+    onReject('INSUFFICIENT_TRADED_FLOW_INTERVALS'); return null;
   }
   recent.positiveFlowIntervals = positiveFlowIntervals;
   recent.tradedFlowIntervals = tradedFlowIntervals;
@@ -115,6 +115,17 @@ function prepareSnapshots(snapshots, now = Date.now(), onReject = () => {}) {
 function nearPrice(value, reference) {
   const a = n(value), b = n(reference);
   return a !== null && b !== null && Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.000001);
+}
+
+function hasRecentPositiveFlow(rows, pattern) {
+  const intervals = Array.isArray(rows) ? rows.slice(1) : [];
+  const recent = intervals.slice(-2);
+  if (!recent.length) return false;
+  // A resistance break must be supported by buying pressure in the newest
+  // interval. Pullback/support/queue reversals may confirm on either of the
+  // two newest intervals while older selling pressure is being absorbed.
+  if (pattern === 'RESISTANCE_BREAKOUT') return recent[recent.length - 1].flow > 0;
+  return recent.some(row => row.flow > 0);
 }
 
 function detectSellQueueReversal(rows, market, priceLevels, deferPriceLevels, onReject) {
@@ -177,6 +188,10 @@ function detectSellQueueReversal(rows, market, priceLevels, deferPriceLevels, on
     onReject('SELL_QUEUE_CANCEL_ONLY');
     return false;
   }
+  if (!hasRecentPositiveFlow(rows, 'SELL_QUEUE_REVERSAL')) {
+    onReject('PATTERN_FLOW_NOT_CONFIRMED');
+    return false;
+  }
 
   const first = rows[0];
   const middle = rows[rows.length - 2];
@@ -215,26 +230,38 @@ function detectIntradaySetup({ snapshots, candles, priceLevels, market = {}, now
 
   // A pullback must be followed by a reclaim across sequential fresh snapshots.
   if (middle.price < first.price && last.price > middle.price) {
+    if (!hasRecentPositiveFlow(rows, 'PULLBACK_REVERSAL')) {
+      onReject('PATTERN_FLOW_NOT_CONFIRMED');
+    } else {
     const setup = confirmedSetup('PULLBACK_REVERSAL', priceLevels, {
       snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, reboundPct: Number(((last.price / Math.min(first.price, middle.price) - 1) * 100).toFixed(4)), pattern: 'pullback-reclaim', support
     }, deferPriceLevels);
     if (setup) return setup;
+    }
   }
 
   // Breakout confirmation requires two snapshots above the prior resistance.
   if (first.price <= resistance && middle.price > resistance && last.price > resistance && last.price >= middle.price) {
+    if (!hasRecentPositiveFlow(rows, 'RESISTANCE_BREAKOUT')) {
+      onReject('PATTERN_FLOW_NOT_CONFIRMED');
+    } else {
     const setup = confirmedSetup('RESISTANCE_BREAKOUT', priceLevels, {
       snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, reboundPct: Number(((last.price / first.price - 1) * 100).toFixed(4)), pattern: 'two-snapshot-resistance-break'
     }, deferPriceLevels);
     if (setup) return setup;
+    }
   }
 
   // Support rebound requires a touch/near-touch followed by a two-step recovery.
   if (first.price <= support * 1.005 && middle.price > first.price && last.price > middle.price && last.price > support) {
+    if (!hasRecentPositiveFlow(rows, 'SUPPORT_REBOUND')) {
+      onReject('PATTERN_FLOW_NOT_CONFIRMED');
+    } else {
     const setup = confirmedSetup('SUPPORT_REBOUND', priceLevels, {
       snapshots: rows.length, positiveFlowIntervals: rows.positiveFlowIntervals, tradedFlowIntervals: rows.tradedFlowIntervals, neutralFlowIntervals: rows.neutralFlowIntervals, aggregateRealFlowRatio: rows.aggregateRealFlowRatio, reboundPct: Number(((last.price / first.price - 1) * 100).toFixed(4)), pattern: 'support-touch-recovery', support
     }, deferPriceLevels);
     if (setup) return setup;
+    }
   }
   onReject('NO_CONFIRMED_PRICE_PATTERN');
   return null;
