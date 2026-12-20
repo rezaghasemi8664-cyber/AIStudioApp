@@ -1,0 +1,107 @@
+'use strict';
+
+// Deterministic options decision engine. All market/underlying inputs are supplied
+// by the shared database cache; this module never makes upstream BRS requests.
+const DAY_MS = 86400000;
+function n(v) { const x = Number(v); return Number.isFinite(x) ? x : null; }
+function first(o, keys) { for (const k of keys) if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return null; }
+function normText(v) { return String(v || '').trim().toLowerCase(); }
+function kindOf(c) {
+  const k = normText(first(c, ['optionKind','type','Type','optionType','OptionType','callPut','CallPut']));
+  if (['call','c','خرید'].includes(k) || k.includes('اختیار خرید')) return 'call';
+  if (['put','p','فروش'].includes(k) || k.includes('اختیار فروش')) return 'put';
+  return null;
+}
+function expiryDays(v, now) {
+  const s=String(v||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  const m=s.match(/(13\d{2}|14\d{2}|20\d{2})[\/-]?(\d{1,2})[\/-]?(\d{1,2})/); if(!m)return null;
+  let y=+m[1], mo=+m[2], d=+m[3], utc;
+  if(y<1600){const jy=y+1595;let z=-355668+365*jy+Math.floor(jy/33)*8+Math.floor(((jy%33)+3)/4)+d+(mo<7?(mo-1)*31:(mo-7)*30+186);let gy=400*Math.floor(z/146097);z%=146097;if(z>36524){gy+=4*Math.floor(--z/1461);z%=1461;}else{gy+=4*Math.floor(z/1461);z%=1461;}if(z>365){gy+=Math.floor((z-1)/365);z=(z-1)%365;}let gd=z+1,gm=1,md=[0,31,((gy%4===0&&gy%100!==0)||gy%400===0)?29:28,31,30,31,30,31,31,30,31,30,31];while(gm<=12&&gd>md[gm]){gd-=md[gm++];}if(gm>12)return null;utc=Date.UTC(gy,gm-1,gd);
+  } else utc=Date.UTC(y,mo-1,d);
+  return Math.ceil((utc-now)/DAY_MS);
+}
+function cdf(x) { const a=Math.abs(x),t=1/(1+0.2316419*a),d=0.3989422804014327*Math.exp(-a*a/2),p=1-d*t*(0.319381530+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return x>=0?p:1-p; }
+function bs(s,k,t,v,kind) { if(!(s>0&&k>0&&t>0&&v>0))return Math.max(0,kind==='call'?s-k:k-s);const r=Math.sqrt(t),d1=(Math.log(s/k)+.5*v*v*t)/(v*r),d2=d1-v*r;return kind==='call'?s*cdf(d1)-k*cdf(d2):k*cdf(-d2)-s*cdf(-d1); }
+function inferIv(s,k,days,mid,kind) {
+  const intrinsic=Math.max(0,kind==='call'?s-k:k-s); if(!(s>0&&k>0&&days>0&&mid>=intrinsic))return null;
+  let lo=.0001,hi=5,t=days/365;
+  for(let i=0;i<70;i++){const m=(lo+hi)/2;if(bs(s,k,t,m,kind)>mid)hi=m;else lo=m;}
+  const iv=(lo+hi)/2;return iv>=.001&&iv<=4.99?iv:null;
+}
+function greeks(s,k,days,iv,kind) {
+  if(!(s>0&&k>0&&days>0&&iv>0))return null;
+  const t=days/365,r=Math.sqrt(t),d1=(Math.log(s/k)+.5*iv*iv*t)/(iv*r),d2=d1-iv*r, density=Math.exp(-d1*d1/2)/Math.sqrt(2*Math.PI);
+  const delta=kind==='call'?cdf(d1):cdf(d1)-1;
+  const gamma=density/(s*iv*r),theta=-(s*density*iv)/(2*r)/365;
+  const vega=s*density*r/100;
+  return {delta,gamma,thetaPerDay:theta,vegaPerOneVolPoint:vega,source:'implied-from-midpoint-model-estimate'};
+}
+function analyzeRegime(market) {
+  if(!market || market.isStale || !market.updatedAt) return {regime:'unknown',allowCall:false,allowPut:false,reasons:['داده معتبر وضعیت کلی بازار در دسترس نیست']};
+  const breadthTotal=(n(market.positiveStocks)||0)+(n(market.negativeStocks)||0)+(n(market.neutralStocks)||0);
+  const breadth=breadthTotal>0?(n(market.positiveStocks)||0)/breadthTotal:null;
+  const overall=n(market.overallChange), equal=n(market.equalChange);
+  if(overall===null||equal===null||breadth===null) return {regime:'unknown',allowCall:false,allowPut:false,reasons:['برای تشخیص رژیم بازار، شاخص‌ها و پهنای بازار کامل نیستند']};
+  let regime='neutral';
+  if(overall<=-1 && equal<=-1 && breadth<.35)regime='bearish';
+  else if(overall>=.5 && equal>=.3 && breadth>=.6)regime='bullish';
+  else if(overall<=-1.5 || equal<=-1.5 || breadth<.25)regime='high-risk';
+  return {regime,breadth,overallChange:overall,equalChange:equal,allowCall:regime==='bullish'||regime==='neutral',allowPut:regime==='bearish'||regime==='neutral',reasons:[`تغییر شاخص کل ${overall.toFixed(2)}٪`,`تغییر شاخص هم‌وزن ${equal.toFixed(2)}٪`,`نسبت نمادهای مثبت ${(breadth*100).toFixed(1)}٪`]};
+}
+function analyzeUnderlying(rows) {
+  const candles=(Array.isArray(rows)?rows:[]).map(r=>n(r.close)).filter(x=>x>0);
+  if(candles.length<21)return {trend:'unknown',direction:'none',reasons:['کمتر از ۲۱ کندل معتبر برای تحلیل روند']};
+  const last=candles[candles.length-1],prev5=candles[candles.length-6],prev20=candles[candles.length-21];
+  const sma20=candles.slice(-20).reduce((a,b)=>a+b,0)/20;
+  const changes=[];for(let i=Math.max(1,candles.length-14);i<candles.length;i++)changes.push(candles[i]-candles[i-1]);
+  const gains=changes.reduce((a,x)=>a+Math.max(0,x),0),loss=changes.reduce((a,x)=>a+Math.max(0,-x),0);
+  const rsi=loss===0?100:100-(100/(1+gains/loss));
+  const ret5=(last/prev5-1)*100,ret20=(last/prev20-1)*100;
+  let trend='sideways',direction='none';
+  if(last>sma20&&ret5>0&&ret20>1) {trend='uptrend';direction='call';}
+  else if(last<sma20&&ret5<0&&ret20< -1){trend='downtrend';direction='put';}
+  const reasons=[`بازده ۵ کندل: ${ret5.toFixed(2)}٪`,`بازده ۲۰ کندل: ${ret20.toFixed(2)}٪`,`RSI تقریبی: ${rsi.toFixed(1)}`,last>=sma20?'قیمت بالای میانگین ۲۰ کندل':'قیمت زیر میانگین ۲۰ کندل'];
+  if(rsi>=78)reasons.push('اشباع خرید شدید؛ ورود Call بدون اصلاح/تأیید رد می‌شود');
+  if(rsi<=22)reasons.push('اشباع فروش شدید؛ ورود Put بدون تأیید برگشت رد می‌شود');
+  return {trend,direction,lastPrice:last,sma20,return5d:ret5,return20d:ret20,rsi,reasons,overbought:rsi>=78,oversold:rsi<=22};
+}
+function analyzeContracts(contracts, context={}) {
+  const regime=analyzeRegime(context.market), histories=context.underlyingHistories||{}, now=context.now||Date.now(), feeRate=Math.max(0,n(context.feeRate)||0);
+  const accepted=[],rejected=[];
+  for(const c of Array.isArray(contracts)?contracts:[]) {
+    const symbol=String(first(c,['l18','L18','symbol','Symbol','contractSymbol'])||'—'),base=String(first(c,['base_l18','baseL18','baseSymbol','BaseSymbol','underlyingSymbol'])||'—');
+    const spot=n(c.underlyingLastPrice),strike=n(first(c,['strikePrice','price_strike','priceStrike','strike'])),ask=n(first(c,['bestAskPrice','po1','pMeOf','askPrice','sellPrice'])),bid=n(first(c,['bestBidPrice','pd1','pMeDem','bidPrice','buyPrice'])),kind=kindOf(c),days=expiryDays(first(c,['date_end','dateEnd','expiryDate','ExpiryDate','maturityDate','MaturityDate','endDate','EndDate']),now);
+    const reasons=[];
+    if(!(spot>0))reasons.push('قیمت نماد پایه نامعتبر');
+    if(!(strike>0))reasons.push('قیمت اعمال نامعتبر');
+    if(!(ask>0))reasons.push('قیمت عرضه معتبر وجود ندارد');
+    if(!(bid>0)||ask<bid)reasons.push('قیمت تقاضا نامعتبر یا بازار سفارش متقاطع است');
+    if(!kind)reasons.push('نوع اختیار مشخص نیست');
+    if(days===null||days<7)reasons.push('سررسید کمتر از حداقل ۷ روز یا نامعتبر است');
+    const spread=ask>0&&bid>0&&ask>=bid?((ask-bid)/((ask+bid)/2))*100:null;
+    if(spread===null||spread>20)reasons.push('فاصله عرضه و تقاضا بیش از ۲۰٪ یا نامشخص است');
+    const underlying=analyzeUnderlying(histories[base]||[]);
+    if(underlying.direction==='none')reasons.push('روند مستقل نماد پایه جهت معاملاتی معتبر ندارد');
+    if(kind==='call'&&!regime.allowCall)reasons.push('رژیم کلی بازار از Call پشتیبانی نمی‌کند');
+    if(kind==='put'&&!regime.allowPut)reasons.push('رژیم کلی بازار از Put پشتیبانی نمی‌کند');
+    if(underlying.direction!==kind)reasons.push('جهت قرارداد با روند نماد پایه همسو نیست');
+    if(kind==='call'&&underlying.overbought)reasons.push('نماد پایه در محدوده اشباع خرید است');
+    if(kind==='put'&&underlying.oversold)reasons.push('نماد پایه در محدوده اشباع فروش است');
+    const volume=Math.max(0,n(first(c,['tradedVolume','tvol','volume','qTotTran5J']))||0),oi=Math.max(0,n(first(c,['openInterest','interest_open','interestOpen','OI']))||0);
+    if(volume===0&&oi===0)reasons.push('حجم و موقعیت باز هر دو صفر/ناموجودند');
+    const valid=spot>0&&strike>0&&ask>0&&bid>0&&ask>=bid&&kind&&days!==null&&days>=7&&spread!==null&&spread<=20;
+    const midpoint=valid?(ask+bid)/2:null,iv=valid?inferIv(spot,strike,days,midpoint,kind):null,greek=iv===null?null:greeks(spot,strike,days,iv,kind);
+    const breakEven=valid?(kind==='call'?strike+ask*(1+feeRate):strike-ask*(1+feeRate)):null;
+    const breakevenMove=valid?(kind==='call'?(breakEven/spot-1)*100:(spot-breakEven)/spot*100):null;
+    const liquidity=(Math.min(1,Math.log10(volume+1)/4)*.5)+(Math.min(1,Math.log10(oi+1)/5)*.5);
+    const spreadScore=spread===null?0:Math.max(0,1-spread/20),moneyness=valid?Math.max(0,1-Math.abs(spot-strike)/spot/.15):0,timeScore=days===null?0:days<14?.5:days<=60?1:days<=120?.8:.55;
+    const qualityScore=Math.round(100*(moneyness*.2+timeScore*.15+liquidity*.25+spreadScore*.2+(iv!==null?.2:0)));
+    const hardRejected=!valid, directionAllowed=valid&&regime[`allow${kind==='call'?'Call':'Put'}`]&&underlying.direction===kind&&!underlying.overbought&&!underlying.oversold;
+    const status=hardRejected?'rejected':directionAllowed&&reasons.length===0?'eligible':'watch';
+    const result={symbol,baseSymbol:base,kind,days,spot,strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
+    (status==='eligible'?accepted:rejected).push(result);
+  }
+  accepted.sort((a,b)=>b.qualityScore-a.qualityScore);
+  return {marketRegime:regime,eligibleCount:accepted.length,watchCount:rejected.filter(x=>x.status==='watch').length,rejectedCount:rejected.filter(x=>x.status==='rejected').length,ranked:accepted.slice(0,3),candidates:accepted.concat(rejected),analyzedAt:new Date(now).toISOString(),method:'unified-backend-regime-underlying-contract-engine-v2',probabilityOfProfit:null,probabilityNote:'احتمال سود تا زمان وجود تاریخچه نتایج واقعی و بک‌تست بدون نگاه به آینده محاسبه نمی‌شود.'};
+}
+module.exports={analyzeContracts,analyzeRegime,analyzeUnderlying,expiryDays,inferIv,greeks};
