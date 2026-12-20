@@ -22,7 +22,7 @@ function candles() {
 describe('intraday scalping pattern-aware flow confirmation', () => {
   test('allows a pullback reclaim when aggregate flow is negative but the newest interval turns positive', () => {
     const now = Date.now();
-    const snapshots = snapshotsFromIntervals([100, 99, 98, 99], [[100, 200], [100, 200], [400, 100]], now);
+    const snapshots = snapshotsFromIntervals([100, 99, 98, 99], [[100, 200], [100, 200], [200, 100]], now);
     const setup = detectIntradaySetup({ snapshots, candles: candles(), now, deferPriceLevels: true });
     expect(setup).toEqual(expect.objectContaining({ confirmed: true, pattern: 'PULLBACK_REVERSAL' }));
     expect(setup.confirmation.aggregateRealFlowRatio).toBeLessThan(0);
