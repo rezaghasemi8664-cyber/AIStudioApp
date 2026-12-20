@@ -157,7 +157,7 @@ describe('valuable-symbols technical entry confirmation', () => {
     });
     candles[0] = { date: new Date('2026-10-12T08:00:00.000Z'), open: 99.9, high: 101, low: 98, close: 100.1 };
     const result = engine.analyzeTechnical(candles, 100.1);
-    expect(result).toMatchObject({ entryConfirmation: 'bullish-reaction-near-support' });
+    expect(result).toMatchObject({ entryConfirmation: 'support-pullback' });
     expect(result.supportDistancePercent).toBeLessThanOrEqual(3);
 
     const unconfirmed = candles.map(row => ({ ...row }));
