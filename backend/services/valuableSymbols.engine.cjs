@@ -301,30 +301,72 @@ function analyzeTechnical(history, currentPrice) {
     ? Math.abs((price - lastCandle.close) / lastCandle.close) * 100
     : Infinity;
 
-  // ATR-normalized proximity adapts the support gate to each symbol's volatility.
-  // RSI uses Wilder smoothing; all indicators use strictly chronological candles.
-  if (!(support > 0 && resistance > support) ||
-      price < sma20 || price <= support ||
-      rsi14 < 45 || rsi14 > 68 ||
-      supportDistanceAtr > MAX_SUPPORT_DISTANCE_ATR ||
-      candlePriceMismatchPercent > 2 || !bullishReaction) return null;
+  // Evaluate three independent, executable technical setups. RSI above 68 is
+  // a momentum condition, not an automatic rejection; the setup and extension
+  // from its reference level determine whether the move is still actionable.
+  if (!(support > 0 && resistance > support)) return null;
 
-  const risk = price - support;
-  if (!(risk > 0)) return null;
+  const previousWindow = closes.slice(-40, -20);
+  const recentWindow = closes.slice(-20);
+  const previousAverage = previousWindow.length === 20
+    ? previousWindow.reduce((sum, value) => sum + value, 0) / 20
+    : closes.slice(-10, -5).reduce((sum, value) => sum + value, 0) / Math.max(1, closes.slice(-10, -5).length);
+  const recentAverage = recentWindow.reduce((sum, value) => sum + value, 0) / recentWindow.length;
+  const risingTrend = recentAverage > previousAverage && price >= sma20;
+  const aboveSma = price >= sma20 * 0.995;
+  const breakoutDistanceAtr = (price - resistance) / atr14;
+  const trendExtensionAtr = (price - sma20) / atr14;
+
+  let setup = null;
+  let stopLoss = null;
+  let setupRisk = null;
+
+  // Support pullback: preserve the confirmed bullish-reaction requirement.
+  if (aboveSma && price > support && rsi14 >= 45 &&
+      supportDistanceAtr <= Math.max(MAX_SUPPORT_DISTANCE_ATR, 1.5) &&
+      bullishReaction) {
+    setup = 'support-pullback';
+    stopLoss = support;
+  }
+
+  // Breakout/retest: a price above the prior completed-session range is valid
+  // when it has not become excessively extended from the breakout level.
+  if (!setup && aboveSma && price > resistance && rsi14 >= 50 && rsi14 <= 80 &&
+      breakoutDistanceAtr >= 0 && breakoutDistanceAtr <= 1.5) {
+    setup = 'breakout-retest';
+    stopLoss = Math.max(support, resistance - atr14 * 0.8);
+  }
+
+  // Trend continuation: accept strong momentum without demanding a fresh
+  // bullish candle at support, while capping extension to avoid chasing.
+  if (!setup && risingTrend && rsi14 >= 50 && rsi14 <= 82 &&
+      trendExtensionAtr >= 0 && trendExtensionAtr <= 2.5) {
+    setup = 'trend-continuation';
+    stopLoss = Math.max(sma20, price - atr14 * 1.5);
+  }
+
+  if (!setup || !(stopLoss > 0 && stopLoss < price)) return null;
+  setupRisk = price - stopLoss;
+  if (!(setupRisk > 0)) return null;
+
+  const momentumBonus = rsi14 > 68 ? Math.min(8, (rsi14 - 68) * 0.5) : 0;
+  const baseScore = 100 - Math.abs(58 - Math.min(rsi14, 72));
   return {
-    score: Math.round(100 - Math.abs(56 - rsi14)),
+    score: Math.max(0, Math.min(100, Math.round(baseScore + momentumBonus))),
     currentPrice: price,
     entryPrice: price,
-    targetPrice: price + risk * 2,
-    stopLoss: support,
+    targetPrice: price + setupRisk * 2,
+    stopLoss,
     sma20,
     rsi14: Number(rsi14.toFixed(2)),
     atr14: Number(atr14.toFixed(2)),
     support,
     resistance,
-    entryConfirmation: 'bullish-reaction-near-support',
+    entryConfirmation: setup,
     supportDistancePercent: Number(supportDistancePercent.toFixed(2)),
     supportDistanceAtr: Number(supportDistanceAtr.toFixed(2)),
+    breakoutDistanceAtr: Number(breakoutDistanceAtr.toFixed(2)),
+    trendExtensionAtr: Number(trendExtensionAtr.toFixed(2)),
     candlePriceMismatchPercent: Number(candlePriceMismatchPercent.toFixed(2))
   };
 }
