@@ -501,7 +501,11 @@ function buildSignals(result, candles) {
     : null;
 
   const riskWarnings = [];
-  if (riskReward === null || riskReward < 1.5) riskWarnings.push('نسبت سود به زیان سناریوی خرید روی حمایت کمتر از حداقل ۱٫۵ است.');
+  if (supportPlan.riskReward === null) {
+    riskWarnings.push('نسبت سود به زیان سناریوی خرید روی حمایت قابل محاسبه نیست؛ حد ورود، حد ضرر یا هدف معتبر این سناریو در دسترس نیست.');
+  } else if (supportPlan.riskReward < 1.5) {
+    riskWarnings.push('نسبت سود به زیان سناریوی خرید روی حمایت کمتر از حداقل ۱٫۵ است.');
+  }
   if (entryStatus === 'broken') riskWarnings.push('قیمت فعلی به زیر کف محدوده حمایت شکسته است؛ تا بازپس‌گیری محدوده و تأیید حمایت، ورود مجاز نیست.');
   if (entryStatus === 'too_far') riskWarnings.push('قیمت فعلی از محدوده خرید روی حمایت دور شده است؛ این موضوع به‌تنهایی سناریوی شکست یا ادامه روند را رد نمی‌کند.');
   if (currentPriceRiskReward === null || currentPriceRiskReward < 1.5) riskWarnings.push('نسبت سود به زیان خرید در قیمت جاری کمتر از حداقل ۱٫۵ است؛ برای خرید در نرخ جاری باید منتظر اصلاح حد ضرر/هدف یا تأیید سناریوی مناسب ماند.');
