@@ -84,7 +84,9 @@ function enrichOptionContracts(contracts, symbols) {
     const bestBidPrice = rawBestBidPrice !== null && rawBestBidPrice > 0 ? rawBestBidPrice : bidLevel.price;
     const tradedVolume = parseFiniteNumber(getFirstValue(contract, ['tvol', 'volume', 'Volume', 'qTotTran5J', 'QTotTran5J']));
     const openInterest = parseFiniteNumber(getFirstValue(contract, ['interest_open', 'interestOpen', 'openInterest', 'OpenInterest', 'open_interest', 'OI']));
-    const breakEvenPrice = strike !== null && optionLastPrice !== null && kind ? (kind === 'call' ? strike + optionLastPrice : strike - optionLastPrice) : null;
+    const breakEvenPriceLastTrade = strike !== null && optionLastPrice !== null && kind ? (kind === 'call' ? strike + optionLastPrice : strike - optionLastPrice) : null;
+    // Actionable break-even uses the executable ask, never the stale/last-traded premium.
+    const breakEvenPrice = strike !== null && bestAskPrice !== null && kind ? (kind === 'call' ? strike + bestAskPrice : strike - bestAskPrice) : null;
     const intrinsicValue = underlyingLastPrice !== null && strike !== null && kind
       ? Math.max(0, kind === 'call' ? underlyingLastPrice - strike : strike - underlyingLastPrice)
       : null;
@@ -108,6 +110,8 @@ function enrichOptionContracts(contracts, symbols) {
       tradedVolume,
       openInterest,
       breakEvenPrice,
+      breakEvenPriceSource: breakEvenPrice === null ? 'unavailable' : 'best-ask',
+      breakEvenPriceLastTrade,
       intrinsicValue,
       intrinsicValueStatus: intrinsicValue === null ? 'insufficient-data' : 'calculated'
     });
