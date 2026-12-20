@@ -52,7 +52,8 @@ function analyzeUnderlying(rows) {
   const candles=(Array.isArray(rows)?rows:[]).map(r=>n(r.close)).filter(x=>x>0);
   if(candles.length<21)return {trend:'unknown',direction:'none',reasons:['کمتر از ۲۱ کندل معتبر برای تحلیل روند']};
   const last=candles[candles.length-1],prev5=candles[candles.length-6],prev20=candles[candles.length-21];
-  const recent=candles.slice(-20);\n  const sma20=recent.reduce((a,b)=>a+b,0)/20;
+  const recent=candles.slice(-20);
+  const sma20=recent.reduce((a,b)=>a+b,0)/20;
   const changes=[];for(let i=Math.max(1,candles.length-14);i<candles.length;i++)changes.push(candles[i]-candles[i-1]);
   const gains=changes.reduce((a,x)=>a+Math.max(0,x),0),loss=changes.reduce((a,x)=>a+Math.max(0,-x),0);
   const rsi=loss===0?100:100-(100/(1+gains/loss));
