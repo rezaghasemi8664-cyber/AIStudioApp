@@ -3,7 +3,7 @@
 // Deterministic options decision engine. All market/underlying inputs are supplied
 // by the shared database cache; this module never makes upstream BRS requests.
 const DAY_MS = 86400000;
-function n(v) { const x = Number(v); return Number.isFinite(x) ? x : null; }
+function n(v) { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; }
 function first(o, keys) { for (const k of keys) if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return null; }
 function normText(v) { return String(v || '').trim().toLowerCase(); }
 function kindOf(c) {
