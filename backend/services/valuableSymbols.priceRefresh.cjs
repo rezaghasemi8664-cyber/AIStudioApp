@@ -58,8 +58,19 @@ function refreshValuableSymbolPrices(results, marketRows, now = new Date(), mark
       return [];
     }
     if (currentPrice <= support) { reject('current_price_at_or_below_support', item); return []; }
-    if (currentPrice < sma20) { reject('current_price_below_sma20', item); return []; }
-    if (rsi14 < 45 || rsi14 > 68) { reject('rsi_outside_45_68', item); return []; }
+    // Keep the read endpoint aligned with the engine's setup-specific gates.
+    // RSI above 68 is not a universal rejection: trend continuation accepts up
+    // to 82, breakout/retest up to 80, and support pullback has no upper RSI cap.
+    if (currentPrice < sma20 * 0.995) { reject('current_price_below_sma20', item); return []; }
+    const setup = String(item.entryConfirmation || '').toLowerCase();
+    const rsiCompatible = setup === 'support-pullback'
+      ? rsi14 >= 45
+      : setup === 'breakout-retest'
+        ? rsi14 >= 50 && rsi14 <= 80
+        : setup === 'trend-continuation'
+          ? rsi14 >= 50 && rsi14 <= 82
+          : rsi14 >= 45 && rsi14 <= 82;
+    if (!rsiCompatible) { reject('rsi_incompatible_with_entry_setup', item); return []; }
 
     const evaluatedEntry = toPositiveNumber(item.entryPrice) || toPositiveNumber(item.currentPrice);
     if (evaluatedEntry === null) { reject('missing_evaluated_entry_price', item); return []; }
@@ -68,7 +79,6 @@ function refreshValuableSymbolPrices(results, marketRows, now = new Date(), mark
       reject('technical_setup_price_drifted', item);
       return [];
     }
-    if (currentPrice <= support) { reject('entry_support_broken', item); return []; }
 
     return [{
       ...item,
