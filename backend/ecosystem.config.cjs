@@ -3,7 +3,7 @@
     {
       name: "roniya-backend",
       script: "server.cjs",
-      interpreter: "C:\\Program Files\\nodejs\\node.exe",
+      interpreter: "C:\\Node22\\node-v22.23.3-win-x64\\node.exe",
 
       exec_mode: "fork",
       instances: 1,
