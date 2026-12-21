@@ -502,7 +502,7 @@ function calendarDateKey(value) {
 
   // Prefer the explicit calendar day in ISO/compact values. This avoids
   // timezone conversion shifting a market date across midnight.
-  const explicitDate = dateText.match(/^(\\d{4})[-/]?(\\d{2})[-/]?(\\d{2})(?:$|T|\\s)/);
+  const explicitDate = dateText.match(/^([0-9]{4})[-/]?([0-9]{2})[-/]?([0-9]{2})(?:$|T|\s)/);
   if (explicitDate) {
     return Number(explicitDate[1]) * 10000 + Number(explicitDate[2]) * 100 + Number(explicitDate[3]);
   }
