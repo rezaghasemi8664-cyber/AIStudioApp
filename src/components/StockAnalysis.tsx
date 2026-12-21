@@ -3208,6 +3208,20 @@ const clearCurrentAnalysis = () => {
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <div className="rounded-2xl border border-slate-200 p-4">
                     <SectionHeader title="کندل روزانه تعدیل شده" subtitle="روز جاری یا آخرین روز معاملاتی" />
+                    {analysisData.marketData.adjustedHistoryQuality ? (
+                      <div className={`mb-3 rounded-lg border p-3 text-[11px] leading-6 ${analysisData.marketData.adjustedHistoryQuality.status === 'aligned' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : analysisData.marketData.adjustedHistoryQuality.status === 'stale' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                        <div className="font-bold">
+                          {analysisData.marketData.adjustedHistoryQuality.status === 'aligned'
+                            ? 'تاریخ آخرین کندل‌های خام و تعدیل‌شده هم‌تراز است.'
+                            : analysisData.marketData.adjustedHistoryQuality.status === 'stale'
+                              ? 'هشدار: آخرین کندل تاریخچه تعدیل‌شده از تاریخچه تکنیکال عقب‌تر است.'
+                              : analysisData.marketData.adjustedHistoryQuality.status === 'ahead'
+                                ? 'تاریخ آخرین کندل تعدیل‌شده از تاریخچه تکنیکال جلوتر است؛ منبع داده باید بررسی شود.'
+                                : 'هم‌ترازی تاریخچه تعدیل‌شده قابل تأیید نیست.'}
+                        </div>
+                        <div>آخرین کندل تکنیکال: {analysisData.marketData.adjustedHistoryQuality.rawLatestDate || '—'} | آخرین کندل تعدیل‌شده: {analysisData.marketData.adjustedHistoryQuality.adjustedLatestDate || '—'}</div>
+                      </div>
+                    ) : null}
 
 {!hasAdjustedDailyDisplayData && !hasAnyAdjustedDailyRawSource && (
   <div className="flex h-[200px] items-center justify-center">
