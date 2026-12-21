@@ -10,7 +10,8 @@ const messages = {
   options: 'اجرای موتور بازار آپشن ناموفق بود.',
   valuable: 'اجرای موتور نمادهای ارزنده ناموفق بود.',
   summary: 'تولید خلاصه بازار ناموفق بود.',
-  radar: 'اجرای رادار فرصت‌های پنهان ناموفق بود.'
+  radar: 'اجرای رادار فرصت‌های پنهان ناموفق بود.',
+  scalping: 'دریافت نتایج موتور نوسانگیری ناموفق بود.'
 };
 
 function fail(res, status, message, code) {
@@ -48,6 +49,13 @@ router.post('/:engine/run', authenticate, requireAdmin, async (req, res) => {
       const result = await service.generateMarketSummary({ marketData: candidate.marketData, fallbackDate: candidate.row?.createdAt || new Date() });
       if (!result?.data) throw new Error('خلاصه بازار تولید یا در دیتابیس ثبت نشد.');
       data = { ...result.data, count: 1, generatedAt: result.data.createdAt || new Date().toISOString(), sourceType: result.sourceType };
+    } else if (engine === 'scalping') {
+      const userId = Number(req.user?.userId || req.user?.id);
+      if (!Number.isInteger(userId) || userId <= 0) throw new Error('شناسه کاربر مدیر برای دریافت نتایج موتور نوسانگیری معتبر نیست.');
+      const service = require('../services/scalping.service.cjs');
+      const results = await service.getOpportunities(userId, {});
+      const rows = Array.isArray(results) ? results : (Array.isArray(results?.signals) ? results.signals : []);
+      data = { count: rows.length, results: rows, source: 'central-market-worker', evaluatedAt: rows[0]?.updatedAt || rows[0]?.createdAt || new Date().toISOString() };
     } else {
       const service = require('../services/hidden-opportunities-radar.service.cjs');
       const result = await service.runHiddenOpportunitiesRadarScan({ now: new Date(), onUpdated: payload => {

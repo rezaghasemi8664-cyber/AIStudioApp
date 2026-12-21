@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import apiClient from '../api/apiClient';
 
-type EngineKey = 'options' | 'valuable' | 'summary' | 'radar';
+type EngineKey = 'options' | 'valuable' | 'summary' | 'radar' | 'scalping';
 type EngineResult = { message: string; count?: number; evaluatedAt?: string; details?: Record<string, any> };
 const engines: Array<{ key: EngineKey; title: string; description: string }> = [
   { key: 'options', title: 'بازار آپشن', description: 'دریافت قراردادها، تحلیل شرایط بازار و ذخیره نتیجه ارزیابی' },
   { key: 'valuable', title: 'نمادهای ارزنده', description: 'ارزیابی تکنیکال و بنیادی نمادها و ثبت نتیجه معتبر در دیتابیس' },
   { key: 'summary', title: 'خلاصه بازار', description: 'تولید خلاصه روزانه از آخرین داده معتبر بازار و ذخیره آن' },
-  { key: 'radar', title: 'رادار فرصت‌های پنهان', description: 'اسکن فرصت‌های زودهنگام و تأییدشده با تاریخچه تعدیل‌شده' }
+  { key: 'radar', title: 'رادار فرصت‌های پنهان', description: 'اسکن فرصت‌های زودهنگام و تأییدشده با تاریخچه تعدیل‌شده' },
+  { key: 'scalping', title: 'نوسانگیری', description: 'دریافت آخرین خروجی موتور مرکزی نوسانگیری و نمایش سیگنال‌های ثبت‌شده' }
 ];
 const faNumber = (value: unknown) => Number(value || 0).toLocaleString('fa-IR');
 const faDate = (value?: string) => value ? new Date(value).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' }) : '—';
@@ -53,7 +54,8 @@ const AdminScalpingPanel: React.FC<{ onComplete?: () => void }> = ({ onComplete 
         const radarRows = [...(details.opportunities?.confirmed || []), ...(details.opportunities?.early || [])];
         const previewRows: any[] = engine.key === 'valuable' ? (details.results || []) :
           engine.key === 'options' ? (details.analysis?.candidates || details.analysis?.ranked || []) :
-          engine.key === 'radar' ? radarRows : [];
+          engine.key === 'radar' ? radarRows :
+          engine.key === 'scalping' ? (details.results || []) : [];
         const summaryText = engine.key === 'summary' ? String(details.content || details.summary || '') : '';
         return <section key={engine.key} className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5 space-y-4">
           <div><h3 className="text-lg font-bold">{engine.title}</h3><p className="mt-1 text-sm text-gray-500">{engine.description}</p></div>
