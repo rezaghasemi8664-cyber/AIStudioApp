@@ -8,6 +8,7 @@ const {
   getPortfolioAdjustedHistory,
   runPortfolioAdjustedHistoryRefresh
 } = require('../services/portfolio-adjusted-history.service.cjs');
+const centralMarketCache = require('../services/centralMarketCache.service.cjs');
 
 function candle(date, close = 100) {
   return { date, open: close - 1, high: close + 2, low: close - 2, close };
@@ -122,7 +123,10 @@ describe('full-market adjusted history staging', () => {
     const old = { symbol: 'AAA', date: new Date('2026-12-05T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 };
     const { prisma, active, staged, calls } = createPrisma({ activeRows: [old] });
     staged.push({ runDate: marketDate, ...candle('2026-12-06', 110), symbol: 'AAA' });
+    const adjustedCacheKey = 'market:adjusted-history:AAA:120';
+    centralMarketCache.set(adjustedCacheKey, [{ close: 100 }]);
     const result = await commitStagedSymbol(prisma, 'AAA', marketDate);
+    expect(centralMarketCache.get(adjustedCacheKey)).toBeNull();
     expect(result.status).toBe('COMPLETE');
     expect(active).toHaveLength(1);
     expect(active[0].close).toBe(110);
