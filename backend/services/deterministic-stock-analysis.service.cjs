@@ -904,12 +904,19 @@ async function analyzeStock(params = {}) {
     const highRiskGateReason = 'پیشنهاد خرید به نگهداری تغییر یافت؛ با وجود امتیاز مناسب، ریسک ورود در قیمت فعلی زیاد است. ابتدا باید عامل پرریسک ورود برطرف و تحلیل دوباره ارزیابی شود.';
     if (!decision.riskWarnings.includes(highRiskGateReason)) decision.riskWarnings.push(highRiskGateReason);
   }
+  const entryScenarios = signals.entryScenarios || [];
+  const technicalConfirmedScenarioCount = entryScenarios.filter(x => x.technicalConfirmed === true).length;
+  const technicallyEligibleScenarioCount = entryScenarios.filter(x => x.entryAllowed === true).length;
+  // A technically eligible setup is not an executable entry when the final
+  // risk gate marks the current entry risk as high (for example RSI >= 80).
+  const riskBlocksEntry = entryRiskLevel === 'زیاد';
+  const entryAllowedScenarioCount = riskBlocksEntry ? 0 : technicallyEligibleScenarioCount;
   const entryScenarioAssessment = {
-    technicalConfirmedScenarioCount: (signals.entryScenarios || []).filter(x => x.technicalConfirmed === true).length,
-    entryAllowedScenarioCount: (signals.entryScenarios || []).filter(x => x.entryAllowed === true).length,
-    status: (signals.entryScenarios || []).some(x => x.entryAllowed === true)
+    technicalConfirmedScenarioCount,
+    entryAllowedScenarioCount,
+    status: entryAllowedScenarioCount > 0
       ? 'entry_allowed'
-      : (signals.entryScenarios || []).some(x => x.technicalConfirmed === true)
+      : (technicalConfirmedScenarioCount > 0 || technicallyEligibleScenarioCount > 0)
         ? 'confirmed_but_blocked'
         : 'awaiting_confirmation'
   };
