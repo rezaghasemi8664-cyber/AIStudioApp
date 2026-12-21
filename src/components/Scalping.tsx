@@ -216,7 +216,9 @@ const Scalping: React.FC<ScalpingProps> = ({ isOnline }) => {
 
       if (currentId !== requestIdRef.current) return;
 
-      const evaluatedAt = signalsRes.lastUpdate;
+      // A successful worker run can produce zero signals, leaving no row timestamps.
+      // Fall back to the central worker completion time in that case.
+      const evaluatedAt = signalsRes.lastUpdate || statusRes.lastUpdate || statusRes.lastUpdated || null;
       const evaluatedTimestamp = evaluatedAt ? new Date(evaluatedAt).getTime() : 0;
       const refreshedAt = evaluatedTimestamp > 0 ? evaluatedTimestamp : Date.now();
       const items = Array.isArray(signalsRes.signals) ? signalsRes.signals : [];
