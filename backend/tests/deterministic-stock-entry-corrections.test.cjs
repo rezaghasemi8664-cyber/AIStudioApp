@@ -23,11 +23,46 @@ describe('deterministic stock entry corrections', () => {
       expect(breakout.riskReward).toBeGreaterThanOrEqual(1.5);
     } finally { spy.mockRestore(); }
   });
-  test('includes RSI overbought and ATR volatility in entry risk', () => {
+  test('keeps a confirmed continuation entry when price is not extended from EMA20', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 100+i*.1, close: 100+i*.1, high: 102+i*.1, low: 98+i*.1, volume: 1000 }));
+    const result = deterministic.buildSignals({
+      currentPrice: 105,
+      trend: 'صعودی',
+      indicators: { atr14: 1.5, ema20: 103, sma50: 101 },
+      supportResistance: { supportZones: [], resistanceZones: [] },
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(continuation.trigger).toBe('confirmed');
+    expect(continuation.reason).toContain('۱٫۵ ATR');
+  });
+  test('waits for a pullback instead of chasing a continuation more than 1.5 ATR above EMA20', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 100+i*.1, close: 100+i*.1, high: 102+i*.1, low: 98+i*.1, volume: 1000 }));
+    const result = deterministic.buildSignals({
+      currentPrice: 112,
+      trend: 'صعودی',
+      indicators: { atr14: 1.5, ema20: 103, sma50: 101 },
+      supportResistance: { supportZones: [], resistanceZones: [] },
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(continuation.trigger).not.toBe('confirmed');
+    expect(continuation.reason).toContain('اصلاح کم‌عمق');
+  });
+  test('blocks entry when severe overbought and volatility risks occur together', () => {
     const result=deterministic.buildEntryRiskAssessment({currentPriceRiskReward:1.6,entryStatus:'in_zone',entryScenarios:[{eligible:true,riskReward:1.6,title:'ادامه روند',trigger:'confirmed'}],rsi:82,atrPercent:6.4});
     expect(result.level).toBe('زیاد');
+    expect(result.blocksEntry).toBe(true);
+    expect(result.blockingReasons.length).toBeGreaterThan(0);
     expect(result.reasons.some(x=>x.title==='اشباع خرید شدید')).toBe(true);
     expect(result.reasons.some(x=>x.title==='نوسان‌پذیری روزانه بالا')).toBe(true);
+  });
+  test('treats a single elevated RSI reading as a warning, not an automatic veto', () => {
+    const result=deterministic.buildEntryRiskAssessment({currentPriceRiskReward:1.6,entryStatus:'in_zone',entryScenarios:[{eligible:true,riskReward:1.6,title:'ادامه روند',trigger:'confirmed'}],rsi:82,atrPercent:4.5});
+    expect(result.level).toBe('زیاد');
+    expect(result.blocksEntry).toBe(false);
+  });
+  test('blocks an extreme RSI reading even without a second severe factor', () => {
+    const result=deterministic.buildEntryRiskAssessment({currentPriceRiskReward:1.6,entryStatus:'in_zone',entryScenarios:[{eligible:true,riskReward:1.6,title:'ادامه روند',trigger:'confirmed'}],rsi:86,atrPercent:3.5});
+    expect(result.blocksEntry).toBe(true);
   });
   test('labels live quote separately from the last completed candle close', () => {
     const explanation=deterministic.buildAdvancedTechnicalExplanation({indicators:{sma20:98,atr14:2}},[{close:100}],120);
