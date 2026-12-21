@@ -126,4 +126,35 @@ describe('deterministic stock entry corrections', () => {
     expect(candles.at(-1).close).toBeLessThan(candles.at(-2).close);
     expect(result.entryScenarios.find(x => x.type === 'trend_continuation').trigger).not.toBe('confirmed');
   });
+
+  test('allows a Fملی-style continuation only after the completed close reclaims the prior close', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 28000+i*10, close: 28000+i*10, high: 28200+i*10, low: 27900+i*10, volume: 1000 }));
+    candles[58] = { open: 29550, close: 29330, high: 29600, low: 29200, volume: 1000 };
+    candles[59] = { open: 28540, close: 29830, high: 30200, low: 28480, volume: 945000000 };
+    const result = deterministic.buildSignals({
+      currentPrice: 30200, trend: 'صعودی',
+      indicators: { atr14: 1063.57, ema20: 28451, sma50: 28393 },
+      supportResistance: { supportZones: [], resistanceZones: [] }
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(continuation.trigger).toBe('confirmed');
+    expect(continuation.riskReward).toBeGreaterThanOrEqual(1.5);
+    expect(continuation.entryAllowed).toBe(true);
+  });
+
+  test('keeps a Shapna-style green candle below the prior close in wait state', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 14000+i*10, close: 14000+i*10, high: 14200+i*10, low: 13900+i*10, volume: 1000 }));
+    candles[58] = { open: 16080, close: 15790, high: 16100, low: 15780, volume: 1000 };
+    candles[59] = { open: 15320, close: 15390, high: 15420, low: 15320, volume: 1064000000 };
+    const result = deterministic.buildSignals({
+      currentPrice: 15440, trend: 'صعودی',
+      indicators: { atr14: 518.57, ema20: 14861, sma50: 13517 },
+      supportResistance: { supportZones: [], resistanceZones: [] }
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(candles.at(-1).close).toBeGreaterThan(candles.at(-1).open);
+    expect(candles.at(-1).close).toBeLessThan(candles.at(-2).close);
+    expect(continuation.trigger).not.toBe('confirmed');
+    expect(continuation.entryAllowed).toBe(false);
+  });
 });
