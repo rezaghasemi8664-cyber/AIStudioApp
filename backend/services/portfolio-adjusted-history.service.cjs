@@ -6,6 +6,7 @@ const {
   isValidDailyCandle
 } = require('./market-daily-history.service.cjs');
 const allSymbolsSnapshotService = require('./allSymbolsSnapshot.service.cjs');
+const centralMarketCache = require('./centralMarketCache.service.cjs');
 const { getTehranDateOnly } = require('./portfolio-history-backfill.service.cjs');
 
 const LOOKBACK_DAYS = 365;
@@ -190,6 +191,9 @@ async function commitStagedSymbol(prisma, symbol, runDate) {
       update: stateData
     });
   }, { maxWait: 10000, timeout: 60000 });
+  // Adjusted history is cached separately from raw technical candles.
+  // Invalidate only this symbol so analyses immediately read committed rows.
+  centralMarketCache.invalidatePrefix('market:adjusted-history:' + String(symbol).trim() + ':');
   return { symbol, status: 'COMPLETE', candles: stagedRows.length };
 }
 
