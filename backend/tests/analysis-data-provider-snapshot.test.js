@@ -24,6 +24,15 @@ const sharedMarket = require('../services/sharedMarket.service.cjs');
 const snapshot = require('../services/allSymbolsSnapshot.service.cjs');
 const provider = require('../services/analysis-data.provider.cjs');
 
+describe('adjusted history alignment diagnostics', () => {
+  test('distinguishes aligned, stale, and unavailable adjusted history without calendar-age heuristics', () => {
+    const raw = [{ date: '2026-12-20' }, { date: '2026-12-21' }];
+    expect(provider.buildAdjustedHistoryQuality(raw, [{ date: '2026-12-21' }]).status).toBe('aligned');
+    expect(provider.buildAdjustedHistoryQuality(raw, [{ date: '2026-12-09' }]).status).toBe('stale');
+    expect(provider.buildAdjustedHistoryQuality(raw, []).status).toBe('unavailable');
+  });
+});
+
 function tehranDateKey(date) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Tehran',

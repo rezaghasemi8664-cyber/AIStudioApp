@@ -496,6 +496,28 @@ async function recoverIncompleteHistory({
   }
 }
 
+function buildAdjustedHistoryQuality(rawCandles, adjustedCandles) {
+  const raw = asArray(rawCandles);
+  const adjusted = asArray(adjustedCandles);
+  const rawLatestDate = raw.length ? String(raw[raw.length - 1]?.date || '').trim() : null;
+  const adjustedLatestDate = adjusted.length ? String(adjusted[adjusted.length - 1]?.date || '').trim() : null;
+  if (!adjusted.length) return { status: 'unavailable', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: 0 };
+  if (!rawLatestDate) return { status: 'no_reference', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+  if (!adjustedLatestDate) return { status: 'unknown', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+  if (rawLatestDate === adjustedLatestDate) return { status: 'aligned', aligned: true, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+  const rawKey = chronologyKey({ date: rawLatestDate }, 0);
+  const adjustedKey = chronologyKey({ date: adjustedLatestDate }, 0);
+  if (!Number.isFinite(rawKey) || !Number.isFinite(adjustedKey)) return { status: 'unknown', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+  return {
+    status: adjustedKey < rawKey ? 'stale' : 'ahead',
+    aligned: false,
+    rawLatestDate,
+    adjustedLatestDate,
+    rawCount: raw.length,
+    adjustedCount: adjusted.length
+  };
+}
+
 async function getMarketData(symbol, options) {
   var opts = options || {};
   var symbolClean = String(symbol || '').trim();
@@ -562,6 +584,7 @@ async function getMarketData(symbol, options) {
   var adjustedHistory = asArray(unwrap(adjustedHistoryResult));
   var candles = normalizeCandles(history);
   var adjustedDailyCandles = normalizeCandles(adjustedHistory);
+  var adjustedHistoryQuality = buildAdjustedHistoryQuality(candles, adjustedDailyCandles);
   var historyMeta = getMeta(historyResult);
   var fundamentalStatus = fundamentalResult.status;
   var fundamentalAnalysis = fundamentalResult.analysis || {};
@@ -572,6 +595,7 @@ async function getMarketData(symbol, options) {
     history: history,
     candles: candles,
     adjustedDailyCandles: adjustedDailyCandles,
+    adjustedHistoryQuality: adjustedHistoryQuality,
     fundamental: fundamentalResult.data,
     fundamentalAnalysis: fundamentalAnalysis,
     dataQuality: buildQuality(candles, history, marketResult, fundamentalStatus, historyMeta, fundamentalAnalysis),
@@ -613,5 +637,6 @@ module.exports = {
   getFundamentalData: getFundamentalData,
   getProviderStatus: getProviderStatus,
   normalizeCandles: normalizeCandles,
-  recoverIncompleteHistory: recoverIncompleteHistory
+  recoverIncompleteHistory: recoverIncompleteHistory,
+  buildAdjustedHistoryQuality: buildAdjustedHistoryQuality
 };

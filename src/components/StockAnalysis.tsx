@@ -71,6 +71,7 @@ type UnifiedMarketData = {
   dailySummary: DailySummary | null;
   dailyCandle: OHLCPoint | OHLCPoint[] | null;
   adjustedDailyCandle: OHLCPoint | OHLCPoint[] | null;
+  adjustedHistoryQuality?: { status?: string; aligned?: boolean; rawLatestDate?: string | null; adjustedLatestDate?: string | null; rawCount?: number; adjustedCount?: number } | null;
   marketMetrics?: AnalysisMarketMetrics;
 };
 
@@ -112,6 +113,11 @@ type UnifiedAnalysisResult = AnalysisResult & {
   stopLoss?: number | null;
   currentPriceStopLoss?: number | null;
   currentPriceRiskReward?: number | null;
+  entryScenarioAssessment?: {
+    technicalConfirmedScenarioCount?: number;
+    entryAllowedScenarioCount?: number;
+    status?: 'entry_allowed' | 'confirmed_but_blocked' | 'awaiting_confirmation';
+  };
 
   // Deterministic technical-analysis metadata
   dataQuality?: unknown;
@@ -1027,6 +1033,7 @@ const showAdjustedDailyCandle = hasAdjustedDailyDisplayData;
       dailySummary,
       dailyCandle,
       adjustedDailyCandle,
+      adjustedHistoryQuality: source.adjustedHistoryQuality ?? marketData.adjustedHistoryQuality ?? null,
       marketMetrics: mergedMetrics,
     },
 
@@ -1050,6 +1057,8 @@ const showAdjustedDailyCandle = hasAdjustedDailyDisplayData;
       currentPriceStopLoss: toNum(signals.currentPriceStopLoss ?? source.currentPriceStopLoss) ?? null,
       currentPriceTarget: toNum(signals.currentPriceTarget ?? source.currentPriceTarget) ?? null,
       currentPriceRiskReward: toNum(signals.currentPriceRiskReward ?? source.currentPriceRiskReward) ?? null,
+      entryDistancePercent: toNum(signals.entryDistancePercent ?? source.entryDistancePercent) ?? null,
+      entryDistanceLimit: toNum(signals.entryDistanceLimit ?? source.entryDistanceLimit) ?? null,
       entryScenarios: Array.isArray(signals.entryScenarios ?? source.entryScenarios) ? (signals.entryScenarios ?? source.entryScenarios) : [],
       targets:
         signals.targets && typeof signals.targets === 'object'
@@ -3199,6 +3208,20 @@ const clearCurrentAnalysis = () => {
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <div className="rounded-2xl border border-slate-200 p-4">
                     <SectionHeader title="کندل روزانه تعدیل شده" subtitle="روز جاری یا آخرین روز معاملاتی" />
+                    {analysisData.marketData.adjustedHistoryQuality ? (
+                      <div className={`mb-3 rounded-lg border p-3 text-[11px] leading-6 ${analysisData.marketData.adjustedHistoryQuality.status === 'aligned' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : analysisData.marketData.adjustedHistoryQuality.status === 'stale' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                        <div className="font-bold">
+                          {analysisData.marketData.adjustedHistoryQuality.status === 'aligned'
+                            ? 'تاریخ آخرین کندل‌های خام و تعدیل‌شده هم‌تراز است.'
+                            : analysisData.marketData.adjustedHistoryQuality.status === 'stale'
+                              ? 'هشدار: آخرین کندل تاریخچه تعدیل‌شده از تاریخچه تکنیکال عقب‌تر است.'
+                              : analysisData.marketData.adjustedHistoryQuality.status === 'ahead'
+                                ? 'تاریخ آخرین کندل تعدیل‌شده از تاریخچه تکنیکال جلوتر است؛ منبع داده باید بررسی شود.'
+                                : 'هم‌ترازی تاریخچه تعدیل‌شده قابل تأیید نیست.'}
+                        </div>
+                        <div>آخرین کندل تکنیکال: {analysisData.marketData.adjustedHistoryQuality.rawLatestDate || '—'} | آخرین کندل تعدیل‌شده: {analysisData.marketData.adjustedHistoryQuality.adjustedLatestDate || '—'}</div>
+                      </div>
+                    ) : null}
 
 {!hasAdjustedDailyDisplayData && !hasAnyAdjustedDailyRawSource && (
   <div className="flex h-[200px] items-center justify-center">
@@ -3312,6 +3335,15 @@ const clearCurrentAnalysis = () => {
                     subtitle="هر روش ورود، قیمت، حد ضرر، هدف و نسبت سود به زیان مخصوص خود را دارد."
                     tone="blue"
                   />
+                  {analysisData.entryScenarioAssessment?.status === 'confirmed_but_blocked' ? (
+                    <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] leading-6 text-amber-800">
+                      حداقل یک محرک تکنیکال تأیید شده است، اما شرایط ورود در قیمت فعلی کامل نیست؛ وضعیت تأیید تکنیکال را با مجازبودن خرید یکسان در نظر نگیرید.
+                    </div>
+                  ) : analysisData.entryScenarioAssessment?.status === 'awaiting_confirmation' ? (
+                    <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] leading-6 text-slate-700">
+                      هنوز هیچ محرک تکنیکالی برای ورود تأیید نشده است.
+                    </div>
+                  ) : null}
                   {entryScenarios.length === 0 ? (
                     <div className="text-[13px] text-slate-500">جزئیات سناریوهای ورود در پاسخ این تحلیل موجود نیست.</div>
                   ) : (
@@ -3320,9 +3352,14 @@ const clearCurrentAnalysis = () => {
                         <div key={scenario.type || index} className="rounded-xl border border-sky-100 bg-white p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="text-[13px] font-extrabold text-slate-800">{renderableText(scenario.title, 'سناریوی ورود')}</div>
-                            <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${scenario.eligible ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                              {scenario.eligible ? 'تأییدشده' : 'در انتظار تأیید'}
-                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${scenario.trigger === 'confirmed' ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-700'}`}>
+                                {scenario.trigger === 'confirmed' ? 'محرک تکنیکال تأیید شد' : 'در انتظار تأیید تکنیکال'}
+                              </span>
+                              <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${scenario.eligible ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                                {scenario.eligible ? 'ورود مجاز' : 'ورود مجاز نیست'}
+                              </span>
+                            </div>
                           </div>
                           <div className="mt-3 space-y-2 text-[12px]">
                             <DetailRow label="قیمت ورود" value={formatNumber(scenario.entryPrice)} />
@@ -3341,6 +3378,8 @@ const clearCurrentAnalysis = () => {
                       <DetailRow label="حد ضرر خرید در نرخ جاری" value={formatNumber(currentPriceStopLoss)} />
                       <DetailRow label="هدف خرید در نرخ جاری" value={formatNumber((analysisData?.signals as any)?.currentPriceTarget)} />
                       <DetailRow label="نسبت سود به زیان" value={currentPriceRiskReward == null ? '—' : formatDecimal(currentPriceRiskReward, 2)} />
+                      <DetailRow label="فاصله از محدوده ورود" value={formatPercent((analysisData?.signals as any)?.entryDistancePercent)} />
+                      <DetailRow label="حد مجاز فاصله ورود" value={formatPercent((analysisData?.signals as any)?.entryDistanceLimit)} />
                     </div>
                   </div>
                 </div>
