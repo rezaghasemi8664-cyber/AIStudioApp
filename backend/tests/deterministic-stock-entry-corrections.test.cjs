@@ -85,7 +85,7 @@ describe('deterministic stock entry corrections', () => {
 
   test('uses the completed Tehran session candle for analysis only after market close', () => {
     const candles = Array.from({ length: 60 }, (_, i) => ({
-      date: `2026-12-${String(i + 1).padStart(2, '0')}`,
+      date: new Date(Date.UTC(2026, 9, 22 + i)).toISOString().slice(0, 10),
       open: 100 + i, high: 102 + i, low: 99 + i, close: 101 + i, volume: 1000
     }));
     const market = {
