@@ -264,6 +264,7 @@ model MarketDailyAdjustedSync {
   oldestDate           DateTime? @db.Date
   newestDate           DateTime? @db.Date
   candleCount          Int       @default(0)
+  lastError             String?   @db.NVarChar(1000)
   lastAttemptAt        DateTime  @default(now())
   lastSuccessfulAt     DateTime?
   updatedAt            DateTime  @updatedAt
