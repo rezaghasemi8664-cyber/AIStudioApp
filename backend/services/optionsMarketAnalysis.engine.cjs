@@ -84,39 +84,109 @@ function analyzeRegime(market) {
   return {regime,breadth,overallChange:overall,equalChange:equal,allowCall,allowPut,reasons};
 }
 function analyzeUnderlying(rows) {
-  // History is supplied oldest-to-newest. Keep OHLC aligned so support and
-  // resistance use actual traded extremes, not closing-price-only proxies.
+  // History is supplied oldest-to-newest. Confirm direction from several
+  // independent signals so a short pullback does not erase a larger trend.
   const candles = (Array.isArray(rows) ? rows : [])
     .map(row => {
       const close = n(row?.close);
       if (!(close > 0)) return null;
       const high = n(row?.high);
       const low = n(row?.low);
-      return {
-        close,
-        high: high > 0 ? high : close,
-        low: low > 0 ? low : close
-      };
+      return { close, high: high > 0 ? high : close, low: low > 0 ? low : close };
     })
     .filter(Boolean);
-  if(candles.length<21)return {trend:'unknown',direction:'none',lastPrice:candles.length?candles[candles.length-1].close:null,reasons:['کمتر از ۲۱ کندل معتبر برای تحلیل روند']};
-  const closes=candles.map(c=>c.close);
-  const last=closes[closes.length-1],prev5=closes[closes.length-6],prev20=closes[closes.length-21];
-  const recent=candles.slice(-20);
-  const sma20=recent.reduce((a,b)=>a+b.close,0)/20;
-  const changes=[];for(let i=Math.max(1,closes.length-14);i<closes.length;i++)changes.push(closes[i]-closes[i-1]);
-  const gains=changes.reduce((a,x)=>a+Math.max(0,x),0),loss=changes.reduce((a,x)=>a+Math.max(0,-x),0);
-  const rsi=loss===0?100:100-(100/(1+gains/loss));
-  const ret5=(last/prev5-1)*100,ret20=(last/prev20-1)*100;
-  let trend='sideways',direction='none';
-  if(last>sma20&&ret5>0&&ret20>1) {trend='uptrend';direction='call';}
-  else if(last<sma20&&ret5<0&&ret20< -1){trend='downtrend';direction='put';}
-  const support20=Math.min(...recent.map(c=>c.low));
-  const resistance20=Math.max(...recent.map(c=>c.high));
-  const reasons=[`بازده ۵ کندل: ${ret5.toFixed(2)}٪`,`بازده ۲۰ کندل: ${ret20.toFixed(2)}٪`,`RSI تقریبی: ${rsi.toFixed(1)}`,last>=sma20?'قیمت بالای میانگین ۲۰ کندل':'قیمت زیر میانگین ۲۰ کندل'];
-  if(rsi>=78)reasons.push('اشباع خرید شدید؛ ورود Call بدون اصلاح/تأیید رد می‌شود');
-  if(rsi<=22)reasons.push('اشباع فروش شدید؛ ورود Put بدون تأیید برگشت رد می‌شود');
-  return {trend,direction,lastPrice:last,sma20,support20,resistance20,return5d:ret5,return20d:ret20,rsi,reasons,overbought:rsi>=78,oversold:rsi<=22};
+  if (candles.length < 21) {
+    return { trend: 'unknown', direction: 'none', lastPrice: candles.length ? candles[candles.length - 1].close : null, trendScore: 0, reasons: ['کمتر از ۲۱ کندل معتبر برای تحلیل روند'] };
+  }
+  const closes = candles.map(c => c.close);
+  const last = closes[closes.length - 1];
+  const prev5 = closes[closes.length - 6];
+  const prev20 = closes[closes.length - 21];
+  const recent = candles.slice(-20);
+  const sma20 = recent.reduce((sum, candle) => sum + candle.close, 0) / 20;
+  const previousSma20Window = candles.slice(-25, -5);
+  const previousSma20 = previousSma20Window.length === 20
+    ? previousSma20Window.reduce((sum, candle) => sum + candle.close, 0) / 20
+    : null;
+  const sma20SlopePercent = previousSma20 > 0 ? (sma20 / previousSma20 - 1) * 100 : null;
+  const sma50 = candles.length >= 50
+    ? closes.slice(-50).reduce((sum, close) => sum + close, 0) / 50
+    : null;
+  const changes = [];
+  for (let i = Math.max(1, closes.length - 14); i < closes.length; i++) changes.push(closes[i] - closes[i - 1]);
+  const gains = changes.reduce((sum, value) => sum + Math.max(0, value), 0);
+  const losses = changes.reduce((sum, value) => sum + Math.max(0, -value), 0);
+  const rsi = losses === 0 ? 100 : 100 - (100 / (1 + gains / losses));
+  const ret5 = (last / prev5 - 1) * 100;
+  const ret20 = (last / prev20 - 1) * 100;
+
+  const recentStructure = candles.slice(-10);
+  const priorStructure = candles.slice(-20, -10);
+  const recentHigh = Math.max(...recentStructure.map(c => c.high));
+  const priorHigh = Math.max(...priorStructure.map(c => c.high));
+  const recentLow = Math.min(...recentStructure.map(c => c.low));
+  const priorLow = Math.min(...priorStructure.map(c => c.low));
+  const higherHighs = recentHigh > priorHigh;
+  const higherLows = recentLow > priorLow;
+  const lowerHighs = recentHigh < priorHigh;
+  const lowerLows = recentLow < priorLow;
+
+  const bullishSignals = [
+    last > sma20,
+    ret5 > 0,
+    ret20 > 1,
+    sma20SlopePercent !== null && sma20SlopePercent > 0,
+    higherHighs && higherLows,
+    sma50 !== null && sma20 > sma50
+  ];
+  const bearishSignals = [
+    last < sma20,
+    ret5 < 0,
+    ret20 < -1,
+    sma20SlopePercent !== null && sma20SlopePercent < 0,
+    lowerHighs && lowerLows,
+    sma50 !== null && sma20 < sma50
+  ];
+  // With 21–49 candles, the unavailable SMA50 confirmation is not counted.
+  const availableSignals = candles.length >= 50 ? 6 : 5;
+  const bullishScore = bullishSignals.slice(0, availableSignals).filter(Boolean).length;
+  const bearishScore = bearishSignals.slice(0, availableSignals).filter(Boolean).length;
+  const confirmationThreshold = availableSignals === 6 ? 4 : 4;
+  let trend = 'sideways';
+  let direction = 'none';
+  let trendScore = Math.max(bullishScore, bearishScore);
+  if (ret20 > 1 && last > sma20 && bullishScore >= confirmationThreshold && bullishScore > bearishScore) {
+    trend = 'uptrend';
+    direction = 'call';
+    trendScore = bullishScore;
+  } else if (ret20 < -1 && last < sma20 && bearishScore >= confirmationThreshold && bearishScore > bullishScore) {
+    trend = 'downtrend';
+    direction = 'put';
+    trendScore = bearishScore;
+  }
+
+  const support20 = Math.min(...recent.map(c => c.low));
+  const resistance20 = Math.max(...recent.map(c => c.high));
+  const reasons = [
+    `بازده ۵ کندل: ${ret5.toFixed(2)}٪`,
+    `بازده ۲۰ کندل: ${ret20.toFixed(2)}٪`,
+    `RSI تقریبی: ${rsi.toFixed(1)}`,
+    last >= sma20 ? 'قیمت بالای میانگین ۲۰ کندل' : 'قیمت زیر میانگین ۲۰ کندل',
+    sma20SlopePercent === null ? 'شیب میانگین ۲۰ کندل قابل محاسبه نیست' : `شیب میانگین ۲۰ کندل: ${sma20SlopePercent.toFixed(2)}٪`,
+    higherHighs && higherLows ? 'ساختار سقف و کف‌های بالاتر تأیید شد' : lowerHighs && lowerLows ? 'ساختار سقف و کف‌های پایین‌تر تأیید شد' : 'ساختار سقف و کف‌ها هنوز هم‌جهت نیست',
+    `تأیید روند: صعودی ${bullishScore}/${availableSignals}، نزولی ${bearishScore}/${availableSignals}`
+  ];
+  if (sma50 !== null) reasons.push(sma20 >= sma50 ? 'میانگین ۲۰ بالاتر از میانگین ۵۰ کندل است' : 'میانگین ۲۰ پایین‌تر از میانگین ۵۰ کندل است');
+  if (rsi >= 78) reasons.push('اشباع خرید شدید؛ ورود Call بدون اصلاح/تأیید رد می‌شود');
+  if (rsi <= 22) reasons.push('اشباع فروش شدید؛ ورود Put بدون تأیید برگشت رد می‌شود');
+  if (direction === 'none') reasons.push('تعداد تأییدهای مستقل برای تعیین جهت روند کافی نیست');
+  return {
+    trend, direction, trendScore, bullishScore, bearishScore, availableSignals,
+    lastPrice: last, sma20, sma50, sma20SlopePercent,
+    support20, resistance20, return5d: ret5, return20d: ret20, rsi,
+    higherHighs, higherLows, lowerHighs, lowerLows,
+    reasons, overbought: rsi >= 78, oversold: rsi <= 22
+  };
 }
 function analyzeContracts(contracts, context={}) {
   const marketContext=normalizeMarketContext(context.market,context.breadth);
