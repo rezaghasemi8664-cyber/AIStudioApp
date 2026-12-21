@@ -13,14 +13,27 @@ async function evaluateOptionExitAlerts(contracts){
   let items;try{items=JSON.parse(pref.value);}catch{continue;}if(!Array.isArray(items))continue;
   let changed=false;
   for(const item of items){
-   if(!item||!item.exitAlertEnabled||item.exitAlertTriggered||!(Number(item.targetExitPrice)>0))continue;
-   checked++;const bid=bySymbol.get(String(item.symbol||'').trim().toUpperCase());if(!(bid>=Number(item.targetExitPrice)))continue;
-   await prisma.notification.create({data:{userId:pref.userId,title:'هشدار خروج آپشن: '+item.symbol,message:'بهترین قیمت تقاضا برای نماد '+item.symbol+' به '+bid.toLocaleString('en-US')+' رسیده و با قیمت هدف خروج '+Number(item.targetExitPrice).toLocaleString('en-US')+' برابر یا بالاتر است.',type:'option-exit-alert',isRead:false}});
-   item.exitAlertTriggered=true;item.exitAlertTriggeredAt=new Date().toISOString();changed=true;triggered++;
+   if(!item)continue;
+   const bid=bySymbol.get(String(item.symbol||'').trim().toUpperCase());
+   if(!(bid>0))continue;
+   if(item.exitAlertEnabled&&!item.exitAlertTriggered&&Number(item.targetExitPrice)>0){
+    checked++;
+    if(bid>=Number(item.targetExitPrice)){
+     await prisma.notification.create({data:{userId:pref.userId,title:'هشدار خروج آپشن: '+item.symbol,message:'بهترین قیمت تقاضا برای نماد '+item.symbol+' به '+bid.toLocaleString('en-US')+' رسیده و با قیمت هدف خروج '+Number(item.targetExitPrice).toLocaleString('en-US')+' برابر یا بالاتر است.',type:'option-exit-alert',isRead:false}});
+     item.exitAlertTriggered=true;item.exitAlertTriggeredAt=new Date().toISOString();changed=true;triggered++;
+    }
+   }
+   if(item.stopLossAlertEnabled&&!item.stopLossAlertTriggered&&Number(item.stopLossPrice)>0){
+    checked++;
+    if(bid<=Number(item.stopLossPrice)){
+     await prisma.notification.create({data:{userId:pref.userId,title:'هشدار حد ضرر آپشن: '+item.symbol,message:'بهترین قیمت تقاضا برای نماد '+item.symbol+' به '+bid.toLocaleString('en-US')+' رسیده و با قیمت حد ضرر مدل‌محور '+Number(item.stopLossPrice).toLocaleString('en-US')+' برابر یا پایین‌تر است.',type:'option-stop-loss-alert',isRead:false}});
+     item.stopLossAlertTriggered=true;item.stopLossAlertTriggeredAt=new Date().toISOString();changed=true;triggered++;
+    }
+   }
   }
   if(changed)await prisma.userPreference.update({where:{id:pref.id},data:{value:JSON.stringify(items),updatedAt:new Date()}});
  }
- if(triggered)console.log('[OPTIONS EXIT ALERT] Triggered',triggered,'alerts');
+ if(triggered)console.log('[OPTIONS EXIT/STOP ALERT] Triggered',triggered,'alerts');
  return {checked,triggered};
 }
 module.exports={evaluateOptionExitAlerts};
