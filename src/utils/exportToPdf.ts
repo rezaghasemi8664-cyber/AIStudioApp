@@ -1394,6 +1394,15 @@ function paginateContentBlocks(
   measureRoot: HTMLElement
 ): HTMLElement[] {
   const pages: HTMLElement[] = [];
+
+  // The export root itself is not passed through paginateElementNode: its
+  // direct children are paginated independently below. If the root is a
+  // multi-column grid or horizontal flex row, those children keep their
+  // original half-width tracks on every new PDF page. Normalize the root
+  // before measuring/placing its children so each page fragment can use the
+  // full printable width (including fragments that fit on a single page).
+  normalizeSplitContainerLayout(sourceRoot, sourceRoot);
+
   // Stock analysis has a denser repeated header and needs a larger pagination safety margin.
   const maxBodyHeightPx =
     PDF_CONTENT_HEIGHT_PX - (options.paginationMode === 'stock-analysis' ? 124 : 96);
