@@ -330,7 +330,7 @@ const OptionsMarket: React.FC = () => {
     return (Array.isArray(analysis?.ranked) ? analysis.ranked : [])
       .filter((candidate: any) => !selectedBaseSymbol || candidate.baseSymbol === selectedBaseSymbol)
       .filter((candidate: any) => !selectedExpiry || getValue(bySymbol.get(candidate.symbol) || {}, EXPIRY_KEYS) === selectedExpiry)
-      .map((candidate: any) => ({ contract: bySymbol.get(candidate.symbol), score: candidate.qualityScore, days: candidate.days, entryPrice: candidate.entryAsk, exitPrice: candidate.exitBid, modelExitPrice: null, spreadPercent: candidate.spreadPercent, reasons: candidate.reasons || [], decision: candidate }))
+      .map((candidate: any) => ({ contract: bySymbol.get(candidate.symbol), score: candidate.qualityScore, days: candidate.days, entryPrice: candidate.entryAsk, exitPrice: candidate.exitBid, modelExitPrice: candidate.targetExitPrice ?? candidate.targetOptionValue ?? null, modelStopPrice: candidate.stopLossOptionPrice ?? candidate.stopOptionValue ?? null, spreadPercent: candidate.spreadPercent, reasons: candidate.reasons || [], decision: candidate }))
       .filter((item: any) => !!item.contract);
   }, [analysis, filteredContracts, selectedBaseSymbol, selectedExpiry]);
 
@@ -372,6 +372,7 @@ const OptionsMarket: React.FC = () => {
           symbol,
           entryPrice: effectiveEntryPrice,
           targetExitPrice: item.modelExitPrice,
+          stopLossPrice: item.modelStopPrice,
           exitAlertEnabled: false,
           exitAlertTriggered: false,
           entryDate: tehranTodayIso(),
@@ -428,7 +429,7 @@ const OptionsMarket: React.FC = () => {
         <button type="button" role="tab" aria-selected={activeView === 'market'} onClick={() => setActiveView('market')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeView === 'market' ? 'bg-cyan-600 text-white' : 'border border-gray-300 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200'}`}>بازار آپشن</button>
         <button type="button" role="tab" aria-selected={activeView === 'portfolio'} onClick={() => setActiveView('portfolio')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeView === 'portfolio' ? 'bg-cyan-600 text-white' : 'border border-gray-300 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200'}`}>سبد آپشن</button>
       </div>
-      {activeView === 'portfolio' ? <OptionsPortfolio contracts={contracts} /> : <>
+      {activeView === 'portfolio' ? <OptionsPortfolio contracts={contracts} analysis={analysis} /> : <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold">بازار آپشن</h1>
@@ -542,6 +543,8 @@ const OptionsMarket: React.FC = () => {
                 <p className="mt-2 text-sm">نماد پایه: {getValue(item.contract, BASE_SYMBOL_KEYS)}</p>
                 <p className="text-sm">جهت تحلیل: <strong>{item.decision?.kind === 'call' ? 'Call / اختیار خرید' : 'Put / اختیار فروش'}</strong> · روند پایه: <strong>{item.decision?.underlying?.trend === 'uptrend' ? 'صعودی' : item.decision?.underlying?.trend === 'downtrend' ? 'نزولی' : 'خنثی/نامشخص'}</strong></p>
                 <p className="text-sm">سربه‌سر بر اساس عرضه: <strong>{formatPrice(item.decision?.breakEvenPrice)}</strong> · حرکت لازم: <strong>{typeof item.decision?.breakEvenMovePercent === 'number' ? item.decision.breakEvenMovePercent.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪' : '—'}</strong></p>
+                <p className="text-sm">هدف خروج مدل‌محور قرارداد: <strong>{formatPrice(item.modelExitPrice)}</strong></p>
+                <p className="text-sm">حد ضرر مدل‌محور قرارداد: <strong>{formatPrice(item.modelStopPrice)}</strong></p>
                 <p className="text-sm">حد ضرر/هدف تکنیکال نماد پایه: <strong>{formatPrice(item.decision?.stopUnderlyingPrice)}</strong> / <strong>{formatPrice(item.decision?.targetUnderlyingPrice)}</strong></p>
                 <p className="text-sm">نسبت سود به زیان مدل‌محور: <strong>{typeof item.decision?.riskReward === 'number' ? item.decision.riskReward.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) : 'تأیید نشده'}</strong></p>
                 <p className="text-xs text-gray-500">IV: {typeof item.decision?.iv === 'number' ? (item.decision.iv * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 }) + '٪ (تخمینی)' : 'ناموجود'} · دلتا: {typeof item.decision?.greeks?.delta === 'number' ? item.decision.greeks.delta.toLocaleString('fa-IR', { maximumFractionDigits: 3 }) : '—'} · تتا روزانه: {typeof item.decision?.greeks?.thetaPerDay === 'number' ? item.decision.greeks.thetaPerDay.toLocaleString('fa-IR', { maximumFractionDigits: 4 }) : '—'}</p>
@@ -550,7 +553,7 @@ const OptionsMarket: React.FC = () => {
                 <p className="text-xs text-gray-500">بر مبنای بهترین قیمت عرضه ثبت‌شده؛ قیمت سفارش واقعی ممکن است تغییر کند</p>
                 <p className="mt-1 text-sm">بهترین تقاضای فعلی (فروش لحظه‌ای): <strong>{formatPrice(item.exitPrice)}</strong></p>
                 <p className="mt-1 text-sm">قیمت خروج قابل اجرا (تقاضا): <strong>{formatPrice(item.exitPrice)}</strong></p>
-                <p className="text-xs text-gray-500">قیمت خروج قابل اجرا بر اساس بهترین تقاضای موجود است؛ هدف قیمتی آینده بدون سناریوی مستقل و بک‌تست نمایش داده نمی‌شود.</p>
+                <p className="text-xs text-gray-500">برآورد بلک–شولز با نوسان ضمنی استخراج‌شده از قیمت میانی و با فرض ثبات نوسان ضمنی و زمان باقی‌مانده؛ قیمت‌ها تضمین‌شده نیستند.</p>
                 <ul className="mt-2 list-disc space-y-1 pr-4 text-xs text-gray-600 dark:text-gray-300">
                   {item.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}
                 </ul>
