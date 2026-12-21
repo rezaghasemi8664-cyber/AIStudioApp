@@ -181,4 +181,33 @@ describe('deterministic stock entry corrections', () => {
     expect(continuation.trigger).not.toBe('confirmed');
     expect(continuation.entryAllowed).toBe(false);
   });
+
+  test('shows numeric planned breakout levels while resistance is still waiting to break', () => {
+    const spy = jest.spyOn(technical, 'supportResistance').mockReturnValue({
+      resistanceZones: [{ price: 110, lower: 109, upper: 111, touches: 2, lastIndex: 10, confirmed: true }]
+    });
+    try {
+      const candles = Array.from({ length: 30 }, () => ({ open: 104, close: 105, high: 107, low: 103, volume: 1000 }));
+      const result = deterministic.buildSignals({
+        currentPrice: 105, trend: 'صعودی',
+        indicators: { atr14: 2, ema20: 103, sma50: 101 },
+        supportResistance: { supportZones: [], resistanceZones: [] }
+      }, candles);
+      const breakout = result.entryScenarios.find(x => x.type === 'breakout_retest');
+      expect(breakout.trigger).toBe('wait_for_breakout');
+      expect(breakout.entryPrice).toBeGreaterThan(110);
+      expect(breakout.stopLoss).toBeLessThan(breakout.entryPrice);
+      expect(breakout.targetPrice).toBeGreaterThan(breakout.entryPrice);
+      expect(breakout.entryAllowed).toBe(false);
+      expect(breakout.reason).toContain('قیمت ورود برنامه‌ریزی‌شده');
+    } finally { spy.mockRestore(); }
+  });
+
+  test('retains a historical resistance even after reference price has moved above it', () => {
+    const candles = Array.from({ length: 12 }, (_, i) => ({
+      open: 112, close: 113, high: i === 5 ? 110 : 108, low: 106, volume: 1000
+    }));
+    const result = technical.supportResistance(candles, 60, { includeHistoricalResistance: true });
+    expect(result.resistanceZones.some(zone => zone.price === 110)).toBe(true);
+  });
 });
