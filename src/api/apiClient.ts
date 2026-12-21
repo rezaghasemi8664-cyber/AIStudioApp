@@ -8,7 +8,7 @@ const getStoredToken = (): string | null => {
   if (typeof window === 'undefined') return null;
 
   for (const key of TOKEN_KEYS) {
-    const token = localStorage.getItem(key) || sessionStorage.getItem(key);
+    const token = sessionStorage.getItem(key);
     if (token && token.trim()) return token.trim();
   }
 

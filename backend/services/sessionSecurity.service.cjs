@@ -64,7 +64,7 @@ async function findOrCreateSession(token, userId) {
   }
 }
 
-async function enforceSession(token, userId) {
+async function enforceSession(token, userId, sessionStartedAt, options = {}) {
   if (!token || !userId) return { valid: false, code: 'SESSION_REQUIRED' };
 
   const policy = await getSecurityPolicy();
@@ -72,15 +72,27 @@ async function enforceSession(token, userId) {
   const maxAgeMs = maxAgeHours * 60 * 60 * 1000;
   const now = Date.now();
 
-  const { session, createdSession } = await findOrCreateSession(token, userId);
+  let session;
+  let createdSession = false;
+  if (options.requireExisting === true) {
+    session = await prisma.session.findUnique({ where: { token }, select: SESSION_SELECT });
+    if (!session) return { valid: false, code: 'SESSION_REVOKED' };
+  } else {
+    const found = await findOrCreateSession(token, userId);
+    session = found.session;
+    createdSession = found.createdSession;
+  }
 
   if (Number(session.userId) !== Number(userId)) {
     // Never revoke another user's session just because a request supplied its token.
     return { valid: false, code: 'SESSION_USER_MISMATCH' };
   }
 
-  const createdAt = session.createdAt ? new Date(session.createdAt).getTime() : now;
-  if (!Number.isFinite(createdAt) || now - createdAt > maxAgeMs) {
+  const requestedStart = Number(sessionStartedAt);
+  const createdAt = Number.isFinite(requestedStart) && requestedStart > 0
+    ? requestedStart
+    : (session.createdAt ? new Date(session.createdAt).getTime() : now);
+  if (!Number.isFinite(createdAt) || createdAt > now + 60_000 || now - createdAt > maxAgeMs) {
     await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
     return { valid: false, code: 'SESSION_EXPIRED' };
   }
@@ -102,6 +114,30 @@ async function enforceSession(token, userId) {
   return { valid: true, sessionId: session.id, policy };
 }
 
+async function applySessionPolicy(policyInput) {
+  const policy = policyInput || await getSecurityPolicy();
+  const maxAgeMs = Math.max(1, Number(policy.sessionMaxAgeHours) || 24) * 60 * 60 * 1000;
+  const maxSessions = Math.max(1, Number(policy.maxSessionsPerUser) || 5);
+  const now = Date.now();
+  const sessions = await prisma.session.findMany({
+    orderBy: [{ userId: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, userId: true, createdAt: true },
+  });
+  const retainedByUser = new Map();
+  const staleIds = [];
+  for (const session of sessions) {
+    const createdAt = session.createdAt ? new Date(session.createdAt).getTime() : 0;
+    const retained = retainedByUser.get(Number(session.userId)) || 0;
+    if (!Number.isFinite(createdAt) || now - createdAt > maxAgeMs || retained >= maxSessions) {
+      staleIds.push(session.id);
+      continue;
+    }
+    retainedByUser.set(Number(session.userId), retained + 1);
+  }
+  if (staleIds.length) await prisma.session.deleteMany({ where: { id: { in: staleIds } } });
+  return { removed: staleIds.length };
+}
+
 async function revokeSession(token) {
   if (!token) return 0;
   const result = await prisma.session.deleteMany({ where: { token } });
@@ -114,4 +150,4 @@ async function revokeAllSessions(userId) {
   return result.count;
 }
 
-module.exports = { enforceSession, revokeSession, revokeAllSessions };
+module.exports = { enforceSession, applySessionPolicy, revokeSession, revokeAllSessions };

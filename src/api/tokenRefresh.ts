@@ -8,7 +8,7 @@ let unauthorizedNotified = false;
 
 function readRefreshToken(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
+  return sessionStorage.getItem(REFRESH_TOKEN_KEY);
 }
 
 export function resetUnauthorizedNotification(): void {
@@ -34,6 +34,8 @@ export function refreshAccessToken(): Promise<string | null> {
 
     try {
       const refreshToken = readRefreshToken();
+      // Do not silently restore a session from persistent HttpOnly cookies after app restart.
+      if (!refreshToken) return null;
       const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
@@ -65,10 +67,10 @@ export function refreshAccessToken(): Promise<string | null> {
       if (typeof accessToken !== 'string' || !accessToken.trim()) return null;
 
       for (const key of ACCESS_TOKEN_KEYS) {
-        localStorage.setItem(key, accessToken.trim());
+        sessionStorage.setItem(key, accessToken.trim());
       }
       if (typeof nextRefreshToken === 'string' && nextRefreshToken.trim()) {
-        localStorage.setItem(REFRESH_TOKEN_KEY, nextRefreshToken.trim());
+        sessionStorage.setItem(REFRESH_TOKEN_KEY, nextRefreshToken.trim());
       }
 
       resetUnauthorizedNotification();
