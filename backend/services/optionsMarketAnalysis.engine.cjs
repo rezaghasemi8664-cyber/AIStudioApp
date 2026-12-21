@@ -203,6 +203,28 @@ function analyzeUnderlying(rows) {
     callEntryTimingBlocked, putEntryTimingBlocked
   };
 }
+function selectProtectiveStopLevel(kind, spot, underlying) {
+  if (!(spot > 0) || !underlying) return null;
+  const atr = n(underlying.atr14);
+  // Avoid a stop sitting inside ordinary market noise. The closest level must
+  // remain at least half an ATR (or 0.5% of spot when ATR is unavailable) away.
+  const minimumDistance = Math.max(spot * 0.005, atr > 0 ? atr * 0.5 : 0);
+  const candidates = (kind === 'call'
+    ? [underlying.support20, underlying.sma20]
+    : kind === 'put'
+      ? [underlying.resistance20, underlying.sma20]
+      : [])
+    .map(n)
+    .filter(level => Number.isFinite(level) && (
+      kind === 'call'
+        ? level < spot && spot - level >= minimumDistance
+        : level > spot && level - spot >= minimumDistance
+    ));
+  if (!candidates.length) return null;
+  // Call: nearest valid support below spot. Put: nearest valid resistance above.
+  return kind === 'call' ? Math.max(...candidates) : Math.min(...candidates);
+}
+
 function analyzeContracts(contracts, context={}) {
   const marketContext=normalizeMarketContext(context.market,context.breadth);
   const regime=analyzeRegime(marketContext), histories=context.underlyingHistories||{}, now=context.now||Date.now(), feeRate=Math.max(0,n(context.feeRate)||0);
@@ -248,16 +270,14 @@ function analyzeContracts(contracts, context={}) {
       ? (kind==='call'?Math.max(structuralTarget,atrProjection??-Infinity):Math.min(structuralTarget,atrProjection??Infinity))
       : atrProjection;
     const targetMethod=atrProjection!==null&&(!Number.isFinite(structuralTarget)||(kind==='call'?atrProjection>structuralTarget:atrProjection<structuralTarget))?'atr-projection':'20-candle-structure';
-    const stopLevel=kind==='call'
-      ? Math.min(n(underlying.sma20) ?? Infinity,n(underlying.support20) ?? Infinity)
-      : Math.max(n(underlying.sma20) ?? -Infinity,n(underlying.resistance20) ?? -Infinity);
+    const stopLevel=selectProtectiveStopLevel(kind,spot,underlying);
     const targetIsAhead=Number.isFinite(targetLevel) && (kind==='call'?targetLevel>spot:targetLevel<spot);
     // A technically favorable move is not enough: the underlying target must
     // also cross the option's fee-adjusted break-even level. Otherwise the
     // option can remain loss-making even when the underlying reaches target.
     const targetReachesBreakEven=Number.isFinite(targetLevel) && breakEven!==null
       && (kind==='call'?targetLevel>breakEven:targetLevel<breakEven);
-    const stopIsProtective=Number.isFinite(stopLevel) && (kind==='call'?stopLevel<spot:stopLevel>spot);
+    const stopIsProtective=stopLevel!==null;
     const targetUnderlyingPrice=valid&&targetIsAhead&&targetReachesBreakEven?targetLevel:null;
     const stopUnderlyingPrice=valid&&stopIsProtective?stopLevel:null;
     const targetOptionValue=iv!==null&&targetUnderlyingPrice>0?bs(targetUnderlyingPrice,strike,days/365,iv,kind):null;
@@ -286,4 +306,4 @@ function analyzeContracts(contracts, context={}) {
   const topBlockingReasons=Array.from(reasonCounts,([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count).slice(0,8);
   return {marketRegime:regime,eligibleCount:accepted.length,watchCount:rejected.filter(x=>x.status==='watch').length,rejectedCount:rejected.filter(x=>x.status==='rejected').length,ranked:accepted.slice(0,3),candidates:allCandidates,diagnostics:{topBlockingReasons,callAllowed:regime.allowCall,putAllowed:regime.allowPut},analyzedAt:new Date(now).toISOString(),method:'unified-backend-regime-underlying-contract-engine-v3-directional-high-risk',probabilityOfProfit:null,probabilityNote:'احتمال سود تا زمان وجود تاریخچه نتایج واقعی و بک‌تست بدون نگاه به آینده محاسبه نمی‌شود.'};
 }
-module.exports={analyzeContracts,analyzeRegime,analyzeUnderlying,normalizeMarketContext,expiryDays,inferIv,greeks};
+module.exports={analyzeContracts,analyzeRegime,analyzeUnderlying,normalizeMarketContext,expiryDays,inferIv,greeks,selectProtectiveStopLevel};
