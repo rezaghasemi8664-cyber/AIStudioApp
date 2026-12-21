@@ -463,16 +463,31 @@ function buildSignals(result, candles) {
   // completed candle for the breakout. This retains a broken pivot even when
   // the breakout happened many candles before the latest retest.
   const referenceCandles = candles.slice(0, -3);
-  const referenceLevels = referenceCandles.length >= 10 ? technical.supportResistance(referenceCandles, 60, { atr }) : { resistanceZones: [] };
-  const breakoutCandidates = (referenceLevels.resistanceZones || []).map(z => ({ ...z, price: num(z.price) }))
-    .filter(z => z.price !== null && z.price > 0).map(zone => {
-      let index = -1;
-      for (let i = 1; i < candles.length - 1; i += 1) if (num(candles[i - 1]?.close) <= zone.price && num(candles[i]?.close) > zone.price) index = i;
-      return { ...zone, breakoutIndex: index };
-    }).filter(z => z.breakoutIndex >= 0).sort((a, b) => b.breakoutIndex - a.breakoutIndex || a.price - b.price);
-  const breakoutResistance = breakoutCandidates[0] || null;
+  // Keep historical swing highs even when price has already moved above them.
+  // Such levels are exactly what a breakout/retest setup needs to retain.
+  const referenceLevels = referenceCandles.length >= 10
+    ? technical.supportResistance(referenceCandles, 60, { atr, includeHistoricalResistance: true })
+    : { resistanceZones: [] };
+  const resistanceCandidates = (referenceLevels.resistanceZones || [])
+    .map(z => ({ ...z, price: num(z.price) }))
+    .filter(z => z.price !== null && z.price > 0);
+  const breakoutCandidates = resistanceCandidates.map(zone => {
+    let index = -1;
+    const pivotIndex = Number.isFinite(Number(zone.lastIndex)) ? Number(zone.lastIndex) : -1;
+    for (let i = Math.max(1, pivotIndex + 3); i < candles.length - 1; i += 1) {
+      if (num(candles[i - 1]?.close) <= zone.price && num(candles[i]?.close) > zone.price) index = i;
+    }
+    return { ...zone, breakoutIndex: index };
+  }).filter(z => z.breakoutIndex >= 0)
+    .sort((a, b) => b.breakoutIndex - a.breakoutIndex || a.price - b.price);
+  const breakoutResistance = breakoutCandidates[0] || resistanceCandidates
+    .filter(z => current === null || Math.abs(z.price - current) <= Math.max(atr ? atr * 8 : 0, current * 0.12))
+    .sort((a, b) => {
+      const distance = Math.abs(a.price - (current ?? a.price)) - Math.abs(b.price - (current ?? b.price));
+      return distance || (Number(b.lastIndex) || 0) - (Number(a.lastIndex) || 0);
+    })[0] || null;
   const breakoutLevel = breakoutResistance?.price ?? null;
-  const breakoutIndex = breakoutResistance?.breakoutIndex ?? -1;
+  const breakoutIndex = breakoutCandidates[0]?.breakoutIndex ?? -1;
   const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
   const retestConfirmed = Boolean(breakoutIndex >= 0 && num(breakoutCandle?.close) > breakoutLevel &&
     num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 && num(latest.close) !== null &&
@@ -484,17 +499,24 @@ function buildSignals(result, candles) {
   const breakoutStop = breakoutLevel !== null && atr !== null
     ? Math.round(breakoutLevel - atr * 0.35)
     : null;
-  const breakoutTarget = breakoutEntry !== null ? targetForRisk(breakoutEntry, breakoutStop) : null;
+  const breakoutTarget = breakoutEntry !== null
+    ? (targetForRisk(breakoutEntry, breakoutStop) ?? Math.round(breakoutEntry + (breakoutEntry - breakoutStop) * 1.5))
+    : null;
+  const resistanceConfirmed = breakoutResistance?.confirmed === true || Number(breakoutResistance?.touches || 0) >= 2;
   const breakoutPlan = makePlan({
     type: 'breakout_retest', title: 'خرید پس از شکست مقاومت',
     entry: breakoutEntry, stop: breakoutStop, target: breakoutTarget,
-    trigger: retestConfirmed ? 'confirmed' : (breakoutLevel !== null ? 'wait_for_breakout_and_retest' : 'unavailable'),
+    trigger: retestConfirmed ? 'confirmed' : (breakoutIndex >= 0 ? 'wait_for_retest' : (breakoutLevel !== null ? 'wait_for_breakout' : 'unavailable')),
     reason: retestConfirmed
       ? 'مقاومت ابتدا شکسته شده و در کندل بعدی پولبک به سطح شکسته‌شده با بسته‌شدن صعودی بالای آن تأیید شده است.'
       : breakoutLevel !== null
-        ? 'سطح مقاومت پیش از شکست شناسایی شده است؛ ابتدا بسته‌شدن بالای آن و سپس پولبک موفق و بازپس‌گیری سطح لازم است.'
-        : 'مقاومت معتبر پیش از شکست برای این سناریو شناسایی نشد.',
-    zone: breakoutResistance ? { lower: breakoutResistance.lower, upper: breakoutResistance.upper, touches: breakoutResistance.touches } : null,
+        ? (breakoutIndex >= 0
+          ? 'شکست سطح مقاومتی شناسایی شده است؛ برای ورود باید پولبک موفق و بسته‌شدن صعودی بالای سطح تأیید شود.'
+          : (resistanceConfirmed
+            ? 'مقاومت معتبر شناسایی شده است؛ قیمت ورود برنامه‌ریزی‌شده نمایش داده شده و ابتدا باید بسته‌شدن بالای مقاومت و سپس پولبک موفق رخ دهد.'
+            : 'یک سقف نوسانی به‌عنوان مقاومت احتمالی شناسایی شده است؛ سطح و قیمت‌های برنامه‌ریزی‌شده نمایش داده می‌شوند، اما پیش از شکست و تأیید پولبک، سیگنال خرید صادر نمی‌شود.'))
+        : 'در تاریخچه قابل بررسی، سطح مقاومتی قابل اتکایی شناسایی نشد.',
+    zone: breakoutResistance ? { lower: breakoutResistance.lower, upper: breakoutResistance.upper, touches: breakoutResistance.touches, confirmed: resistanceConfirmed } : null,
   });
 
   const ema20 = first(result.indicators?.ema20, result.indicators?.sma20);
