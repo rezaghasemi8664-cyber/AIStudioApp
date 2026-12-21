@@ -5,7 +5,7 @@ interface Props{moduleKey:AdminModuleKey;onComplete:()=>Promise<void>|void}
 interface SecurityPolicy{passwordMinLength:number;requireUppercase:boolean;requireLowercase:boolean;requireNumber:boolean;requireSpecial:boolean;maxLoginAttempts:number;lockoutMinutes:number;sessionMaxAgeHours:number;maxSessionsPerUser:number}
 interface SystemSettings{siteName:string;defaultLanguage:'fa'|'en';timezone:string;defaultTheme:'system'|'light'|'dark';enableNotifications:boolean;enableRegistration:boolean}
 interface MaintenancePolicy{enabled:boolean;message:string;allowAdmins:boolean}
-interface SecurityEvent{id:number;action:string;moduleKey:string;statusCode:number;createdAt:string;ipAddress?:string|null}
+interface SecurityEvent{id:string;action:string;moduleKey:string;statusCode:number;createdAt:string;ipAddress?:string|null}
 interface SecurityOverview{overall:'healthy'|'warning';checkedAt:string;metrics:{activeUsers:number;sessions:number;activeApiKeys:number;revokedApiKeys:number;roles:number;auditEvents24h:number};policy:SecurityPolicy;warnings:{level:'info'|'warning';code:string;message:string}[];securityEvents:SecurityEvent[]}
 const DEFAULT_SECURITY:SecurityPolicy={passwordMinLength:8,requireUppercase:true,requireLowercase:true,requireNumber:true,requireSpecial:false,maxLoginAttempts:20,lockoutMinutes:15,sessionMaxAgeHours:24,maxSessionsPerUser:5};
 const DEFAULT_SETTINGS:SystemSettings={siteName:'تحلیلگر هوشمند بورس رونیا',defaultLanguage:'fa',timezone:'Asia/Tehran',defaultTheme:'system',enableNotifications:true,enableRegistration:true};
