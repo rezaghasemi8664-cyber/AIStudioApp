@@ -113,6 +113,11 @@ type UnifiedAnalysisResult = AnalysisResult & {
   stopLoss?: number | null;
   currentPriceStopLoss?: number | null;
   currentPriceRiskReward?: number | null;
+  entryScenarioAssessment?: {
+    technicalConfirmedScenarioCount?: number;
+    entryAllowedScenarioCount?: number;
+    status?: 'entry_allowed' | 'confirmed_but_blocked' | 'awaiting_confirmation';
+  };
 
   // Deterministic technical-analysis metadata
   dataQuality?: unknown;
