@@ -317,6 +317,7 @@ try {
 // ═══════════════════════════════════════════════════════════════════
 try {
   const rateLimit = require('express-rate-limit');
+  const { isAdminRequest } = require('./utils/adminRequestBypass.cjs');
   const rateLimitWindow = env.RATE_LIMIT_WINDOW || parseInt(process.env.RATE_LIMIT_WINDOW, 10) || 60000;
   const rateLimitMax = env.RATE_LIMIT_MAX || parseInt(process.env.RATE_LIMIT_MAX, 10) || 100;
 
@@ -340,13 +341,11 @@ try {
     keyGenerator: function (req) {
       return req.ip || req.connection.remoteAddress || 'unknown';
     },
-    skip: function (req) {
-  const ip = req.ip || req.connection.remoteAddress || '';
-  return rateLimitSkipPaths.has(req.path) ||
-    ip === '127.0.0.1' ||
-    ip === '::1' ||
-    ip === '::ffff:127.0.0.1';
-},
+    skip: async function (req) {
+    const ip = req.ip || req.connection.remoteAddress || '';
+    if (rateLimitSkipPaths.has(req.path) || ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return true;
+    return isAdminRequest(req);
+  },
   });
   app.use('/api/', apiLimiter);
 

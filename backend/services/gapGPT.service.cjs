@@ -6,6 +6,7 @@ const logger = require('./logger.service.cjs');
 const ontology = require('../config/ontology.cjs');
 const systemPromptModule = require('./prompts/brs.system.prompt.cjs');
 const aiValidatorModule = require('./aiValidator.service.cjs');
+const { isAdminUserId } = require('../utils/adminRequestBypass.cjs');
 
 const systemPrompt =
   typeof systemPromptModule === 'string'
@@ -494,8 +495,11 @@ async function runAnalysis(input, userId) {
     }
 
     if (normalizedUserId) {
-      checkRateLimit(normalizedUserId);
-      pushRateLimitEntry(normalizedUserId);
+      const adminUser = await isAdminUserId(normalizedUserId);
+      if (!adminUser) {
+        checkRateLimit(normalizedUserId);
+        pushRateLimitEntry(normalizedUserId);
+      }
     }
 
     const inputLength = typeof input === 'string' ? input.length : JSON.stringify(input).length;

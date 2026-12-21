@@ -2,6 +2,7 @@
 
 const apiKeyService = require("../services/apiKey.service.cjs");
 const usageService = require("../services/usage.service.cjs");
+const { isAdminUserId } = require('../utils/adminRequestBypass.cjs');
 
 /**
  * API Key Middleware
@@ -100,7 +101,8 @@ module.exports = async function apiKeyMiddleware(req, res, next) {
 
     /* ===================== USAGE LIMIT ===================== */
 
-    const usage = await usageService.checkLimit(apiKey.id);
+    const adminOwner = await isAdminUserId(apiKey.userId);
+    const usage = adminOwner ? { allowed: true, count: 0 } : await usageService.checkLimit(apiKey.id);
 
     if (!usage || usage.allowed !== true) {
       return res.status(429).json({
@@ -116,7 +118,7 @@ module.exports = async function apiKeyMiddleware(req, res, next) {
 
     // ? Safe usage increment (after response)
     res.on("finish", () => {
-      if (res.statusCode < 500) {
+      if (!adminOwner && res.statusCode < 500) {
         usageService.increase(apiKey.id).catch((err) => {
           console.warn(
             "[API_KEY_USAGE_INCREASE_FAILED]",

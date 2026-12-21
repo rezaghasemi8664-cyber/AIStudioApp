@@ -4,7 +4,8 @@ const rateLimit=require('express-rate-limit');
 const router=express.Router();
 const authenticate=require('../middlewares/auth.middleware.cjs');
 const service=require('../services/roniaAssistant.service.cjs');
-const limiter=rateLimit({windowMs:60000,max:30,standardHeaders:true,legacyHeaders:false,message:{success:false,code:'ASSISTANT_RATE_LIMIT',message:'تعداد درخواست‌های دستیار بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید.'}});
+const {isAdminRequest}=require('../utils/adminRequestBypass.cjs');
+const limiter=rateLimit({windowMs:60000,max:30,standardHeaders:true,legacyHeaders:false,skip:(req)=>isAdminRequest(req),message:{success:false,code:'ASSISTANT_RATE_LIMIT',message:'تعداد درخواست‌های دستیار بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید.'}});
 router.post('/query',authenticate,limiter,async(req,res)=>{
  const body=req.body;
  if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.message!=='string')return res.status(400).json({success:false,deterministic:true,code:'INVALID_ASSISTANT_INPUT',message:'متن درخواست باید به‌صورت رشته ارسال شود.'});

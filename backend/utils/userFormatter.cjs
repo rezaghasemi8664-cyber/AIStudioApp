@@ -125,9 +125,11 @@ function formatUser(user, opts) {
   var subscriptionEnd = firstDefined(user.subscriptionEnd, null);
   var subscriptionMonths = toInt(firstDefined(user.subscriptionMonths, 0), 0);
   var subscriptionType = firstDefined(user.subscriptionType, 'free');
+  var roleName = String(role?.name || '').toUpperCase();
+  var isAdminUser = roleName === 'ADMIN' || roleName === 'SUPERADMIN' || Number(user.roleId) === 2;
 
-  var analysisLimit = firstDefined(user.analysisLimit24h, user.analysisLimit, 5);
-  var analysisLimit24h = firstDefined(user.analysisLimit24h, user.analysisLimit, 5);
+  var analysisLimit = isAdminUser ? 0 : firstDefined(user.analysisLimit24h, user.analysisLimit, 5);
+  var analysisLimit24h = isAdminUser ? 0 : firstDefined(user.analysisLimit24h, user.analysisLimit, 5);
   var analysisUsed24h = toInt(firstDefined(user.analysisUsed24h, 0), 0);
 
   var formatted = {
@@ -146,6 +148,7 @@ function formatUser(user, opts) {
     roleId: firstDefined(user.roleId, null),
     roleName: role ? firstDefined(role.name, null) : null,
     roleTitle: role ? firstDefined(role.title, role.name, null) : null,
+    isAdmin: isAdminUser,
     scalping: firstDefined(user.scalping, null),
     createdAt: firstDefined(user.createdAt, null),
     updatedAt: firstDefined(user.updatedAt, null),

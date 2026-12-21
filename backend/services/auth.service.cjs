@@ -22,13 +22,14 @@ function normalizeText(value) {
 
 function resolveRoleName(user) {
   if (!user) return 'USER';
+  const role = user.role || user.Role;
 
-  if (typeof user.role === 'string' && user.role.trim()) {
-    return user.role.trim().toUpperCase();
+  if (typeof role === 'string' && role.trim()) {
+    return role.trim().toUpperCase();
   }
 
-  if (user.role && typeof user.role === 'object' && user.role.name) {
-    return String(user.role.name).trim().toUpperCase();
+  if (role && typeof role === 'object' && role.name) {
+    return String(role.name).trim().toUpperCase();
   }
 
   return 'USER';
@@ -71,7 +72,7 @@ function buildSafeUser(user) {
   if (!user) return null;
 
   const roleName = resolveRoleName(user);
-  const isAdmin = roleName === 'ADMIN';
+  const isAdmin = roleName === 'ADMIN' || roleName === 'SUPERADMIN' || Number(user.roleId) === 2;
   const isGuest = roleName === 'GUEST';
 
   let isSubscriptionActive = false;
@@ -114,7 +115,7 @@ function buildSafeUser(user) {
     isSubscriptionActive,
     subscriptionEnd,
     subscriptionMonths: isAdmin ? 9999 : (user.subscriptionMonths || 0),
-    analysisLimit: isAdmin ? 999999 : (user.analysisLimit || 0),
+    analysisLimit: isAdmin ? 0 : (user.analysisLimit || 0),
     analysisUsed: user.analysisUsed || 0,
     profileImage: user.profileImage || user.avatar || null,
     theme: user.theme || 'system',
