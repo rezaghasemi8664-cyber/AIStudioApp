@@ -28,7 +28,7 @@ export async function getDashboardMarket(): Promise<DashboardData['market']> {
     const equalValue = numberFrom(data, ['equalWeightedValue', 'equalWeightValue', 'equalWeightedIndex', 'indexEqualWeight']);
     const equalChange = numberFrom(data, ['equalWeightedChangeValue', 'equalWeightChangeValue', 'equalWeightedChange', 'indexEqualWeightChange'], 0) ?? 0;
     const equalPercent = numberFrom(data, ['equalWeightedChangePercent', 'equalWeightChangePercent', 'equalChangePercent'], 0) ?? 0;
-    const isMarketOpen = typeof data.isMarketOpen === 'boolean' ? data.isMarketOpen : (() => { const status = String(data.marketStatus ?? data.state ?? '').trim().toLowerCase(); if (!status) return false; return ['open', 'opened', 'باز', 'باز است', 'بازار باز'].some(token => status.includes(token)); })();
+    const isMarketOpen = typeof data.isMarketOpen === 'boolean' ? data.isMarketOpen : (() => { const status = String(data.marketStatus ?? data.state ?? '').trim().toLowerCase(); if (!status) return true; return ['open', 'opened', 'باز', 'باز است', 'بازار باز'].some(token => status.includes(token)); })();
     const indices: DashboardMarketIndex[] = [{ name: 'شاخص کل', value, changeValue, changePercent, isMarketOpen }];
     if (equalValue !== null) indices.push({ name: 'شاخص هم‌وزن', value: equalValue, changeValue: equalChange, changePercent: equalPercent, isMarketOpen });
     return { updatedAt: new Date().toISOString(), indices, totalValue: numberFrom(data, ['totalValue', 'marketValue', 'tradeValue', 'valueTraded']), totalVolume: numberFrom(data, ['totalVolume', 'volume', 'tradeVolume']), totalTrades: numberFrom(data, ['totalTrades', 'trades', 'tradeCount']) };
