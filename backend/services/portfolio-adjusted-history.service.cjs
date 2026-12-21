@@ -117,7 +117,7 @@ async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, market
   }
 
   try {
-    const response = await brsService.getAdjustedDailyCandlestick(normalizedSymbol, 0, { strict: true });
+    const response = await brsService.getAdjustedDailyCandlestick(normalizedSymbol, 0, { strict: true, cache: false });
     const candles = mapAdjustedResponse(response, normalizedSymbol, marketDate, includeMarketDate);
     const stageRows = candles.map(candle => ({ runDate: marketDate, ...candle }));
     const stateData = syncStateData(normalizedSymbol, marketDate, 'STAGED', candles, false);
@@ -134,7 +134,7 @@ async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, market
         create: stateData,
         update: stateData
       });
-    });
+    }, { maxWait: 10000, timeout: 30000 });
     return { symbol: normalizedSymbol, status: 'STAGED', candles: candles.length };
   } catch (error) {
     const existingRows = await prisma.marketDailyAdjusted.findMany({
@@ -180,7 +180,7 @@ async function commitStagedSymbol(prisma, symbol, runDate) {
       create: stateData,
       update: stateData
     });
-  });
+  }, { maxWait: 10000, timeout: 60000 });
   return { symbol, status: 'COMPLETE', candles: stagedRows.length };
 }
 
