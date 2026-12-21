@@ -303,8 +303,8 @@ function deriveMultiLevels(candles,result){
  const entryPoints=entries.map((x,i)=>({price:x.price,zone:x.zone?{lower:x.zone.lower,upper:x.zone.upper,touches:x.zone.touches}:null,reason:x.zone?(i===0?'نزدیک‌ترین ناحیه حمایت حاصل از کف‌های نوسانی تأییدشده':'ورود پله‌ای در ناحیه حمایت مستقل بعدی'):'میانگین متحرک؛ فقط در صورت واکنش مثبت قیمت، نه حمایت تأییدشده'}));
  const candidates=[];for(const z of resistances){const price=num(z.price);if(price!==null&&price>current*1.005)candidates.push({price:Math.round(price),reason:'ناحیه مقاومت حاصل از سقف‌های نوسانی تأییدشده',zone:{lower:z.lower,upper:z.upper,touches:z.touches}});}
  for(const n of [1.5,2.5,3.5,4.5])candidates.push({price:Math.round(current+atrValue*n),reason:'هدف توسعه‌یافته بر اساس دامنه نوسان ATR',zone:null});
- candidates.sort((a,b)=>a.price-b.price);const targetDetails=[];for(const x of candidates){if(targetDetails.some(y=>Math.abs(y.price-x.price)<gap))continue;targetDetails.push(x);if(targetDetails.length===3)break;}
- const targets={};targetDetails.forEach((x,i)=>targets['target'+(i+1)]=x.price);return{entryPoints,targets,targetDetails};
+ candidates.sort((a,b)=>a.price-b.price);const targetCandidates=[];for(const x of candidates){if(targetCandidates.some(y=>Math.abs(y.price-x.price)<gap))continue;targetCandidates.push(x);}
+ const targetDetails=targetCandidates.slice(0,3);const targets={};targetDetails.forEach((x,i)=>targets['target'+(i+1)]=x.price);return{entryPoints,targets,targetDetails,targetCandidates};
 }
 function assessExecutableEntry(plan, executionPrice, minimumRiskReward = 1.5) {
   const entry = num(executionPrice);
@@ -331,8 +331,14 @@ function buildSignals(result, candles) {
   const supports = Array.isArray(result.supportResistance?.supportZones) ? result.supportResistance.supportZones : [];
   const resistances = Array.isArray(result.supportResistance?.resistanceZones) ? result.supportResistance.resistanceZones : [];
   const entries = levels.entryPoints || [];
-  const targets = levels.targetDetails || [];
+  const targets = levels.targetCandidates || levels.targetDetails || [];
   const firstTargetAbove = (price) => targets.find(x => num(x.price) !== null && num(x.price) > price)?.price ?? (atr && price ? Math.round(price + atr * 2) : null);
+  const targetForRisk = (price, stop, minimumRiskReward = 1.5) => {
+    const entry = num(price), loss = num(stop);
+    if (entry === null || loss === null || loss <= 0 || loss >= entry) return firstTargetAbove(entry);
+    const required = entry + (entry - loss) * minimumRiskReward;
+    return targets.find(x => num(x.price) !== null && num(x.price) >= required)?.price ?? null;
+  };
   const makePlan = ({ type, title, entry, stop, target, trigger, reason, zone = null }) => {
     // Number(null) is 0 in JavaScript; preserve absent plan levels as null.
     const e = entry == null || entry === '' ? null : num(entry);
@@ -363,7 +369,7 @@ function buildSignals(result, candles) {
   const supportStop = supportLower !== null && supportLower > 0
     ? Math.round(supportLower - Math.max(atr * 0.5, supportLower * 0.01))
     : (supportPrice && atr ? Math.round(supportPrice - atr * 1.5) : null);
-  const supportTarget = supportPrice !== null ? firstTargetAbove(supportPrice) : null;
+  const supportTarget = supportPrice !== null ? targetForRisk(supportPrice, supportStop) : null;
   const latest = candles[candles.length - 1] || {};
   const prior = candles[candles.length - 2] || {};
   const supportUpper = num(supportZone?.upper) ?? supportPrice;
@@ -384,47 +390,32 @@ function buildSignals(result, candles) {
     zone: supportZone,
   });
 
-  // Build the reference resistance only from candles that precede the recent
-  // breakout/retest window. This prevents the post-breakout price from
-  // filtering the broken resistance out of the candidate list.
+  // Build resistance levels from the pre-retest history, then search every
+  // completed candle for the breakout. This retains a broken pivot even when
+  // the breakout happened many candles before the latest retest.
   const referenceCandles = candles.slice(0, -3);
-  const referenceClose = num(referenceCandles[referenceCandles.length - 1]?.close);
-  const referenceLevels = referenceCandles.length >= 10
-    ? technical.supportResistance(referenceCandles, 60, { atr })
-    : { resistanceZones: [] };
-  const breakoutResistance = (referenceLevels.resistanceZones || [])
-    .map(z => ({ ...z, price: num(z.price) }))
-    .filter(z => z.price !== null && referenceClose !== null && z.price > referenceClose)
-    .sort((x, y) => x.price - y.price)[0] || null;
+  const referenceLevels = referenceCandles.length >= 10 ? technical.supportResistance(referenceCandles, 60, { atr }) : { resistanceZones: [] };
+  const breakoutCandidates = (referenceLevels.resistanceZones || []).map(z => ({ ...z, price: num(z.price) }))
+    .filter(z => z.price !== null && z.price > 0).map(zone => {
+      let index = -1;
+      for (let i = 1; i < candles.length - 1; i += 1) if (num(candles[i - 1]?.close) <= zone.price && num(candles[i]?.close) > zone.price) index = i;
+      return { ...zone, breakoutIndex: index };
+    }).filter(z => z.breakoutIndex >= 0).sort((a, b) => b.breakoutIndex - a.breakoutIndex || a.price - b.price);
+  const breakoutResistance = breakoutCandidates[0] || null;
   const breakoutLevel = breakoutResistance?.price ?? null;
-  let breakoutIndex = -1;
-  let retestConfirmed = false;
-  if (breakoutLevel !== null && candles.length >= 3) {
-    const firstCandidate = Math.max(1, candles.length - 3);
-    for (let i = firstCandidate; i < candles.length - 1; i += 1) {
-      const before = candles[i - 1];
-      const breakout = candles[i];
-      if (num(before.close) <= breakoutLevel && num(breakout.close) > breakoutLevel) {
-        breakoutIndex = i;
-      }
-    }
-    const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
-    const latestAfterBreakout = breakoutIndex >= 0 && breakoutIndex < candles.length - 1;
-    retestConfirmed = Boolean(latestAfterBreakout &&
-      num(breakoutCandle?.close) > breakoutLevel &&
-      num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 &&
-      num(latest.close) !== null && num(latest.close) > breakoutLevel &&
-      num(latest.close) > num(latest.open) &&
-      // No intervening close may invalidate the breakout.
-      candles.slice(breakoutIndex + 1, -1).every(c => num(c.close) > breakoutLevel));
-  }
+  const breakoutIndex = breakoutResistance?.breakoutIndex ?? -1;
+  const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
+  const retestConfirmed = Boolean(breakoutIndex >= 0 && num(breakoutCandle?.close) > breakoutLevel &&
+    num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 && num(latest.close) !== null &&
+    num(latest.close) > breakoutLevel && num(latest.close) > num(latest.open) &&
+    candles.slice(breakoutIndex + 1, -1).every(c => num(c.close) > breakoutLevel));
   const breakoutEntry = breakoutLevel !== null && atr !== null
     ? (retestConfirmed ? Math.round(current) : Math.round(breakoutLevel + atr * 0.15))
     : null;
   const breakoutStop = breakoutLevel !== null && atr !== null
     ? Math.round(breakoutLevel - atr * 0.35)
     : null;
-  const breakoutTarget = breakoutEntry !== null ? firstTargetAbove(breakoutEntry) : null;
+  const breakoutTarget = breakoutEntry !== null ? targetForRisk(breakoutEntry, breakoutStop) : null;
   const breakoutPlan = makePlan({
     type: 'breakout_retest', title: 'خرید پس از شکست مقاومت',
     entry: breakoutEntry, stop: breakoutStop, target: breakoutTarget,
@@ -443,7 +434,7 @@ function buildSignals(result, candles) {
   const continuationStop = current !== null && atr !== null
     ? Math.round(Math.max(current - atr * 1.5, (ema20 !== null && ema20 < current ? ema20 - atr * 0.25 : current - atr * 1.5)))
     : null;
-  const continuationTarget = current !== null ? firstTargetAbove(current) : null;
+  const continuationTarget = current !== null ? targetForRisk(current, continuationStop) : null;
   const continuationConfirmed = current !== null && ema20 !== null && current > ema20 &&
     num(latest.close) !== null && num(prior.close) !== null && num(latest.close) > num(prior.close) &&
     (sma50 === null || ema20 >= sma50) &&
@@ -493,7 +484,7 @@ function buildSignals(result, candles) {
   const currentStop = current !== null && atr !== null
     ? Math.round(Math.max(current - atr * 1.5, (ema20 !== null && ema20 < current ? ema20 - atr * 0.25 : current - atr * 1.5)))
     : null;
-  const currentTarget = current !== null ? firstTargetAbove(current) : null;
+  const currentTarget = current !== null ? targetForRisk(current, currentStop) : null;
   const currentRisk = current !== null && currentStop !== null ? current - currentStop : null;
   const currentReward = currentTarget !== null && current !== null ? currentTarget - current : null;
   const currentPriceRiskReward = currentRisk > 0 && currentReward > 0
@@ -507,7 +498,7 @@ function buildSignals(result, candles) {
     riskWarnings.push('نسبت سود به زیان سناریوی خرید روی حمایت کمتر از حداقل ۱٫۵ است.');
   }
   if (entryStatus === 'broken') riskWarnings.push('قیمت فعلی به زیر کف محدوده حمایت شکسته است؛ تا بازپس‌گیری محدوده و تأیید حمایت، ورود مجاز نیست.');
-  if (entryStatus === 'too_far') riskWarnings.push('قیمت فعلی از محدوده خرید روی حمایت دور شده است؛ این موضوع به‌تنهایی سناریوی شکست یا ادامه روند را رد نمی‌کند.');
+  if (entryStatus === 'too_far') riskWarnings.push('قیمت فعلی از محدوده خرید روی حمایت دور شده است؛ تعقیب قیمت بدون تأیید مستقل سناریوی شکست یا ادامه روند توصیه نمی‌شود.');
   if (currentPriceRiskReward === null || currentPriceRiskReward < 1.5) riskWarnings.push('نسبت سود به زیان خرید در قیمت جاری کمتر از حداقل ۱٫۵ است؛ برای خرید در نرخ جاری باید منتظر اصلاح حد ضرر/هدف یا تأیید سناریوی مناسب ماند.');
 
   const exitPoints = (levels.targetDetails || []).map((x, i) => ({
@@ -520,6 +511,8 @@ function buildSignals(result, candles) {
     riskReward, riskAmount: legacyRisk, rewardAmount: legacyReward,
     currentPriceStopLoss: currentStop, currentPriceTarget: currentTarget,
     currentPriceRiskReward, entryStatus, entryDistancePercent, entryDistanceLimit,
+    rsi: num(result.indicators?.rsi),
+    atrPercent: current > 0 && atr !== null ? Number((atr / current * 100).toFixed(2)) : null,
     riskWarnings,
   };
 }
@@ -533,17 +526,20 @@ function formatNumber(value, digits = 2) {
   return n === null ? 'نامشخص' : n.toLocaleString('fa-IR', { maximumFractionDigits: digits });
 }
 
-function buildAdvancedTechnicalExplanation(result, candles) {
+function buildAdvancedTechnicalExplanation(result, candles, liveCurrentPrice = null) {
   const indicators = result?.indicators || {};
-  const current = num(result?.currentPrice) ?? num(candles?.[candles.length - 1]?.close);
+  const completedClose = num(candles?.[candles.length - 1]?.close);
+  const livePrice = num(liveCurrentPrice);
+  const comparisonPrice = completedClose ?? livePrice;
   const lines = ['تحلیل تکنیکال نمودار', ''];
 
-  if (current !== null) lines.push(`قیمت فعلی: ${formatPrice(current)}`);
+  if (livePrice !== null) lines.push('قیمت جاری بازار: ' + formatPrice(livePrice));
+  if (completedClose !== null) lines.push('آخرین قیمت پایانی کندل معتبر: ' + formatPrice(completedClose));
 
   const movingParts = [];
   for (const [label, value] of [['SMA20', indicators.sma20], ['SMA50', indicators.sma50], ['EMA20', indicators.ema20], ['EMA50', indicators.ema50]]) {
     const n = num(value);
-    if (n !== null) movingParts.push(`${label}=${formatPrice(n)}${current !== null ? (current > n ? '؛ قیمت بالاتر از میانگین است' : '؛ قیمت پایین‌تر از میانگین است') : ''}`);
+    if (n !== null) movingParts.push(label + '=' + formatPrice(n) + (comparisonPrice !== null ? (comparisonPrice > n ? '؛ قیمت پایانی کندل بالاتر از میانگین است' : '؛ قیمت پایانی کندل پایین‌تر از میانگین است') : ''));
   }
   if (movingParts.length) {
     lines.push('میانگین‌های متحرک');
@@ -590,7 +586,7 @@ function buildAdvancedTechnicalExplanation(result, candles) {
 
   const atr = num(indicators.atr14);
   if (atr !== null) {
-    const pct = current && current > 0 ? (atr / current) * 100 : null;
+    const pct = comparisonPrice && comparisonPrice > 0 ? (atr / comparisonPrice) * 100 : null;
     lines.push('نوسان‌پذیری (ATR)');
     lines.push(`• ATR(14): ${formatPrice(atr)}`);
     if (pct !== null) lines.push(`• نسبت ATR به قیمت: حدود ${formatNumber(pct)}٪`);
@@ -700,6 +696,8 @@ function buildOverallRiskAssessment({ technicalScore, fundamentalScore, technica
 
 function buildEntryRiskAssessment(signals = {}) {
   const rr = num(signals.currentPriceRiskReward);
+  const rsi = num(signals.rsi);
+  const atrPercent = num(signals.atrPercent);
   const status = signals.entryStatus;
   const distance = num(signals.entryDistancePercent);
   const limit = num(signals.entryDistanceLimit);
@@ -755,6 +753,10 @@ function buildEntryRiskAssessment(signals = {}) {
   if (bestEligible && rr !== null && rr >= 1.5) level = 'کم';
   else if (!bestEligible && (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1))) level = 'زیاد';
   else if (!bestEligible && status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
+  if (rsi !== null && rsi >= 80) { reasons.push({ title: 'اشباع خرید شدید', description: 'RSI به ۸۰ یا بالاتر رسیده است؛ احتمال اصلاح یا برگشت در ورود تعقیبی افزایش می‌یابد.', value: rsi, severity: 'high' }); level = 'زیاد'; }
+  else if (rsi !== null && rsi >= 70) { reasons.push({ title: 'ورود در محدوده اشباع خرید', description: 'RSI بالاتر از ۷۰ است؛ ورود پس از اصلاح یا تثبیت و تأیید مجدد بررسی شود.', value: rsi, severity: 'medium' }); if (level === 'کم') level = 'متوسط'; }
+  if (atrPercent !== null && atrPercent >= 6) { reasons.push({ title: 'نوسان‌پذیری روزانه بالا', description: 'نسبت ATR به قیمت ۶٪ یا بیشتر است؛ دامنه نوسان و احتمال فعال‌شدن حد ضرر کوتاه‌مدت بالاست.', value: atrPercent, severity: 'high' }); level = 'زیاد'; }
+  else if (atrPercent !== null && atrPercent >= 4) { reasons.push({ title: 'نوسان‌پذیری بالاتر از معمول', description: 'نسبت ATR به قیمت حداقل ۴٪ است؛ اندازه موقعیت و فاصله حد ضرر باید با دامنه نوسان هماهنگ شود.', value: atrPercent, severity: 'medium' }); if (level === 'کم') level = 'متوسط'; }
   return { level, reasons };
 }
 function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
@@ -896,7 +898,7 @@ async function analyzeStock(params = {}) {
   const technicalScore = num(result.score) ?? 0;
   const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
-  const advancedTechnicalExplanation = buildAdvancedTechnicalExplanation(result, data.candles);
+  const advancedTechnicalExplanation = buildAdvancedTechnicalExplanation(result, data.candles, marketData.currentPrice);
   const summary = [
     `جمع‌بندی نهایی نماد بر اساس ${decision.decisionBasis} انجام شد.`,
     `پیشنهاد نهایی: ${decision.recommendationFa}؛ امتیاز ترکیبی: ${formatNumber(decision.compositeScore, 0)} از ۱۰۰.`,
@@ -986,4 +988,4 @@ async function analyzeStock(params = {}) {
   };
 }
 
-module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry };
+module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation };

@@ -63,7 +63,7 @@ describe('deterministic price levels', () => {
     }, candles);
     expect(result.entryStatus).toBe('too_far');
     expect(result.entryDistancePercent).toBeGreaterThan(result.entryDistanceLimit);
-    expect(result.currentPriceRiskReward).toBeLessThan(1.5);
+    expect(result.currentPriceRiskReward).toBeGreaterThanOrEqual(1.5);
     expect(result.riskWarnings.some(x => x.includes('تعقیب قیمت'))).toBe(true);
   });
 });
