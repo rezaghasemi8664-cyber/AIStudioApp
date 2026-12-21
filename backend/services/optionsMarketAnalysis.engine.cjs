@@ -78,7 +78,12 @@ function analyzeRegime(market) {
   // High-risk is not an automatic ban on both directions. Each contract still
   // needs a confirmed matching underlying trend and all execution/risk gates.
   const allowPut = regime==='bearish' || regime==='neutral' || (regime==='high-risk' && (overall<0 || equal<0) && breadth<.60);
-  const allowCall = regime==='bullish' || regime==='neutral' || (regime==='high-risk' && ((overall<=-1.5 && equal>-.5) || (equal<=-1.5 && overall>-.5)) && breadth>=.65);
+  // In a high-risk tape, permit selective Calls only when breadth is not collapsing,
+  // the equal-weight index is relatively resilient, and the headline index is not
+  // in an extreme drawdown. Per-contract trend, entry timing, liquidity and R/R
+  // gates remain mandatory below.
+  const selectiveCallWindow = regime==='high-risk' && breadth>=.50 && equal>-.75 && overall> -2.25;
+  const allowCall = regime==='bullish' || regime==='neutral' || selectiveCallWindow;
   const reasons=['تغییر شاخص کل '+overall.toFixed(2)+'٪','تغییر شاخص هم‌وزن '+equal.toFixed(2)+'٪','نسبت نمادهای مثبت '+(breadth*100).toFixed(1)+'٪'];
   if(regime==='high-risk') reasons.push('بازار پرریسک است؛ فقط قراردادهای هم‌جهت با روند مستقل نماد پایه و دارای نسبت سود به زیان معتبر قابل تأییدند');
   return {regime,breadth,overallChange:overall,equalChange:equal,allowCall,allowPut,reasons};
@@ -119,6 +124,13 @@ function analyzeUnderlying(rows) {
   const rsi = losses === 0 ? 100 : 100 - (100 / (1 + gains / losses));
   const ret5 = (last / prev5 - 1) * 100;
   const ret20 = (last / prev20 - 1) * 100;
+  const trueRanges = [];
+  for (let i = Math.max(1, candles.length - 14); i < candles.length; i++) {
+    const current = candles[i];
+    const previousClose = candles[i - 1].close;
+    trueRanges.push(Math.max(current.high - current.low, Math.abs(current.high - previousClose), Math.abs(current.low - previousClose)));
+  }
+  const atr14 = trueRanges.length ? trueRanges.reduce((sum, value) => sum + value, 0) / trueRanges.length : null;
 
   const recentStructure = candles.slice(-10);
   const priorStructure = candles.slice(-20, -10);
@@ -177,15 +189,18 @@ function analyzeUnderlying(rows) {
     `تأیید روند: صعودی ${bullishScore}/${availableSignals}، نزولی ${bearishScore}/${availableSignals}`
   ];
   if (sma50 !== null) reasons.push(sma20 >= sma50 ? 'میانگین ۲۰ بالاتر از میانگین ۵۰ کندل است' : 'میانگین ۲۰ پایین‌تر از میانگین ۵۰ کندل است');
-  if (rsi >= 78) reasons.push('اشباع خرید شدید؛ ورود Call بدون اصلاح/تأیید رد می‌شود');
-  if (rsi <= 22) reasons.push('اشباع فروش شدید؛ ورود Put بدون تأیید برگشت رد می‌شود');
+  const callEntryTimingBlocked = rsi >= 85 || (rsi >= 78 && ret5 > 0);
+  const putEntryTimingBlocked = rsi <= 15 || (rsi <= 22 && ret5 < 0);
+  if (callEntryTimingBlocked) reasons.push('شتاب کوتاه‌مدت در محدوده اشباع خرید است؛ ورود Call تا اصلاح یا تأیید مجدد متوقف شد');
+  if (putEntryTimingBlocked) reasons.push('شتاب کوتاه‌مدت در محدوده اشباع فروش است؛ ورود Put تا برگشت یا تأیید مجدد متوقف شد');
   if (direction === 'none') reasons.push('تعداد تأییدهای مستقل برای تعیین جهت روند کافی نیست');
   return {
     trend, direction, trendScore, bullishScore, bearishScore, availableSignals,
     lastPrice: last, sma20, sma50, sma20SlopePercent,
-    support20, resistance20, return5d: ret5, return20d: ret20, rsi,
+    support20, resistance20, atr14, return5d: ret5, return20d: ret20, rsi,
     higherHighs, higherLows, lowerHighs, lowerLows,
-    reasons, overbought: rsi >= 78, oversold: rsi <= 22
+    reasons, overbought: rsi >= 78, oversold: rsi <= 22,
+    callEntryTimingBlocked, putEntryTimingBlocked
   };
 }
 function analyzeContracts(contracts, context={}) {
@@ -214,14 +229,25 @@ function analyzeContracts(contracts, context={}) {
     if(kind==='call'&&!regime.allowCall)reasons.push('رژیم کلی بازار از Call پشتیبانی نمی‌کند');
     if(kind==='put'&&!regime.allowPut)reasons.push('رژیم کلی بازار از Put پشتیبانی نمی‌کند');
     if(underlying.direction!==kind)reasons.push('جهت قرارداد با روند نماد پایه همسو نیست');
-    if(kind==='call'&&underlying.overbought)reasons.push('نماد پایه در محدوده اشباع خرید است');
-    if(kind==='put'&&underlying.oversold)reasons.push('نماد پایه در محدوده اشباع فروش است');
+    if(kind==='call'&&underlying.callEntryTimingBlocked)reasons.push('شتاب کوتاه‌مدت نماد پایه برای ورود Call بیش از حد کشیده شده است');
+    if(kind==='put'&&underlying.putEntryTimingBlocked)reasons.push('شتاب کوتاه‌مدت نماد پایه برای ورود Put بیش از حد کشیده شده است');
     const volume=Math.max(0,n(first(c,['tradedVolume','tvol','volume','qTotTran5J']))||0),oi=Math.max(0,n(first(c,['openInterest','interest_open','interestOpen','OI']))||0);
     if(volume===0&&oi===0)reasons.push('حجم و موقعیت باز هر دو صفر/ناموجودند');
     const valid=spot>0&&spotConsistencyStatus==='consistent'&&strike>0&&ask>0&&bid>0&&ask>=bid&&kind&&days!==null&&days>=7&&spread!==null&&spread<=20;
     const midpoint=valid?(ask+bid)/2:null,iv=valid?inferIv(spot,strike,days,midpoint,kind):null,greek=iv===null?null:greeks(spot,strike,days,iv,kind);
     const breakEven=valid?(kind==='call'?strike+ask*(1+feeRate):strike-ask*(1+feeRate)):null;
-    const targetLevel=kind==='call'?underlying.resistance20:underlying.support20;
+    const structuralTarget=kind==='call'?underlying.resistance20:underlying.support20;
+    // When the 20-candle boundary is too close (or already crossed), project a
+    // bounded target from ATR only for a confirmed trend. The R/R and break-even
+    // gates below still decide whether the projection is actionable.
+    const atrMultiple=underlying.trendScore>=5?1.75:1.25;
+    const atrProjection=spot>0&&underlying.atr14>0&&underlying.direction===kind&&underlying.trendScore>=4
+      ? spot+(kind==='call'?1:-1)*underlying.atr14*atrMultiple
+      : null;
+    const targetLevel=Number.isFinite(structuralTarget)
+      ? (kind==='call'?Math.max(structuralTarget,atrProjection??-Infinity):Math.min(structuralTarget,atrProjection??Infinity))
+      : atrProjection;
+    const targetMethod=atrProjection!==null&&(!Number.isFinite(structuralTarget)||(kind==='call'?atrProjection>structuralTarget:atrProjection<structuralTarget))?'atr-projection':'20-candle-structure';
     const stopLevel=kind==='call'
       ? Math.min(n(underlying.sma20) ?? Infinity,n(underlying.support20) ?? Infinity)
       : Math.max(n(underlying.sma20) ?? -Infinity,n(underlying.resistance20) ?? -Infinity);
@@ -247,9 +273,10 @@ function analyzeContracts(contracts, context={}) {
     const liquidity=(Math.min(1,Math.log10(volume+1)/4)*.5)+(Math.min(1,Math.log10(oi+1)/5)*.5);
     const spreadScore=spread===null?0:Math.max(0,1-spread/20),moneyness=valid?Math.max(0,1-Math.abs(spot-strike)/spot/.15):0,timeScore=days===null?0:days<14?.5:days<=60?1:days<=120?.8:.55;
     const qualityScore=Math.round(100*(moneyness*.2+timeScore*.15+liquidity*.25+spreadScore*.2+(iv!==null?.2:0)));
-    const hardRejected=!valid, directionAllowed=valid&&riskReward!==null&&riskReward>=1.5&&regime[`allow${kind==='call'?'Call':'Put'}`]&&underlying.direction===kind&&!underlying.overbought&&!underlying.oversold;
+    const entryTimingBlocked=kind==='call'?underlying.callEntryTimingBlocked:underlying.putEntryTimingBlocked;
+    const hardRejected=!valid, directionAllowed=valid&&riskReward!==null&&riskReward>=1.5&&regime[`allow${kind==='call'?'Call':'Put'}`]&&underlying.direction===kind&&!entryTimingBlocked;
     const status=hardRejected?'rejected':directionAllowed&&reasons.length===0?'eligible':'watch';
-    const result={symbol,baseSymbol:base,kind,days,spot,historyLastPrice,spotDeviationPercent,spotConsistencyStatus,maxSpotDeviationPercent:SPOT_HISTORY_MAX_DEVIATION_PERCENT,spotSource:'shared-market-symbol-lastPrice',strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,targetUnderlyingPrice,stopUnderlyingPrice,targetOptionValue,stopOptionValue,riskAmount,rewardAmount,riskReward,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
+    const result={symbol,baseSymbol:base,kind,days,spot,historyLastPrice,spotDeviationPercent,spotConsistencyStatus,maxSpotDeviationPercent:SPOT_HISTORY_MAX_DEVIATION_PERCENT,spotSource:'shared-market-symbol-lastPrice',strike,entryAsk:ask,exitBid:bid,midpoint,spreadPercent:spread,breakEvenPrice:breakEven,breakEvenMovePercent:breakevenMove,targetUnderlyingPrice,targetMethod,stopUnderlyingPrice,targetOptionValue,stopOptionValue,riskAmount,rewardAmount,riskReward,feeRate,iv:iv===null?null:iv,ivSource:iv===null?'unavailable':'estimated-from-midpoint',greeks:greek,volume,openInterest:oi,underlying,marketRegime:regime,qualityScore,status,reasons};
     (status==='eligible'?accepted:rejected).push(result);
   }
   accepted.sort((a,b)=>b.qualityScore-a.qualityScore);
