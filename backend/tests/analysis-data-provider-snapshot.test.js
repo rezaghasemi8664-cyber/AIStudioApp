@@ -40,7 +40,6 @@ describe('adjusted history alignment diagnostics', () => {
       aligned: true,
     });
   });
-  });
 });
 
 function tehranDateKey(date) {
