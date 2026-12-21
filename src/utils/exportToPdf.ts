@@ -1325,6 +1325,7 @@ function paginateElementNode(
         const headingAndContent = current.cloneNode(true) as HTMLElement;
         headingAndContent.appendChild(elementChild.cloneNode(true));
         headingAndContent.appendChild(firstContentPiece.cloneNode(true));
+        normalizeSplitContainerLayout(source, headingAndContent);
 
         if (
           current.childNodes.length > 0 &&
@@ -1340,6 +1341,7 @@ function paginateElementNode(
         for (const piece of contentPieces.slice(1)) {
           const candidate = current.cloneNode(true) as HTMLElement;
           candidate.appendChild(piece.cloneNode(true));
+          normalizeSplitContainerLayout(source, candidate);
           if (
             current.childNodes.length > 0 &&
             measureNodeHeight(candidate, measureRoot) > maxBodyHeightPx
@@ -1365,6 +1367,7 @@ function paginateElementNode(
     for (const piece of pieces) {
       const candidate = current.cloneNode(true) as HTMLElement;
       candidate.appendChild(piece.cloneNode(true));
+      normalizeSplitContainerLayout(source, candidate);
       const candidateHeight = measureNodeHeight(candidate, measureRoot);
 
       if (current.childNodes.length > 0 && candidateHeight > maxBodyHeightPx) {
