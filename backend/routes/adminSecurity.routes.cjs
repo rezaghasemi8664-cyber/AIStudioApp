@@ -29,7 +29,7 @@ router.get('/security/overview',async(req,res)=>{try{
  if(await prisma.$queryRawUnsafe(`SELECT OBJECT_ID(N'dbo.AdminAuditLog',N'U') AS id`).then(r=>!!r?.[0]?.id)){
    const count=await prisma.$queryRawUnsafe(`SELECT COUNT_BIG(*) AS total FROM dbo.AdminAuditLog WHERE createdAt >= DATEADD(hour,-24,SYSDATETIME())`);
    auditCount=Number(count?.[0]?.total||0);
-   securityEvents=await prisma.$queryRawUnsafe(`SELECT TOP 8 id,action,moduleKey,statusCode,createdAt,ipAddress,detailsJson FROM dbo.AdminAuditLog WHERE statusCode>=400 OR moduleKey IN (N'security',N'sessions',N'api',N'users') ORDER BY id DESC`);
+   securityEvents=(await prisma.$queryRawUnsafe(`SELECT TOP 8 id,action,moduleKey,statusCode,createdAt,ipAddress,detailsJson FROM dbo.AdminAuditLog WHERE statusCode>=400 OR moduleKey IN (N'security',N'sessions',N'api',N'users') ORDER BY id DESC`)).map(event=>({...event,id:String(event.id)}));
  }
  const sessionTotal=Number(sessions?.[0]?.total||0), activeKeyTotal=Number(activeKeys?.[0]?.total||0), revokedKeyTotal=Number(revokedKeys?.[0]?.total||0), activeUserTotal=Number(users?.[0]?.total||0), roleTotal=Number(roles?.[0]?.total||0);
  const warnings=[];
