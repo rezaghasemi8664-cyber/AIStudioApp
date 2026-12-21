@@ -158,6 +158,14 @@ export interface AnalysisMarketData {
   value?: number | null;
   dailyCandle?: OHLCPoint | OHLCPoint[] | null;
   adjustedDailyCandle?: OHLCPoint | OHLCPoint[] | null;
+  adjustedHistoryQuality?: {
+    status?: 'aligned' | 'stale' | 'ahead' | 'unknown' | 'unavailable' | 'no_reference';
+    aligned?: boolean;
+    rawLatestDate?: string | null;
+    adjustedLatestDate?: string | null;
+    rawCount?: number;
+    adjustedCount?: number;
+  } | null;
 
   // priceHistory container (برای fallback کندل تعدیل‌شده)
   priceHistory?: AnalysisPriceHistory | null;
