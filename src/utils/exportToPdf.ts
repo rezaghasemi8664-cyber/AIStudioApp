@@ -1196,6 +1196,43 @@ function splitLeafTextElement(
   return fragments.length > 0 ? fragments : [source.cloneNode(true) as HTMLElement];
 }
 
+function normalizeSplitContainerLayout(source: HTMLElement, fragment: HTMLElement): void {
+  const computed = window.getComputedStyle(source);
+  const display = computed.display;
+  const isMultiColumnGrid =
+    (display === 'grid' || display === 'inline-grid') &&
+    computed.gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length > 1;
+  const isHorizontalFlex =
+    (display === 'flex' || display === 'inline-flex') &&
+    (computed.flexDirection === 'row' || computed.flexDirection === 'row-reverse');
+
+  if (!isMultiColumnGrid && !isHorizontalFlex) return;
+
+  // A fragment containing only part of a multi-column layout must not retain
+  // the original column tracks; otherwise every later fragment is stranded
+  // in one narrow column with the rest of the page left empty.
+  fragment.style.display = 'flex';
+  fragment.style.flexDirection = 'column';
+  fragment.style.flexWrap = 'nowrap';
+  fragment.style.alignItems = 'stretch';
+  fragment.style.justifyContent = 'flex-start';
+  fragment.style.width = '100%';
+  fragment.style.maxWidth = '100%';
+  fragment.style.minWidth = '0';
+  fragment.style.gridTemplateColumns = 'none';
+  fragment.style.columnGap = '0';
+
+  Array.from(fragment.children).forEach((child) => {
+    const element = child as HTMLElement;
+    element.style.boxSizing = 'border-box';
+    element.style.width = '100%';
+    element.style.maxWidth = '100%';
+    element.style.minWidth = '0';
+    element.style.flex = '0 0 auto';
+    element.style.alignSelf = 'stretch';
+  });
+}
+
 function paginateElementNode(
   source: HTMLElement,
   measureRoot: HTMLElement,
@@ -1229,14 +1266,17 @@ function paginateElementNode(
   let current = source.cloneNode(false) as HTMLElement;
   current.innerHTML = '';
   applyExportBlockStyles(current);
+  normalizeSplitContainerLayout(source, current);
 
   const flush = () => {
     if (current.childNodes.length > 0) {
+      normalizeSplitContainerLayout(source, current);
       fragments.push(current);
     }
     current = source.cloneNode(false) as HTMLElement;
     current.innerHTML = '';
     applyExportBlockStyles(current);
+    normalizeSplitContainerLayout(source, current);
   };
   const consumedNodes = new Set<Node>();
 
@@ -1256,6 +1296,7 @@ function paginateElementNode(
       }
 
       current.appendChild(child.cloneNode(true));
+      normalizeSplitContainerLayout(source, current);
       continue;
     }
 
@@ -1284,6 +1325,7 @@ function paginateElementNode(
         const headingAndContent = current.cloneNode(true) as HTMLElement;
         headingAndContent.appendChild(elementChild.cloneNode(true));
         headingAndContent.appendChild(firstContentPiece.cloneNode(true));
+        normalizeSplitContainerLayout(source, headingAndContent);
 
         if (
           current.childNodes.length > 0 &&
@@ -1294,10 +1336,12 @@ function paginateElementNode(
 
         current.appendChild(elementChild.cloneNode(true));
         current.appendChild(firstContentPiece);
+        normalizeSplitContainerLayout(source, current);
 
         for (const piece of contentPieces.slice(1)) {
           const candidate = current.cloneNode(true) as HTMLElement;
           candidate.appendChild(piece.cloneNode(true));
+          normalizeSplitContainerLayout(source, candidate);
           if (
             current.childNodes.length > 0 &&
             measureNodeHeight(candidate, measureRoot) > maxBodyHeightPx
@@ -1305,6 +1349,7 @@ function paginateElementNode(
             flush();
           }
           current.appendChild(piece);
+          normalizeSplitContainerLayout(source, current);
         }
 
         consumedNodes.add(nextElement);
@@ -1322,6 +1367,7 @@ function paginateElementNode(
     for (const piece of pieces) {
       const candidate = current.cloneNode(true) as HTMLElement;
       candidate.appendChild(piece.cloneNode(true));
+      normalizeSplitContainerLayout(source, candidate);
       const candidateHeight = measureNodeHeight(candidate, measureRoot);
 
       if (current.childNodes.length > 0 && candidateHeight > maxBodyHeightPx) {
@@ -1329,10 +1375,12 @@ function paginateElementNode(
       }
 
       current.appendChild(piece);
+      normalizeSplitContainerLayout(source, current);
     }
   }
 
   if (current.childNodes.length > 0) {
+    normalizeSplitContainerLayout(source, current);
     fragments.push(current);
   }
 
