@@ -1036,10 +1036,11 @@ const server = httpServer.listen(PORT, function () {
   console.log('║   Frontend:    ' + (fs.existsSync(frontendPath) ? '✅ SERVING' : '❌ NOT FOUND').padEnd(30) + '║');
   console.log('╚══════════════════════════════════════════════╝');
   console.log('');
+  if (typeof process.send === 'function') process.send('ready');
 });
 
 server.on('error', function (err) {
-  console.error('[FATAL] HTTP server listen error:', err.message);
+  console.error('[FATAL] HTTP server listen error:', err.message, 'pid=' + process.pid, 'NODE_APP_INSTANCE=' + String(process.env.NODE_APP_INSTANCE || '0'));
   if (err && err.code === 'EADDRINUSE') {
     console.error('[FATAL] Port ' + PORT + ' is already in use. This backend instance will exit instead of entering an uncaught-exception shutdown path.');
   }

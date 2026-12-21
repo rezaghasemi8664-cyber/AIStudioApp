@@ -5,6 +5,8 @@ var prisma = require('../config/prisma.cjs');
 
 var cache = {};
 var lastKnownGoodMarketIndex = null;
+var CACHE_MAX_ENTRIES = Math.max(32, parseInt(process.env.BRS_CACHE_MAX_ENTRIES, 10) || 256);
+var CACHE_SWEEP_INTERVAL_MS = Math.max(10000, parseInt(process.env.BRS_CACHE_SWEEP_INTERVAL_MS, 10) || 60000);
 
 var CACHE_TTL = {
   index: 2 * 60 * 1000,
@@ -346,6 +348,37 @@ function isRetryableError(error) {
   );
 }
 
+function sweepExpiredCache(now) {
+  var currentTime = now || Date.now();
+  var keys = Object.keys(cache);
+  var removed = 0;
+  for (var i = 0; i < keys.length; i += 1) {
+    var entry = cache[keys[i]];
+    if (!entry || currentTime - entry.timestamp > entry.ttl) {
+      delete cache[keys[i]];
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+function evictOldestCacheEntry() {
+  var keys = Object.keys(cache);
+  if (!keys.length) return false;
+  var oldestKey = keys[0];
+  var oldestAccess = cache[oldestKey].lastAccessAt || cache[oldestKey].timestamp;
+  for (var i = 1; i < keys.length; i += 1) {
+    var entry = cache[keys[i]];
+    var accessAt = entry.lastAccessAt || entry.timestamp;
+    if (accessAt < oldestAccess) {
+      oldestAccess = accessAt;
+      oldestKey = keys[i];
+    }
+  }
+  delete cache[oldestKey];
+  return true;
+}
+
 function getCacheEntry(key) {
   var entry = cache[key];
   if (!entry) return null;
@@ -355,6 +388,7 @@ function getCacheEntry(key) {
     delete cache[key];
     return null;
   }
+  entry.lastAccessAt = Date.now();
 
   return {
     key: key,
@@ -369,13 +403,24 @@ function getCacheEntry(key) {
 
 function setCache(key, data, ttl, meta) {
   var now = Date.now();
+  sweepExpiredCache(now);
+  if (!Object.prototype.hasOwnProperty.call(cache, key) && Object.keys(cache).length >= CACHE_MAX_ENTRIES) {
+    evictOldestCacheEntry();
+  }
   cache[key] = {
     data: data,
     timestamp: now,
+    lastAccessAt: now,
     ttl: ttl,
     fetchedAt: meta && meta.fetchedAt ? meta.fetchedAt : new Date(now).toISOString()
   };
 }
+
+var cacheSweepTimer = setInterval(function () {
+  var removed = sweepExpiredCache();
+  if (removed > 0) console.log('[BRS SERVICE] Expired cache entries evicted: ' + removed);
+}, CACHE_SWEEP_INTERVAL_MS);
+if (cacheSweepTimer && typeof cacheSweepTimer.unref === 'function') cacheSweepTimer.unref();
 
 function clearCache() {
   var keys = Object.keys(cache);
@@ -1704,8 +1749,9 @@ async function getAdjustedDailyCandlestick(symbol, limit, options) {
   }
 
   var requestedLimit = parseInt(limit, 10) || 0;
+  var cacheEnabled = !(options && options.cache === false);
   var cacheKey = 'candlestick_adj_daily_' + (strictAdjusted ? 'strict_' : '') + symbolClean;
-  var cacheEntry = getCacheEntry(cacheKey);
+  var cacheEntry = cacheEnabled ? getCacheEntry(cacheKey) : null;
 
   if (cacheEntry) {
     var cachedData = requestedLimit > 0 ? cacheEntry.data.slice(0, requestedLimit) : cacheEntry.data;
@@ -1756,7 +1802,7 @@ async function getAdjustedDailyCandlestick(symbol, limit, options) {
       var mapped = rawArray.map(mapAdjustedDailyCandlestickItem).filter(isMeaningfulOHLC);
       // Keep the latest daily candles first so the requested limit covers the current period.
       mapped.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
-      setCache(cacheKey, mapped, CACHE_TTL.candlestick, { fetchedAt: response.transportMeta.fetchedAt });
+      if (cacheEnabled) setCache(cacheKey, mapped, CACHE_TTL.candlestick, { fetchedAt: response.transportMeta.fetchedAt });
 
       var result = requestedLimit > 0 ? mapped.slice(0, requestedLimit) : mapped;
       var liveMeta = buildMeta('candlestick-adjusted-daily', {
@@ -1788,9 +1834,11 @@ async function getAdjustedDailyCandlestick(symbol, limit, options) {
   var historyData = Array.isArray(historyResult && historyResult.data) ? historyResult.data : [];
   var mappedFromHistory = historyData.map(mapAdjustedDailyCandlestickItem).filter(isMeaningfulOHLC);
 
-  setCache(cacheKey, mappedFromHistory, CACHE_TTL.candlestick, {
-    fetchedAt: historyResult && historyResult._meta && historyResult._meta.fetchedAt ? historyResult._meta.fetchedAt : isoNow()
-  });
+  if (cacheEnabled) {
+    setCache(cacheKey, mappedFromHistory, CACHE_TTL.candlestick, {
+      fetchedAt: historyResult && historyResult._meta && historyResult._meta.fetchedAt ? historyResult._meta.fetchedAt : isoNow()
+    });
+  }
 
   var fallbackMeta = buildMeta('candlestick-adjusted-daily', {
     source: 'fallback-history',

@@ -38,7 +38,7 @@ async function getNotifications(req, res) {
     res.json({ success: true, data: items });
   } catch (err) {
     console.error('[NOTIFICATIONS] Get error:', err);
-    res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
+    if (!res.headersSent && !res.writableEnded) res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
   }
 }
 
@@ -60,7 +60,7 @@ async function getUnreadCount(req, res) {
     res.json({ success: true, data: { count: count } });
   } catch (err) {
     console.error('[NOTIFICATIONS] Unread count error:', err);
-    res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
+    if (!res.headersSent && !res.writableEnded) res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
   }
 }
 
@@ -161,7 +161,7 @@ async function createNotification(req, res) {
     });
   } catch (err) {
     console.error('[NOTIFICATIONS] Create error:', err);
-    res.status(500).json({ success: false, message: '\u062e\u0637\u0627\u06cc \u0633\u0631\u0648\u0631', error: err.message });
+    if (!res.headersSent && !res.writableEnded) res.status(500).json({ success: false, message: '\u062e\u0637\u0627\u06cc \u0633\u0631\u0648\u0631', error: err.message });
   }
 }
 // ═══════════════════════════════════════════════════════════════
@@ -193,7 +193,7 @@ async function markAsRead(req, res) {
     res.json({ success: true, message: '\u062E\u0648\u0627\u0646\u062F\u0647 \u0634\u062F' });
   } catch (err) {
     console.error('[NOTIFICATIONS] Mark read error:', err);
-    res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
+    if (!res.headersSent && !res.writableEnded) res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
   }
 }
 
@@ -216,7 +216,7 @@ async function markAllAsRead(req, res) {
     res.json({ success: true, message: '\u0647\u0645\u0647 \u062E\u0648\u0627\u0646\u062F\u0647 \u0634\u062F\u0646\u062F' });
   } catch (err) {
     console.error('[NOTIFICATIONS] Mark all read error:', err);
-    res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
+    if (!res.headersSent && !res.writableEnded) res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
   }
 }
 
@@ -246,7 +246,7 @@ async function deleteNotification(req, res) {
     res.json({ success: true, message: '\u0627\u0639\u0644\u0627\u0646 \u062D\u0630\u0641 \u0634\u062F' });
   } catch (err) {
     console.error('[NOTIFICATIONS] Delete error:', err);
-    res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
+    if (!res.headersSent && !res.writableEnded) res.status(500).json({ success: false, message: '\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631' });
   }
 }
 
