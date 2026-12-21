@@ -25,11 +25,17 @@ const claimAnalysisHandler = async (req, res, next) => {
           analysisUsed24h: true,
           lastAnalysisReset: true,
           roleId: true,
+          Role: { select: { name: true } },
         },
       });
 
       if (!user) {
         return { ok: false, code: 404, message: 'کاربر یافت نشد.' };
+      }
+
+      const roleName = String(user.Role?.name || '').toUpperCase();
+      if (user.roleId === 2 || roleName === 'ADMIN' || roleName === 'SUPERADMIN') {
+        return { ok: true, admin: true, code: 200, remainingCount24h: null };
       }
 
       // قرارداد پیش‌فرض

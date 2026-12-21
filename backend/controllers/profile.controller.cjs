@@ -90,6 +90,8 @@ function formatUser(user) {
   if (!user) return null;
   // FIX: support both Role (schema) and role (legacy)
   var userRole = user.Role || user.role || null;
+  var roleName = String(userRole?.name || '').toUpperCase();
+  var isAdmin = roleName === 'ADMIN' || roleName === 'SUPERADMIN' || user.roleId === 2;
 
   var firstName = user.firstName || '';
   var lastName = user.lastName || '';
@@ -123,16 +125,16 @@ function formatUser(user) {
     roleName: userRole ? userRole.name : 'USER',
     roleTitle: userRole ? (userRole.title || userRole.name) : 'USER',
     roleId: user.roleId,
-    isAdmin: (userRole ? userRole.name === 'ADMIN' : false) || user.roleId === 2,
+    isAdmin: isAdmin,
     subscriptionStart: user.subscriptionStart || null,
     subscriptionEnd: user.subscriptionEnd || null,
     subscriptionDays: calcSubscriptionDurationDays(user.subscriptionStart, user.subscriptionEnd, user.subscriptionMonths),
     subscriptionMonths: user.subscriptionMonths || 0,
     subscriptionType: user.subscriptionType || null,
-    analysisLimit: user.analysisLimit24h || user.analysisLimit || 0,
-    analysisLimit24h: user.analysisLimit24h || user.analysisLimit || 0,
+    analysisLimit: isAdmin ? 0 : (user.analysisLimit24h || user.analysisLimit || 0),
+    analysisLimit24h: isAdmin ? 0 : (user.analysisLimit24h || user.analysisLimit || 0),
     remainingDays: remainingDays,
-    isSubscriptionActive: remainingDays > 0,
+    isSubscriptionActive: isAdmin || remainingDays > 0,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

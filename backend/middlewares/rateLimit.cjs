@@ -1,6 +1,7 @@
 "use strict";
 
 const rateLimit = require("express-rate-limit");
+const { isAdminRequest } = require('../utils/adminRequestBypass.cjs');
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -8,10 +9,11 @@ const limiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req.ip || req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || "unknown",
-  skip: (req) => {
+  skip: async (req) => {
     if (!req || req.method === "OPTIONS") return true;
     const path = req.path || "";
-    return path.startsWith("/auth/") || path === "/health";
+    if (path.startsWith("/auth/") || path === "/health") return true;
+    return isAdminRequest(req);
   },
   handler: (req, res) => {
     if (!res || typeof res.status !== "function" || res.headersSent) return;
