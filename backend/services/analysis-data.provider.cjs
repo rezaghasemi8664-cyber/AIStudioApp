@@ -578,7 +578,13 @@ async function getMarketData(symbol, options) {
       onSupplement: function () { historySupplementAttempted = true; }
     }),
     sharedMarket.getAdjustedSymbolHistory(symbolClean, historyCount),
-    suppliedFundamental || getFundamentalData(symbolClean)
+    suppliedFundamental || getFundamentalData(symbolClean),
+    // Read the persisted OHLC row for the current Tehran session. The live
+    // AllSymbols quote may carry a stale date and must not be used to date a candle.
+    prisma.marketDaily.findFirst({
+      where: { symbol: symbolClean, date: marketDate },
+      orderBy: { date: 'desc' }
+    })
   ]);
 
   var marketResult = results[0];
@@ -616,6 +622,17 @@ async function getMarketData(symbol, options) {
     history: history,
     candles: candles,
     adjustedDailyCandles: adjustedDailyCandles,
+    currentSessionCandle: results[4] ? {
+      date: results[4].date,
+      open: Number(results[4].open),
+      high: Number(results[4].high),
+      low: Number(results[4].low),
+      close: Number(results[4].close),
+      volume: Number(results[4].volume || 0),
+      value: results[4].value == null ? null : Number(results[4].value),
+      tradeCount: Number(results[4].trades || 0),
+      source: 'MarketDaily'
+    } : null,
     adjustedHistoryQuality: adjustedHistoryQuality,
     fundamental: fundamentalResult.data,
     fundamentalAnalysis: fundamentalAnalysis,
