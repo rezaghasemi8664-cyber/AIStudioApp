@@ -201,6 +201,7 @@ function buildMarketData(data) {
   // live "today" candle for the result chart whenever the live quote belongs
   // to a newer trading day. This makes the displayed current price come from
   // the live BRS quote, not from a stale historical close.
+  const currentSessionCandle = data.currentSessionCandle || null;
   const liveDate = String(market.date || '').trim();
   const historicalLastDate = String(latest?.date || '').trim();
   const liveOpen = first(market.open, market.openingPrice, market.price?.open);
@@ -225,6 +226,7 @@ function buildMarketData(data) {
     : null;
 
   const displayCandles = liveCandle ? [...candles, liveCandle] : candles;
+  const resolvedDailyCandle = currentSessionCandle || displayCandles[displayCandles.length - 1] || latest;
   const adjusted = Array.isArray(data.adjustedDailyCandles) && data.adjustedDailyCandles.length ? data.adjustedDailyCandles : candles;
 
   return {
@@ -246,20 +248,20 @@ function buildMarketData(data) {
     legalMoneyFlowEstimated: moneyFlow.legal.estimated,
     dailyCandles: displayCandles,
     adjustedDailyCandles: adjusted,
-    dailyCandle: displayCandles[displayCandles.length - 1] || latest,
+    dailyCandle: resolvedDailyCandle,
     adjustedDailyCandle: adjusted[adjusted.length - 1] || displayCandles[displayCandles.length - 1] || latest,
     adjustedHistoryQuality: data.adjustedHistoryQuality || null,
     dailySummary: {
-      date: latest?.date || market.date || data.fetchedAt,
-      openingPrice: first(market.openingPrice, market.open, latest?.open),
-      high: first(market.highPrice, market.high, latest?.high),
-      low: first(market.lowPrice, market.low, latest?.low),
+      date: resolvedDailyCandle?.date || market.date || data.fetchedAt,
+      openingPrice: first(currentSessionCandle?.open, market.openingPrice, market.open, latest?.open),
+      high: first(currentSessionCandle?.high, market.highPrice, market.high, latest?.high),
+      low: first(currentSessionCandle?.low, market.lowPrice, market.low, latest?.low),
       average: first(market.averagePrice, market.price?.average),
       closingPrice,
       lastTradedPrice,
       priceChangePercent: first(market.closingPriceChangePercent, market.closeChangePercent, market.pcp, market.priceChangePercent),
-      tradedVolume: first(market.tradedVolume, market.volume, latest?.volume),
-      tradedValue: first(market.tradedValue, market.value, latest?.value),
+      tradedVolume: first(currentSessionCandle?.volume, market.tradedVolume, market.volume, latest?.volume),
+      tradedValue: first(currentSessionCandle?.value, market.tradedValue, market.value, latest?.value),
       pe: first(market.pe),
       eps: first(market.eps),
       marketCap: first(market.marketCap),
