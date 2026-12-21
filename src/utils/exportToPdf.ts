@@ -808,22 +808,52 @@ function createScopedExportStyles(): HTMLStyleElement {
       letter-spacing: 0;
     }
 
+    /* The source report uses responsive multi-column grids. In a portrait PDF,
+       retaining desktop grid tracks makes later fragments render in a narrow
+       right-hand column. Use a single full-width track for every report grid. */
+    .pdf-export-root [class*="grid"] {
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+    }
+
+    .pdf-export-root [class*="grid"] > * {
+      grid-column: 1 / -1 !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+    }
+
     .pdf-export-root [data-pdf-numeric="true"] {
-      white-space: nowrap !important;
+      white-space: normal !important;
       direction: ltr !important;
       unicode-bidi: plaintext !important;
       text-align: left !important;
       font-variant-numeric: tabular-nums;
       font-feature-settings: "tnum" 1, "lnum" 1;
       letter-spacing: 0 !important;
-      word-break: keep-all !important;
-      overflow-wrap: normal !important;
+      word-break: break-word !important;
+      overflow-wrap: anywhere !important;
+      max-width: 100% !important;
     }
 
-    .pdf-export-root [class*="grid"],
     .pdf-export-root [class*="flex"],
     .pdf-export-root * {
       min-width: 0 !important;
+    }
+
+    .pdf-export-root [class*="rounded"] {
+      box-sizing: border-box !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      overflow-wrap: anywhere;
+    }
+
+    .pdf-export-root [class*="text-"] {
+      max-width: 100% !important;
+      overflow-wrap: anywhere;
     }
 
     .pdf-export-root [data-pdf-force-block="true"] {
