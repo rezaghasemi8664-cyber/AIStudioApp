@@ -248,6 +248,7 @@ function buildMarketData(data) {
     adjustedDailyCandles: adjusted,
     dailyCandle: displayCandles[displayCandles.length - 1] || latest,
     adjustedDailyCandle: adjusted[adjusted.length - 1] || displayCandles[displayCandles.length - 1] || latest,
+    adjustedHistoryQuality: data.adjustedHistoryQuality || null,
     dailySummary: {
       date: latest?.date || market.date || data.fetchedAt,
       openingPrice: first(market.openingPrice, market.open, latest?.open),
@@ -357,6 +358,8 @@ function buildSignals(result, candles) {
       type, title, entryPrice: e, executionPrice: execution.executionPrice,
       stopLoss: s, targetPrice: t,
       riskReward: rr, trigger, reason, zone,
+      technicalConfirmed: trigger === 'confirmed',
+      entryAllowed: Boolean(valid && execution.executable && trigger === 'confirmed'),
       status: !valid ? 'unavailable' : (rr >= 1.5 ? 'قابل‌بررسی' : 'نیازمند انتظار'),
       eligible: Boolean(valid && execution.executable && trigger === 'confirmed'),
     };
@@ -887,14 +890,29 @@ async function analyzeStock(params = {}) {
   const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
   const signalWarnings = signals.riskWarnings || [];
   const confirmedScenario = (signals.entryScenarios || []).some(x => x.eligible === true);
+  const entryRiskAssessment = buildEntryRiskAssessment(signals);
+  const entryRiskLevel = entryRiskAssessment.level;
   if (!confirmedScenario && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
     decision.recommendationFa = 'نگهداری';
     decision.recommendation = 'HOLD';
     const entryGateReason = 'پیشنهاد خرید صادر نشد؛ هیچ‌یک از سناریوهای ورود (حمایت، شکست مقاومت یا ادامه روند) هم‌زمان تأیید نشده و نسبت سود به زیان کافی ندارد. نسبت سود به زیان خرید در قیمت جاری به‌تنهایی جایگزین تأیید محرک ورود نیست.';
     if (!decision.riskWarnings.includes(entryGateReason)) decision.riskWarnings.push(entryGateReason);
   }
-  const entryRiskAssessment = buildEntryRiskAssessment(signals);
-  const entryRiskLevel = entryRiskAssessment.level;
+  if (entryRiskLevel === 'زیاد' && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
+    decision.recommendationFa = 'نگهداری';
+    decision.recommendation = 'HOLD';
+    const highRiskGateReason = 'پیشنهاد خرید به نگهداری تغییر یافت؛ با وجود امتیاز مناسب، ریسک ورود در قیمت فعلی زیاد است. ابتدا باید عامل پرریسک ورود برطرف و تحلیل دوباره ارزیابی شود.';
+    if (!decision.riskWarnings.includes(highRiskGateReason)) decision.riskWarnings.push(highRiskGateReason);
+  }
+  const entryScenarioAssessment = {
+    technicalConfirmedScenarioCount: (signals.entryScenarios || []).filter(x => x.technicalConfirmed === true).length,
+    entryAllowedScenarioCount: (signals.entryScenarios || []).filter(x => x.entryAllowed === true).length,
+    status: (signals.entryScenarios || []).some(x => x.entryAllowed === true)
+      ? 'entry_allowed'
+      : (signals.entryScenarios || []).some(x => x.technicalConfirmed === true)
+        ? 'confirmed_but_blocked'
+        : 'awaiting_confirmation'
+  };
   const technicalScore = num(result.score) ?? 0;
   const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
@@ -927,6 +945,7 @@ async function analyzeStock(params = {}) {
     riskLevel: decision.riskLevel,
     entryRiskLevel,
     entryRiskReasons: entryRiskAssessment.reasons,
+    entryScenarioAssessment,
     riskReasons: decision.riskReasons,
     summary: summary.join(' '),
     technicalAnalysis: advancedTechnicalExplanation,
@@ -950,12 +969,14 @@ async function analyzeStock(params = {}) {
     currentPriceStopLoss: signals.currentPriceStopLoss,
     currentPriceTarget: signals.currentPriceTarget,
     entryScenarios: signals.entryScenarios,
+    entryScenarioAssessment,
     entryStatus: signals.entryStatus,
     entryDistancePercent: signals.entryDistancePercent,
     marketData,
     marketMetrics: marketData.marketMetrics,
     dailySummary: marketData.dailySummary,
     adjustedDailyCandle: marketData.adjustedDailyCandle,
+    adjustedHistoryQuality: marketData.adjustedHistoryQuality,
     indicators: result.indicators,
     // This is the raw-candle cache diagnostic. It is intentionally separate
     // from technicalCache above, which describes cached indicator calculations.
