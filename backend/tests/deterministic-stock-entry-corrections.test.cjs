@@ -100,6 +100,30 @@ describe('deterministic stock entry corrections', () => {
     expect(deterministic.buildCompletedAnalysisCandles(candles, market, beforeClose)).toHaveLength(candles.length);
   });
 
+
+  test('prefers the persisted current-session MarketDaily candle over a stale live quote date', () => {
+    const data = deterministic.buildMarketData({
+      candles: [{ date: '2026-12-20', open: 100, high: 105, low: 98, close: 102, volume: 1000 }],
+      currentSessionCandle: {
+        date: '2026-12-21', open: 110, high: 126, low: 108, close: 123, volume: 2500, value: 300000
+      },
+      market: {
+        date: '2026-12-20', lastPrice: 125, closingPrice: 120,
+        open: 100, high: 105, low: 98, tradedVolume: 1000
+      },
+      fetchedAt: '2026-12-21T10:00:00.000Z'
+    });
+    expect(data.dailyCandle.date).toBe('2026-12-21');
+    expect(data.dailySummary.date).toBe('2026-12-21');
+    expect(data.closingPrice).toBe(123);
+    expect(data.dailySummary.closingPrice).toBe(123);
+    expect(data.dailySummary.openingPrice).toBe(110);
+    expect(data.dailySummary.high).toBe(126);
+    expect(data.dailySummary.low).toBe(108);
+    expect(data.lastTradedPrice).toBe(125);
+    expect(data.dailyCandles.at(-1).close).toBe(123);
+  });
+
   test('does not append a candle from another Tehran date or invalid OHLC', () => {
     const candles = [{ date: '2026-12-20', open: 100, high: 102, low: 99, close: 101, volume: 1000 }];
     const afterClose = new Date('2026-12-21T09:15:00.000Z');
