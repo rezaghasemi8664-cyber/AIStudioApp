@@ -1,4 +1,4 @@
-﻿module.exports = {
+module.exports = {
   apps: [
     {
       name: "roniya-backend",
@@ -18,7 +18,7 @@
         COOKIE_SECURE: "true",
       },
 
-      max_memory_restart: "1G",
+      max_memory_restart: "2G",
       autorestart: true,
       watch: false,
       min_uptime: "30s",
