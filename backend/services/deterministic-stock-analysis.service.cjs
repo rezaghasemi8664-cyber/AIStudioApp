@@ -191,7 +191,9 @@ function buildMarketData(data) {
   const candles = Array.isArray(data.candles) ? data.candles : [];
   const latest = candles[candles.length - 1] || null;
   const currentPrice = first(market.lastPrice, market.lastTradedPrice, market.pDrCotVal, market.pl, market.currentPrice, market.price?.last);
-  const closingPrice = first(market.closingPrice, market.closePrice, market.pClosing, market.pc, market.close, market.price?.closing);
+  // Once a persisted current-session OHLC row exists, its close is the
+  // canonical close for that Tehran market date; the live quote remains separate.
+  const closingPrice = first(data.currentSessionCandle?.close, market.closingPrice, market.closePrice, market.pClosing, market.pc, market.close, market.price?.closing);
   const lastTradedPrice = first(market.lastPrice, market.lastTradedPrice, market.pDrCotVal, market.pl, currentPrice);
   const moneyFlow = normalizeMoneyFlow(market);
 
@@ -225,8 +227,17 @@ function buildMarketData(data) {
       }
     : null;
 
-  const displayCandles = liveCandle ? [...candles, liveCandle] : candles;
-  const resolvedDailyCandle = currentSessionCandle || displayCandles[displayCandles.length - 1] || latest;
+  const sessionCandle = currentSessionCandle ? {
+    ...currentSessionCandle,
+    close: closingPrice ?? currentSessionCandle.close,
+    last: lastTradedPrice ?? currentSessionCandle.close,
+  } : null;
+  const displayCandles = sessionCandle
+    ? (candles.length && marketDateKey(candles[candles.length - 1].date) === marketDateKey(sessionCandle.date)
+      ? [...candles.slice(0, -1), sessionCandle]
+      : [...candles, sessionCandle])
+    : liveCandle ? [...candles, liveCandle] : candles;
+  const resolvedDailyCandle = sessionCandle || displayCandles[displayCandles.length - 1] || latest;
   const adjusted = Array.isArray(data.adjustedDailyCandles) && data.adjustedDailyCandles.length ? data.adjustedDailyCandles : candles;
 
   return {
@@ -1110,4 +1121,4 @@ async function analyzeStock(params = {}) {
   };
 }
 
-module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation, buildCompletedAnalysisCandles };
+module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation, buildCompletedAnalysisCandles, buildMarketData };
