@@ -35,3 +35,9 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+
+      - name: Test options market decision engine
+        run: npm test --prefix backend -- --runInBand tests/options-market-selective-regime-atr.test.cjs
