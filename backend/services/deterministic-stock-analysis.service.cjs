@@ -272,6 +272,59 @@ function buildMarketData(data) {
 }
 
 
+
+function tehranMarketSessionClosed(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tehran', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const minutes = Number(values.hour || 0) * 60 + Number(values.minute || 0);
+  return ['Sat', 'Sun', 'Mon', 'Tue', 'Wed'].includes(values.weekday) && minutes >= 12 * 60 + 30;
+}
+
+function marketDateKey(value) {
+  const text = String(value || '').trim();
+  const match = text.match(/^(\d{4})[-/]?(\d{2})[-/]?(\d{2})/);
+  if (match) return Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]);
+  const parsed = Date.parse(text);
+  if (!Number.isFinite(parsed)) return null;
+  const date = new Date(parsed);
+  return date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+}
+
+function tehranTodayKey(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return Number(values.year) * 10000 + Number(values.month) * 100 + Number(values.day);
+}
+
+// Indicators and entry triggers must use the same completed session as the
+// displayed closing price. Never promote an intraday live quote to a candle.
+function buildCompletedAnalysisCandles(candles, marketData, now = new Date()) {
+  const base = Array.isArray(candles) ? candles.slice() : [];
+  if (!tehranMarketSessionClosed(now)) return base;
+
+  const live = marketData && marketData.dailyCandle;
+  const liveKey = marketDateKey(live && live.date);
+  const lastKey = marketDateKey(base[base.length - 1] && base[base.length - 1].date);
+  if (liveKey === null || liveKey !== tehranTodayKey(now) || (lastKey !== null && liveKey <= lastKey)) return base;
+
+  const open = num(live.open);
+  const high = num(live.high);
+  const low = num(live.low);
+  const close = num(marketData.closingPrice);
+  const volume = num(live.volume ?? marketData.tradedVolume);
+  if (!(open > 0 && high > 0 && low > 0 && close > 0 && volume > 0)) return base;
+  if (high < Math.max(open, close) || low > Math.min(open, close) || high < low) return base;
+
+  return base.concat([{
+    ...live, date: live.date, open, high, low, close,
+    last: num(marketData.lastTradedPrice) ?? num(marketData.currentPrice), volume
+  }]);
+}
+
 function deriveTrendLabels(candles, indicators) {
   const values = candles.map(c => num(c?.close)).filter(v => v !== null && v > 0);
   const current = values[values.length - 1] ?? null;
@@ -877,20 +930,21 @@ async function analyzeStock(params = {}) {
     throw Object.assign(new Error('تاریخچه معتبر برای تحلیل تکنیکال کافی نیست.'), { statusCode: 422, code: 'INSUFFICIENT_VALID_HISTORY', dataQuality: data.dataQuality, source: data.sources });
   }
 
+  const marketData = buildMarketData(data);
+  const analysisCandles = buildCompletedAnalysisCandles(data.candles, marketData);
   const cacheResult = await getCachedTechnicalAnalysis({
     symbol,
-    candles: data.candles,
+    candles: analysisCandles,
     historyCount,
     lookback: params.lookback,
     rsiPeriod: params.rsiPeriod,
     getSnapshot: sharedMarket.getActiveTechnicalSnapshot,
   });
-  const result = cacheResult.analysis || technical.analyze(data.candles, {
+  const result = cacheResult.analysis || technical.analyze(analysisCandles, {
     lookback: params.lookback === undefined ? undefined : Number(params.lookback),
     rsiPeriod: params.rsiPeriod === undefined ? undefined : Number(params.rsiPeriod),
   });
-  result.supportResistance = technical.supportResistance(data.candles, 60, { atr: result.indicators?.atr14 });
-  const marketData = buildMarketData(data);
+  result.supportResistance = technical.supportResistance(analysisCandles, 60, { atr: result.indicators?.atr14 });
   const warning = qualityWarning(data.dataQuality);
 
   // Resolve the canonical Fundamental result before composing the final decision.
@@ -925,7 +979,7 @@ async function analyzeStock(params = {}) {
     fundamentalAvailable,
     dataQuality: data.dataQuality,
   });
-  const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, data.candles);
+  const signals = buildSignals({ ...result, currentPrice: marketData.currentPrice, recommendation: decision.recommendationFa }, analysisCandles);
   const signalWarnings = signals.riskWarnings || [];
   const confirmedScenario = (signals.entryScenarios || []).some(x => x.eligible === true);
   const entryRiskAssessment = buildEntryRiskAssessment(signals);
@@ -959,9 +1013,9 @@ async function analyzeStock(params = {}) {
         : 'awaiting_confirmation'
   };
   const technicalScore = num(result.score) ?? 0;
-  const trendLabels = deriveTrendLabels(data.candles, result.indicators || {});
+  const trendLabels = deriveTrendLabels(analysisCandles, result.indicators || {});
   const sentiment = deriveSentiment(marketData);
-  const advancedTechnicalExplanation = buildAdvancedTechnicalExplanation(result, data.candles, marketData.currentPrice);
+  const advancedTechnicalExplanation = buildAdvancedTechnicalExplanation(result, analysisCandles, marketData.currentPrice);
   const summary = [
     `جمع‌بندی نهایی نماد بر اساس ${decision.decisionBasis} انجام شد.`,
     `پیشنهاد نهایی: ${decision.recommendationFa}؛ امتیاز ترکیبی: ${formatNumber(decision.compositeScore, 0)} از ۱۰۰.`,
@@ -1054,4 +1108,4 @@ async function analyzeStock(params = {}) {
   };
 }
 
-module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation };
+module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation, buildCompletedAnalysisCandles };

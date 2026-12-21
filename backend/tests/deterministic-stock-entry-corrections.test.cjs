@@ -82,4 +82,79 @@ describe('deterministic stock entry corrections', () => {
     expect(explanation).toContain('آخرین قیمت پایانی کندل معتبر: ۱۰۰');
     expect(explanation).toContain('قیمت پایانی کندل بالاتر از میانگین است');
   });
+
+  test('uses the completed Tehran session candle for analysis only after market close', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({
+      date: new Date(Date.UTC(2026, 9, 22 + i)).toISOString().slice(0, 10),
+      open: 100 + i, high: 102 + i, low: 99 + i, close: 101 + i, volume: 1000
+    }));
+    const market = {
+      dailyCandle: { date: '2026-12-21', open: 120, high: 125, low: 118, close: 124, volume: 1500 },
+      closingPrice: 123, lastTradedPrice: 125, currentPrice: 125, tradedVolume: 1500
+    };
+    const afterClose = new Date('2026-12-21T09:15:00.000Z'); // 12:45 Tehran
+    const beforeClose = new Date('2026-12-21T08:45:00.000Z'); // 12:15 Tehran
+    const completed = deterministic.buildCompletedAnalysisCandles(candles, market, afterClose);
+    expect(completed.at(-1).close).toBe(123);
+    expect(completed.at(-1).last).toBe(125);
+    expect(deterministic.buildCompletedAnalysisCandles(candles, market, beforeClose)).toHaveLength(candles.length);
+  });
+
+  test('does not append a candle from another Tehran date or invalid OHLC', () => {
+    const candles = [{ date: '2026-12-20', open: 100, high: 102, low: 99, close: 101, volume: 1000 }];
+    const afterClose = new Date('2026-12-21T09:15:00.000Z');
+    expect(deterministic.buildCompletedAnalysisCandles(candles, {
+      dailyCandle: { date: '2026-12-20', open: 120, high: 125, low: 118, volume: 1500 },
+      closingPrice: 123, tradedVolume: 1500
+    }, afterClose)).toHaveLength(1);
+    expect(deterministic.buildCompletedAnalysisCandles(candles, {
+      dailyCandle: { date: '2026-12-21', open: 120, high: 119, low: 118, volume: 1500 },
+      closingPrice: 123, tradedVolume: 1500
+    }, afterClose)).toHaveLength(1);
+  });
+
+  test('does not confirm continuation on a green candle below the prior close', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 100+i*.1, close: 100+i*.1, high: 102+i*.1, low: 98+i*.1, volume: 1000 }));
+    candles[58] = { open: 105, close: 106, high: 107, low: 104, volume: 1000 };
+    candles[59] = { open: 104, close: 105, high: 106, low: 103, volume: 1000 };
+    const result = deterministic.buildSignals({
+      currentPrice: 105.5, trend: 'صعودی',
+      indicators: { atr14: 2, ema20: 103, sma50: 101 },
+      supportResistance: { supportZones: [], resistanceZones: [] }
+    }, candles);
+    expect(candles.at(-1).close).toBeGreaterThan(candles.at(-1).open);
+    expect(candles.at(-1).close).toBeLessThan(candles.at(-2).close);
+    expect(result.entryScenarios.find(x => x.type === 'trend_continuation').trigger).not.toBe('confirmed');
+  });
+
+  test('allows a Fملی-style continuation only after the completed close reclaims the prior close', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 28000+i*10, close: 28000+i*10, high: 28200+i*10, low: 27900+i*10, volume: 1000 }));
+    candles[58] = { open: 29550, close: 29330, high: 29600, low: 29200, volume: 1000 };
+    candles[59] = { open: 28540, close: 29830, high: 30200, low: 28480, volume: 945000000 };
+    const result = deterministic.buildSignals({
+      currentPrice: 30200, trend: 'صعودی',
+      indicators: { atr14: 1063.57, ema20: 28451, sma50: 28393 },
+      supportResistance: { supportZones: [], resistanceZones: [] }
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(continuation.trigger).toBe('confirmed');
+    expect(continuation.riskReward).toBeGreaterThanOrEqual(1.5);
+    expect(continuation.entryAllowed).toBe(true);
+  });
+
+  test('keeps a Shapna-style green candle below the prior close in wait state', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 14000+i*10, close: 14000+i*10, high: 14200+i*10, low: 13900+i*10, volume: 1000 }));
+    candles[58] = { open: 16080, close: 15790, high: 16100, low: 15780, volume: 1000 };
+    candles[59] = { open: 15320, close: 15390, high: 15420, low: 15320, volume: 1064000000 };
+    const result = deterministic.buildSignals({
+      currentPrice: 15440, trend: 'صعودی',
+      indicators: { atr14: 518.57, ema20: 14861, sma50: 13517 },
+      supportResistance: { supportZones: [], resistanceZones: [] }
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(candles.at(-1).close).toBeGreaterThan(candles.at(-1).open);
+    expect(candles.at(-1).close).toBeLessThan(candles.at(-2).close);
+    expect(continuation.trigger).not.toBe('confirmed');
+    expect(continuation.entryAllowed).toBe(false);
+  });
 });
