@@ -138,6 +138,7 @@ describe('full-market adjusted history staging', () => {
     expect(result.status).toBe('FAILED');
     expect(active).toEqual([old]);
     expect(sync.get('AAA').status).toBe('FAILED');
+    expect(sync.get('AAA').lastError).toBe('BRS unavailable');
     expect(calls.activeDeletes).toHaveLength(0);
   });
 
@@ -157,6 +158,7 @@ describe('full-market adjusted history staging', () => {
     expect(result.committed).toBe(3);
     expect(staged).toHaveLength(0);
     expect(sync.get('OLDFAIL').status).toBe('COMPLETE');
+    expect(sync.get('OLDFAIL').lastError).toBeNull();
     expect(calls.activeCreates).toHaveLength(3);
   });
 
