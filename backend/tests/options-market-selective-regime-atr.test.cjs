@@ -1,6 +1,6 @@
 'use strict';
 
-const { analyzeRegime, analyzeUnderlying } = require('../services/optionsMarketAnalysis.engine.cjs');
+const { analyzeRegime, analyzeUnderlying, selectProtectiveStopLevel } = require('../services/optionsMarketAnalysis.engine.cjs');
 
 describe('options market selective regime and ATR targets', () => {
   test('allows only selective Call evaluation in a high-risk but resilient market', () => {
@@ -61,5 +61,45 @@ describe('options market selective regime and ATR targets', () => {
     expect(trend.direction).toBe('call');
     expect(trend.overbought).toBe(true);
     expect(trend.callEntryTimingBlocked).toBe(true);
+  });
+});
+
+
+describe('options nearest protective stop selection', () => {
+  test('uses the nearest valid support below spot for Calls, not the more distant level', () => {
+    expect(selectProtectiveStopLevel('call', 29440, {
+      sma20: 28382,
+      support20: 25500,
+      atr14: 1077
+    })).toBe(28382);
+  });
+
+  test('uses the nearest valid resistance above spot for Puts', () => {
+    expect(selectProtectiveStopLevel('put', 100, {
+      sma20: 108,
+      resistance20: 125,
+      atr14: 10
+    })).toBe(108);
+  });
+
+  test('rejects a level on the wrong side of spot or inside half an ATR', () => {
+    expect(selectProtectiveStopLevel('call', 100, {
+      sma20: 99,
+      support20: 80,
+      atr14: 10
+    })).toBe(80);
+    expect(selectProtectiveStopLevel('put', 100, {
+      sma20: 101,
+      resistance20: 120,
+      atr14: 10
+    })).toBe(120);
+  });
+
+  test('returns null when no sufficiently distant protective level exists', () => {
+    expect(selectProtectiveStopLevel('call', 100, {
+      sma20: 98,
+      support20: 97,
+      atr14: 10
+    })).toBeNull();
   });
 });
