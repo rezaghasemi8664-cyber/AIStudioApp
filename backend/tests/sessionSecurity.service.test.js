@@ -84,3 +84,39 @@ test('surfaces non-unique database errors instead of treating them as token race
   await expect(enforceSession('db-error-token', 7)).rejects.toMatchObject({ code: 'P1001' });
   expect(prisma.session.findUnique).toHaveBeenCalledTimes(1);
 });
+
+test('enforces the original login time even when a refresh token is newer', async () => {
+  const session = makeSession();
+  prisma.session.findUnique.mockResolvedValue(session);
+  const originalLogin = Date.now() - 25 * 60 * 60 * 1000;
+
+  const result = await enforceSession('stable-session-id', 7, originalLogin, { requireExisting: true });
+
+  expect(result).toEqual({ valid: false, code: 'SESSION_EXPIRED' });
+  expect(prisma.session.delete).toHaveBeenCalledWith({ where: { id: session.id } });
+  expect(prisma.session.create).not.toHaveBeenCalled();
+});
+
+test('does not recreate a revoked session while validating a refresh token', async () => {
+  prisma.session.findUnique.mockResolvedValue(null);
+
+  const result = await enforceSession('revoked-session-id', 7, Date.now(), { requireExisting: true });
+
+  expect(result).toEqual({ valid: false, code: 'SESSION_REVOKED' });
+  expect(prisma.session.create).not.toHaveBeenCalled();
+});
+
+test('applies reduced session limits immediately to persisted sessions', async () => {
+  const sessions = [
+    { id: 1, userId: 7, createdAt: new Date() },
+    { id: 2, userId: 7, createdAt: new Date(Date.now() - 1000) },
+    { id: 3, userId: 8, createdAt: new Date() },
+  ];
+  prisma.session.findMany.mockResolvedValue(sessions);
+  const { applySessionPolicy } = require('../services/sessionSecurity.service.cjs');
+
+  const result = await applySessionPolicy({ sessionMaxAgeHours: 24, maxSessionsPerUser: 1 });
+
+  expect(result.removed).toBe(1);
+  expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [2] } } });
+});

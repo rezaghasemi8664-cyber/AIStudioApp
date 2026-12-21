@@ -36,19 +36,25 @@ const isPublicLandingPage =
   !isPaymentReturn &&
   !isStandaloneLaunch;
 
-// Preserve saved authentication when an installed app starts. This allows
-// App to restore an existing session, or show Login when no session exists.
-// Regular browser navigation keeps the existing session-clearing behavior.
-if (!isPublicLandingPage && !isPaymentReturn && !isStandaloneLaunch) {
+// Authentication belongs to one live browser/PWA page session.
+// Reloading the same tab keeps sessionStorage, but a fresh launch must sign in.
+const APP_SESSION_MARKER = 'roniya_app_session_active';
+if (!isPublicLandingPage) {
   try {
-    localStorage.removeItem('currentUser');
-    localStorage.removeItem('user');
-    localStorage.removeItem('auth_user');
-    localStorage.removeItem('token');
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
+    const isFreshAppSession = sessionStorage.getItem(APP_SESSION_MARKER) !== '1';
+    if (isFreshAppSession) {
+      for (const key of ['currentUser', 'user', 'auth_user', 'token', 'accessToken', 'refreshToken']) {
+        localStorage.removeItem(key);
+        sessionStorage.removeItem(key);
+      }
+      sessionStorage.setItem(APP_SESSION_MARKER, '1');
+    }
   } catch {
-    // در محیط‌هایی که localStorage در دسترس نیست، App بدون نشست اجرا می‌شود.
+    try {
+      for (const key of ['currentUser', 'user', 'auth_user', 'token', 'accessToken', 'refreshToken']) {
+        localStorage.removeItem(key);
+      }
+    } catch { /* Storage may be disabled by the browser. */ }
   }
 }
 

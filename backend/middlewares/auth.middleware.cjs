@@ -59,9 +59,14 @@ async function authenticate(req, res, next) {
       if (!dbUser || !dbUser.isActive || dbUser.isDeleted) return res.status(401).json({success:false,message:'حساب کاربری غیرفعال یا نامعتبر است.',code:'USER_DISABLED'});
       if (dbUser.passwordChangedAt && decoded.iat && dbUser.passwordChangedAt.getTime() > Number(decoded.iat)*1000) return res.status(401).json({success:false,message:'کلمه عبور تغییر کرده است. لطفا مجددا وارد شوید.',code:'PASSWORD_CHANGED'});
       try {
-        const session = await enforceSession(token, user.userId);
+        const sessionKey = decoded.sid || token;
+        const sessionStartedAt = decoded.sessionStartedAt || (decoded.iat ? Number(decoded.iat) * 1000 : undefined);
+        const session = await enforceSession(sessionKey, user.userId, sessionStartedAt, {
+          requireExisting: Boolean(decoded.sid),
+        });
         if (!session.valid) return res.status(401).json({success:false,message:'نشست شما منقضی یا لغو شده است. لطفا مجددا وارد شوید.',code:session.code});
         req.sessionId = session.sessionId;
+        req.authSessionKey = sessionKey;
       } catch (sessionError) {
         // Do not log the raw Prisma message; unique-key errors may include the full JWT.
         console.error('[AUTH_MW] session enforcement failed:', sessionError?.code || sessionError?.name || 'SESSION_CHECK_ERROR');
@@ -73,7 +78,7 @@ async function authenticate(req, res, next) {
     if ((process.env.NODE_ENV || 'development') !== 'production') console.log(`[AUTH_MW] OK userId=${user.userId} role=${user.role} via=${source}`);
 
     // Logout invalidates the current persistent session before the controller clears cookies.
-    if (req.path === '/logout' || req.path === '/logout/') await revokeSession(token).catch(() => {});
+    if (req.path === '/logout' || req.path === '/logout/') await revokeSession(req.authSessionKey || token).catch(() => {});
     return next();
   } catch (err) {
     if (err?.name === 'TokenExpiredError') return res.status(401).json({success:false,message:'توکن منقضی شده است.',messageEn:'Token expired.',code:'TOKEN_EXPIRED'});

@@ -14,6 +14,8 @@ const marketingAttribution = require('../services/marketingAttribution.service.c
 const telegramReferralLinksService = require('../services/telegramReferralLinks.service.cjs');
 const passkeyService = require('../services/passkey.service.cjs');
 const siteAnalytics = require('../services/siteAnalytics.service.cjs');
+const { enforceSession } = require('../services/sessionSecurity.service.cjs');
+const { getSecurityPolicy } = require('../middlewares/securityPolicy.middleware.cjs');
 
 let env = {};
 try { env = require('../config/env.cjs'); } catch (_) {}
@@ -57,7 +59,22 @@ function mergeEffectiveSubscription(u,sub){
 }
 
 function formatUser(u){const role=u.Role||u.role,fn=u.firstName||'',ln=u.lastName||'',days=remainingDays(u.subscriptionStart,u.subscriptionEnd,u.subscriptionMonths),isAdmin=role?.name==='ADMIN'||role?.name==='SUPERADMIN'||u.roleId===2;return{id:u.id,username:u.username,email:u.email||'',name:u.name||[fn,ln].filter(Boolean).join(' '),firstName:fn,lastName:ln,phone:u.phone||u.mobile||'',mobile:u.mobile||u.phone||'',nationalId:u.nationalId||'',bio:u.bio||'',avatar:u.avatar||'',isActive:u.isActive,isDeleted:u.isDeleted||false,role:role?.name||'USER',roleName:role?.name||'USER',roleTitle:role?.title||role?.name||'USER',roleId:u.roleId,isAdmin,subscriptionStart:u.subscriptionStart||null,subscriptionEnd:u.subscriptionEnd||null,subscriptionDays:subscriptionDurationDays(u.subscriptionStart,u.subscriptionEnd,u.subscriptionMonths),subscriptionMonths:u.subscriptionMonths||0,subscriptionType:u.subscriptionType||'free',analysisLimit:isAdmin?0:(u.analysisLimit24h||u.analysisLimit||0),analysisLimit24h:isAdmin?0:(u.analysisLimit24h||u.analysisLimit||0),remainingDays:days,isSubscriptionActive:isAdmin||days>0,lastLoginAt:u.lastLoginAt||null,createdAt:u.createdAt,updatedAt:u.updatedAt};}
-function tokens(u){const role=u.Role||u.role,p={userId:u.id,sub:u.id,username:u.username,email:u.email||null,role:role?.name||'USER',isAdmin:role?.name==='ADMIN'||role?.name==='SUPERADMIN'||u.roleId===2};return{accessToken:jwt.sign(p,secret('access'),{expiresIn:expiry('access')}),refreshToken:jwt.sign({userId:u.id,sub:u.id,type:'refresh'},secret('refresh'),{expiresIn:expiry('refresh')})};}
+function tokens(u, sessionContext = {}) {
+  const role = u.Role || u.role;
+  const sid = sessionContext.sid || crypto.randomUUID();
+  const sessionStartedAt = Number(sessionContext.sessionStartedAt) || Date.now();
+  const claims = {
+    userId: u.id, sub: u.id, username: u.username, email: u.email || null,
+    role: role?.name || 'USER',
+    isAdmin: role?.name === 'ADMIN' || role?.name === 'SUPERADMIN' || u.roleId === 2,
+    sid, sessionStartedAt,
+  };
+  return {
+    sid, sessionStartedAt,
+    accessToken: jwt.sign(claims, secret('access'), { expiresIn: expiry('access') }),
+    refreshToken: jwt.sign({ userId: u.id, sub: u.id, type: 'refresh', sid, sessionStartedAt }, secret('refresh'), { expiresIn: expiry('refresh') }),
+  };
+}
 function required(v){return typeof v==='string'&&v.trim()!=='';}
 function getMarketingAttributionFromRequest(req) {
   const raw = req.cookies?.roniyaMarketingAttribution;
@@ -65,8 +82,28 @@ function getMarketingAttributionFromRequest(req) {
   const [source, medium, campaign, content] = raw.split('|');
   return marketingAttribution.normalizeAttribution({ source, medium, campaign, content });
 }
-async function login(req,res){try{const id=normalizeEmail(req.body?.email||req.body?.username),password=String(req.body?.password||'');if(!required(id)||!password)return res.status(400).json({success:false,message:'ایمیل و کلمه عبور الزامی است'});const u=await prisma.user.findFirst({where:{OR:[{email:id},{username:id}],isDeleted:false},select:USER_SELECT});if(!u)return res.status(401).json({success:false,message:'ایمیل یا کلمه عبور اشتباه است'});if(!u.isActive)return res.status(403).json({success:false,message:'حساب کاربری غیرفعال است'});if(!(await bcrypt.compare(password,u.passwordHash)))return res.status(401).json({success:false,message:'ایمیل یا کلمه عبور اشتباه است'});const maintenanceRow=await prisma.globalSetting.findUnique({where:{key:'maintenance.policy'}}).catch(()=>null);if(maintenanceRow&&maintenanceRow.category==='maintenance'){let policy={};try{policy=JSON.parse(maintenanceRow.value)||{};}catch(_){}const roleName=String(u.Role?.name||'').toUpperCase();const isAdmin=roleName==='ADMIN'||roleName==='SUPERADMIN'||u.roleId===2;if(policy.enabled===true&&!(policy.allowAdmins!==false&&isAdmin))return res.status(503).json({success:false,code:'MAINTENANCE_MODE',maintenance:true,message:String(policy.message||'سامانه موقتاً در حال نگهداری است.').slice(0,500)});}try{await telegramReferralLinksService.ensureTelegramReferralLink(u.id);}catch(telegramLinkError){console.error('[TELEGRAM_REFERRAL] login link provisioning retry failed',{userId:u.id,code:String(telegramLinkError?.code||'UNKNOWN').slice(0,80)});}const effective=await getEffectiveSubscription(u.id);const effectiveUser=mergeEffectiveSubscription(u,effective);const t=tokens(u);setCookies(req,res,t.accessToken,t.refreshToken);recordAuthenticatedSiteVisit(req,res,u);await prisma.user.update({where:{id:u.id},data:{lastLoginAt:new Date(),loginCount:{increment:1}}}).catch(()=>{});try{marketingAttribution.recordAuthenticatedVisit({userId:u.id});}catch(attributionError){console.error('[MARKETING_ATTRIBUTION] authenticated visit tracking failed',attributionError.message);}return res.json({success:true,message:'ورود موفق',data:{user:formatUser({...effectiveUser,lastLoginAt:new Date()}),token:t.accessToken,accessToken:t.accessToken,refreshToken:t.refreshToken}});}catch(e){console.error('[AUTH] login',e);return res.status(500).json({success:false,message:'خطای سرور'});}}
-function generatePassword(){const letters='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz',digits='23456789';let out='';for(let i=0;i<8;i++)out+=letters[crypto.randomInt(letters.length)];for(let i=0;i<4;i++)out+=digits[crypto.randomInt(digits.length)];return out.split('').sort(()=>crypto.randomInt(3)-1).join('');}
+async function login(req,res){try{const id=normalizeEmail(req.body?.email||req.body?.username),password=String(req.body?.password||'');if(!required(id)||!password)return res.status(400).json({success:false,message:'ایمیل و کلمه عبور الزامی است'});const u=await prisma.user.findFirst({where:{OR:[{email:id},{username:id}],isDeleted:false},select:USER_SELECT});if(!u)return res.status(401).json({success:false,message:'ایمیل یا کلمه عبور اشتباه است'});if(!u.isActive)return res.status(403).json({success:false,message:'حساب کاربری غیرفعال است'});if(!(await bcrypt.compare(password,u.passwordHash)))return res.status(401).json({success:false,message:'ایمیل یا کلمه عبور اشتباه است'});const maintenanceRow=await prisma.globalSetting.findUnique({where:{key:'maintenance.policy'}}).catch(()=>null);if(maintenanceRow&&maintenanceRow.category==='maintenance'){let policy={};try{policy=JSON.parse(maintenanceRow.value)||{};}catch(_){}const roleName=String(u.Role?.name||'').toUpperCase();const isAdmin=roleName==='ADMIN'||roleName==='SUPERADMIN'||u.roleId===2;if(policy.enabled===true&&!(policy.allowAdmins!==false&&isAdmin))return res.status(503).json({success:false,code:'MAINTENANCE_MODE',maintenance:true,message:String(policy.message||'سامانه موقتاً در حال نگهداری است.').slice(0,500)});}try{await telegramReferralLinksService.ensureTelegramReferralLink(u.id);}catch(telegramLinkError){console.error('[TELEGRAM_REFERRAL] login link provisioning retry failed',{userId:u.id,code:String(telegramLinkError?.code||'UNKNOWN').slice(0,80)});}const effective=await getEffectiveSubscription(u.id);const effectiveUser=mergeEffectiveSubscription(u,effective);const t=tokens(u);const session=await enforceSession(t.sid,u.id,t.sessionStartedAt);if(!session.valid)return res.status(503).json({success:false,message:'ایجاد نشست امن ناموفق بود. لطفاً دوباره وارد شوید.',code:session.code});setCookies(req,res,t.accessToken,t.refreshToken);recordAuthenticatedSiteVisit(req,res,u);await prisma.user.update({where:{id:u.id},data:{lastLoginAt:new Date(),loginCount:{increment:1}}}).catch(()=>{});try{marketingAttribution.recordAuthenticatedVisit({userId:u.id});}catch(attributionError){console.error('[MARKETING_ATTRIBUTION] authenticated visit tracking failed',attributionError.message);}return res.json({success:true,message:'ورود موفق',data:{user:formatUser({...effectiveUser,lastLoginAt:new Date()}),token:t.accessToken,accessToken:t.accessToken,refreshToken:t.refreshToken}});}catch(e){console.error('[AUTH] login',e);return res.status(500).json({success:false,message:'خطای سرور'});}}
+function generatePassword(policy = {}) {
+  const groups = [];
+  if (policy.requireUppercase) groups.push('ABCDEFGHJKLMNPQRSTUVWXYZ');
+  if (policy.requireLowercase) groups.push('abcdefghijkmnopqrstuvwxyz');
+  if (policy.requireNumber) groups.push('23456789');
+  if (policy.requireSpecial) groups.push('!@#$%&*+-_?');
+  const alphabet = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%&*+-_?',
+  ].join('');
+  const length = Math.max(6, Number(policy.passwordMinLength) || 8, groups.length);
+  const characters = groups.map((group) => group[crypto.randomInt(group.length)]);
+  while (characters.length < length) characters.push(alphabet[crypto.randomInt(alphabet.length)]);
+  for (let index = characters.length - 1; index > 0; index -= 1) {
+    const swapIndex = crypto.randomInt(index + 1);
+    [characters[index], characters[swapIndex]] = [characters[swapIndex], characters[index]];
+  }
+  return characters.join('');
+}
 
 function generateReferralCode() {
   // Faraz SMS pattern tuDDKUSEaf accepts exactly 8 English digits.
@@ -183,7 +220,7 @@ async function register(req,res){
     }
 
     const role = await prisma.role.findFirst({ where: { name: 'USER' } });
-    const password = generatePassword();
+    const password = generatePassword(await getSecurityPolicy());
     const passwordHash = await bcrypt.hash(password, 12);
     const passwordEncrypted = encryptPassword(password);
     const start = new Date();
@@ -257,7 +294,7 @@ async function me(req,res){try{const id=parseId(req.user?.userId||req.user?.id||
 async function updateProfile(req,res){try{const id=parseId(req.user?.userId||req.user?.id||req.user?.sub);if(!id)return res.status(401).json({success:false,message:'شناسه کاربر نامعتبر است'});const b=req.body||{},d={};for(const k of ['firstName','lastName','phone','mobile','nationalId','bio','avatar'])if(b[k]!==undefined)d[k]=(typeof b[k]==='string'?b[k].trim():b[k])||null;if(b.name!==undefined)d.name=String(b.name||'').trim()||null;else if(b.firstName!==undefined||b.lastName!==undefined)d.name=[b.firstName,b.lastName].filter(Boolean).join(' ').trim()||null;if(b.email!==undefined)d.email=normalizeEmail(b.email)||null;if(!Object.keys(d).length)return res.status(400).json({success:false,message:'داده‌ای برای به‌روزرسانی ارسال نشده'});const u=await prisma.user.update({where:{id},data:d,select:PUBLIC_SELECT});return res.json({success:true,message:'پروفایل به‌روزرسانی شد',data:{user:formatUser(u)}});}catch(e){return res.status(e.code==='P2002'?409:500).json({success:false,message:e.code==='P2002'?'ایمیل تکراری است':'خطا در به‌روزرسانی پروفایل'});}}
 async function changePassword(req,res){try{const id=parseId(req.user?.userId||req.user?.id||req.user?.sub),current=String(req.body?.currentPassword||''),next=String(req.body?.newPassword||'');if(!id)return res.status(401).json({success:false,message:'شناسه کاربر نامعتبر است'});if(current.length<1||next.length<6)return res.status(400).json({success:false,message:'رمز عبور فعلی و کلمه عبور جدید الزامی است و کلمه عبور جدید باید حداقل ۶ کاراکتر باشد'});const u=await prisma.user.findUnique({where:{id},select:{id:true,passwordHash:true}});if(!u||!(await bcrypt.compare(current,u.passwordHash)))return res.status(401).json({success:false,message:'کلمه عبور فعلی اشتباه است'});const hash=await bcrypt.hash(next,12);await prisma.user.update({where:{id},data:{passwordHash:hash,passwordEncrypted:encryptPassword(next),passwordChangedAt:new Date(),updatedAt:new Date()}});await prisma.session.deleteMany({where:{userId:id}}).catch(()=>{});clearCookies(req,res);return res.json({success:true,forceLogout:true,message:'کلمه عبور با موفقیت تغییر کرد'});}catch(e){console.error('[AUTH] changePassword',e);return res.status(500).json({success:false,message:'خطا در تغییر کلمه عبور'});}}
 async function getSubscription(req,res){try{const id=parseId(req.user?.userId||req.user?.id||req.user?.sub),u=await prisma.user.findUnique({where:{id},select:{subscriptionStart:true,subscriptionEnd:true,subscriptionMonths:true,subscriptionType:true,analysisLimit:true,analysisLimit24h:true}});if(!u)return res.status(404).json({success:false,message:'کاربر یافت نشد'});const effective=await getEffectiveSubscription(id);const source=mergeEffectiveSubscription(u,effective);const days=remainingDays(source.subscriptionStart,source.subscriptionEnd,source.subscriptionMonths);return res.json({success:true,data:{subscriptionStart:source.subscriptionStart,subscriptionEnd:source.subscriptionEnd,subscriptionDays:subscriptionDurationDays(source.subscriptionStart,source.subscriptionEnd,source.subscriptionMonths),subscriptionMonths:source.subscriptionMonths||0,subscriptionType:source.subscriptionType||'free',analysisLimit:u.analysisLimit24h||u.analysisLimit||0,analysisLimit24h:u.analysisLimit24h||u.analysisLimit||0,remainingDays:days,isActive:days>0,isSubscriptionActive:days>0}});}catch(e){return res.status(500).json({success:false,message:'خطا در دریافت اطلاعات اشتراک'});}}
-async function recoverPassword(req,res){try{const email=normalizeEmail(req.body?.email);if(!required(email))return res.status(400).json({success:false,message:'ایمیل الزامی است'});const u=await prisma.user.findFirst({where:{OR:[{email},{username:email}],isDeleted:false},select:{id:true,email:true,username:true,passwordEncrypted:true,passwordHash:true}});if(!u)return res.status(404).json({success:false,message:'شما قبلا با این ایمیل ثبت نام انجام نداده اید'});let password=null;try{password=decryptPassword(u.passwordEncrypted);}catch(_){}if(!password){password=generatePassword();await prisma.user.update({where:{id:u.id},data:{passwordHash:await bcrypt.hash(password,12),passwordEncrypted:encryptPassword(password),updatedAt:new Date()}});}await sendPasswordEmail(email,password,'بازیابی کلمه عبور - تحلیلگر هوشمند بورس رونیا');return res.json({success:true,message:'کلمه عبور به ایمیل شما ارسال گردید لطفا جهت مشاهده کلمه عبور ایمیل خود را بررسی نمایید',data:{emailSent:true}});}catch(e){console.error('[AUTH] recoverPassword',e);return res.status(502).json({success:false,message:'ارسال ایمیل انجام نشد. لطفا دوباره تلاش کنید'});}}
+async function recoverPassword(req,res){try{const email=normalizeEmail(req.body?.email);if(!required(email))return res.status(400).json({success:false,message:'ایمیل الزامی است'});const u=await prisma.user.findFirst({where:{OR:[{email},{username:email}],isDeleted:false},select:{id:true,email:true,username:true,passwordEncrypted:true,passwordHash:true}});if(!u)return res.status(404).json({success:false,message:'شما قبلا با این ایمیل ثبت نام انجام نداده اید'});let password=null;try{password=decryptPassword(u.passwordEncrypted);}catch(_){}if(!password){password=generatePassword(await getSecurityPolicy());await prisma.user.update({where:{id:u.id},data:{passwordHash:await bcrypt.hash(password,12),passwordEncrypted:encryptPassword(password),updatedAt:new Date()}});}await sendPasswordEmail(email,password,'بازیابی کلمه عبور - تحلیلگر هوشمند بورس رونیا');return res.json({success:true,message:'کلمه عبور به ایمیل شما ارسال گردید لطفا جهت مشاهده کلمه عبور ایمیل خود را بررسی نمایید',data:{emailSent:true}});}catch(e){console.error('[AUTH] recoverPassword',e);return res.status(502).json({success:false,message:'ارسال ایمیل انجام نشد. لطفا دوباره تلاش کنید'});}}
 async function resetPassword(req,res){return res.status(400).json({success:false,message:'برای بازیابی کلمه عبور از گزینه بازیابی از طریق پیامک استفاده کنید'});}
 async function refreshToken(req, res) {
   try {
@@ -284,9 +321,18 @@ async function refreshToken(req, res) {
       return res.status(401).json({ success: false, message: 'کلمه عبور تغییر کرده است. لطفاً مجدداً وارد شوید.', code: 'REFRESH_PASSWORD_CHANGED' });
     }
 
+    // Refresh stays bound to the original login session and cannot extend its age.
+    if (!decoded.sid || !decoded.sessionStartedAt) {
+      return res.status(401).json({ success: false, message: 'نشست قبلی قابل تمدید نیست. لطفاً با رمز عبور وارد شوید.', code: 'SESSION_REAUTH_REQUIRED' });
+    }
+    const session = await enforceSession(decoded.sid, user.id, decoded.sessionStartedAt, { requireExisting: true });
+    if (!session.valid) {
+      return res.status(401).json({ success: false, message: 'نشست شما منقضی یا لغو شده است. لطفاً مجدداً وارد شوید.', code: session.code });
+    }
+
     const effectiveSubscription = await getEffectiveSubscription(user.id);
     const effectiveUser = mergeEffectiveSubscription(user, effectiveSubscription);
-    const nextTokens = tokens(user);
+    const nextTokens = tokens(user, { sid: decoded.sid, sessionStartedAt: decoded.sessionStartedAt });
     setCookies(req, res, nextTokens.accessToken, nextTokens.refreshToken);
 
     return res.json({
@@ -321,7 +367,7 @@ async function passkeyAuthenticationVerify(req,res){try{
   if(maintenanceRow&&maintenanceRow.category==='maintenance'){let policy={};try{policy=JSON.parse(maintenanceRow.value)||{};}catch(_){}const roleName=String(user.Role?.name||'').toUpperCase();const isAdmin=roleName==='ADMIN'||roleName==='SUPERADMIN'||user.roleId===2;if(policy.enabled===true&&!(policy.allowAdmins!==false&&isAdmin))return res.status(503).json({success:false,code:'MAINTENANCE_MODE',maintenance:true,message:String(policy.message||'سامانه موقتاً در حال نگهداری است.').slice(0,500)});}
   try{await telegramReferralLinksService.ensureTelegramReferralLink(user.id);}catch(error){console.error('[TELEGRAM_REFERRAL] passkey login provisioning failed',{userId:user.id,code:String(error?.code||'UNKNOWN').slice(0,80)});}
   try{marketingAttribution.recordAuthenticatedVisit({userId:user.id});}catch(error){console.error('[MARKETING_ATTRIBUTION] passkey authenticated visit tracking failed',error.message);}
-  const effective=await getEffectiveSubscription(user.id);const effectiveUser=mergeEffectiveSubscription(user,effective);const t=tokens(user);setCookies(req,res,t.accessToken,t.refreshToken);recordAuthenticatedSiteVisit(req,res,user);
+  const effective=await getEffectiveSubscription(user.id);const effectiveUser=mergeEffectiveSubscription(user,effective);const t=tokens(user);const session=await enforceSession(t.sid,user.id,t.sessionStartedAt);if(!session.valid)return res.status(503).json({success:false,message:'ایجاد نشست امن ناموفق بود.',code:session.code});setCookies(req,res,t.accessToken,t.refreshToken);recordAuthenticatedSiteVisit(req,res,user);
   await prisma.user.update({where:{id:user.id},data:{lastLoginAt:new Date(),loginCount:{increment:1}}}).catch(()=>{});
   return res.json({success:true,message:'ورود موفق',data:{user:formatUser({...effectiveUser,lastLoginAt:new Date()}),token:t.accessToken,accessToken:t.accessToken,refreshToken:t.refreshToken}});
 }catch(error){console.error('[AUTH] passkey login failed',error?.code||error?.name||'ERROR');return res.status(error.status||500).json({success:false,message:error.message||'ورود بیومتریک ناموفق بود.'});}}

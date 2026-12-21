@@ -8,8 +8,9 @@ const prismaModule = require('../config/prisma.cjs');
 const prisma = prismaModule.prisma || prismaModule.default || prismaModule;
 const { encryptPassword } = require('../services/passwordVault.service.cjs');
 const { JWT_SECRET } = require('../config/env.cjs');
+const { passwordSecurity } = require('../middlewares/authSecurity.middleware.cjs');
 
-router.post('/reset', async (req, res) => {
+router.post('/reset', passwordSecurity, async (req, res) => {
   try {
     const mobile = String(req.body?.mobile || '').trim();
     const resetToken = String(req.body?.resetToken || '').trim();
