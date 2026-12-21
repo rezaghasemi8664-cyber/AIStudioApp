@@ -1201,7 +1201,7 @@ function normalizeSplitContainerLayout(source: HTMLElement, fragment: HTMLElemen
   const display = computed.display;
   const isMultiColumnGrid =
     (display === 'grid' || display === 'inline-grid') &&
-    computed.gridTemplateColumns.trim().split(/\\s+/).filter(Boolean).length > 1;
+    computed.gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length > 1;
   const isHorizontalFlex =
     (display === 'flex' || display === 'inline-flex') &&
     (computed.flexDirection === 'row' || computed.flexDirection === 'row-reverse');
