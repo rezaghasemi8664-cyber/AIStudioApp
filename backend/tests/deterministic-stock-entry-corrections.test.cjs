@@ -33,9 +33,21 @@ describe('deterministic stock entry corrections', () => {
     }, candles);
     const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
     expect(continuation.trigger).toBe('confirmed');
-    expect(continuation.reason).toContain('۱٫۵ ATR');
+    expect(continuation.reason).toContain('۲٫۲۵ ATR');
   });
-  test('waits for a pullback instead of chasing a continuation more than 1.5 ATR above EMA20', () => {
+  test('allows a healthy continuation up to the calibrated 2.25 ATR extension', () => {
+    const candles = Array.from({ length: 60 }, (_, i) => ({ open: 100+i*.1, close: 100+i*.1, high: 102+i*.1, low: 98+i*.1, volume: 1000 }));
+    const result = deterministic.buildSignals({
+      currentPrice: 106.25,
+      trend: 'صعودی',
+      indicators: { atr14: 1.5, ema20: 103, sma50: 101 },
+      supportResistance: { supportZones: [], resistanceZones: [] },
+    }, candles);
+    const continuation = result.entryScenarios.find(x => x.type === 'trend_continuation');
+    expect(continuation.trigger).toBe('confirmed');
+    expect(continuation.reason).toContain('۲٫۲۵ ATR');
+  });
+  test('waits for a pullback instead of chasing a continuation more than 2.25 ATR above EMA20', () => {
     const candles = Array.from({ length: 60 }, (_, i) => ({ open: 100+i*.1, close: 100+i*.1, high: 102+i*.1, low: 98+i*.1, volume: 1000 }));
     const result = deterministic.buildSignals({
       currentPrice: 112,

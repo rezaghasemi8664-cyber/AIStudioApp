@@ -446,17 +446,17 @@ function buildSignals(result, candles) {
     (sma50 === null || ema20 >= sma50) &&
     (result.trend === 'صعودی' || result.trend === 'مثبت');
   // Do not chase an extended quote: continuation entries are only confirmed
-  // while price remains within 1.5 ATR of EMA20. A pullback can re-arm the setup.
-  const continuationNotExtended = continuationExtensionAtr !== null && continuationExtensionAtr <= 1.5;
+  // while price remains within 2.25 ATR of EMA20. A pullback can re-arm the setup.
+  const continuationNotExtended = continuationExtensionAtr !== null && continuationExtensionAtr <= 2.25;
   const continuationConfirmed = continuationTrendConfirmed && continuationNotExtended;
   const continuationPlan = makePlan({
     type: 'trend_continuation', title: 'خرید در ادامه روند صعودی / اصلاح کم‌عمق',
     entry: continuationEntry, stop: continuationStop, target: continuationTarget,
     trigger: continuationConfirmed ? 'confirmed' : 'wait_for_trend_confirmation',
     reason: continuationConfirmed
-      ? 'روند صعودی و تثبیت بالای EMA20 تأیید شده و قیمت بیش از ۱٫۵ ATR از EMA20 فاصله ندارد؛ حد ضرر و هدف مستقل نیز بررسی شده‌اند.'
+      ? 'روند صعودی و تثبیت بالای EMA20 تأیید شده و قیمت بیش از ۲٫۲۵ ATR از EMA20 فاصله ندارد؛ حد ضرر و هدف مستقل نیز بررسی شده‌اند.'
       : !continuationNotExtended
-        ? `قیمت ${formatNumber(continuationExtensionAtr)} ATR بالاتر از EMA20 قرار دارد؛ برای جلوگیری از تعقیب قیمت باید اصلاح کم‌عمق یا تثبیت نزدیک‌تر به EMA20 رخ دهد.`
+        ? `قیمت ${formatNumber(continuationExtensionAtr)} ATR بالاتر از EMA20 قرار دارد (حد مجاز ۲٫۲۵ ATR)؛ برای جلوگیری از تعقیب قیمت باید اصلاح کم‌عمق یا تثبیت نزدیک‌تر به EMA20 رخ دهد.`
         : 'برای ورود در ادامه روند، تثبیت قیمت بالای EMA20، هم‌جهتی میانگین‌ها و روند صعودی لازم است.',
   });
 
