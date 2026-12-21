@@ -438,17 +438,26 @@ function buildSignals(result, candles) {
     ? Math.round(Math.max(current - atr * 1.5, (ema20 !== null && ema20 < current ? ema20 - atr * 0.25 : current - atr * 1.5)))
     : null;
   const continuationTarget = current !== null ? targetForRisk(current, continuationStop) : null;
-  const continuationConfirmed = current !== null && ema20 !== null && current > ema20 &&
+  const continuationExtensionAtr = current !== null && ema20 !== null && atr !== null && atr > 0
+    ? Number(((current - ema20) / atr).toFixed(2))
+    : null;
+  const continuationTrendConfirmed = current !== null && ema20 !== null && current > ema20 &&
     num(latest.close) !== null && num(prior.close) !== null && num(latest.close) > num(prior.close) &&
     (sma50 === null || ema20 >= sma50) &&
     (result.trend === 'صعودی' || result.trend === 'مثبت');
+  // Do not chase an extended quote: continuation entries are only confirmed
+  // while price remains within 1.5 ATR of EMA20. A pullback can re-arm the setup.
+  const continuationNotExtended = continuationExtensionAtr !== null && continuationExtensionAtr <= 1.5;
+  const continuationConfirmed = continuationTrendConfirmed && continuationNotExtended;
   const continuationPlan = makePlan({
     type: 'trend_continuation', title: 'خرید در ادامه روند صعودی / اصلاح کم‌عمق',
     entry: continuationEntry, stop: continuationStop, target: continuationTarget,
     trigger: continuationConfirmed ? 'confirmed' : 'wait_for_trend_confirmation',
     reason: continuationConfirmed
-      ? 'قیمت بالای میانگین کوتاه‌مدت و ساختار روند صعودی است؛ ورود پله‌ای با حد ضرر مستقل و کنترل نسبت سود به زیان.'
-      : 'برای ورود در ادامه روند، تثبیت بالای EMA20 و هم‌جهتی میانگین‌ها/روند لازم است.',
+      ? 'روند صعودی و تثبیت بالای EMA20 تأیید شده و قیمت بیش از ۱٫۵ ATR از EMA20 فاصله ندارد؛ حد ضرر و هدف مستقل نیز بررسی شده‌اند.'
+      : !continuationNotExtended
+        ? `قیمت ${formatNumber(continuationExtensionAtr)} ATR بالاتر از EMA20 قرار دارد؛ برای جلوگیری از تعقیب قیمت باید اصلاح کم‌عمق یا تثبیت نزدیک‌تر به EMA20 رخ دهد.`
+        : 'برای ورود در ادامه روند، تثبیت قیمت بالای EMA20، هم‌جهتی میانگین‌ها و روند صعودی لازم است.',
   });
 
   const entryScenarios = [supportPlan, breakoutPlan, continuationPlan];
@@ -756,11 +765,40 @@ function buildEntryRiskAssessment(signals = {}) {
   if (bestEligible && rr !== null && rr >= 1.5) level = 'کم';
   else if (!bestEligible && (status === 'broken' || status === 'too_far' || (rr !== null && rr < 1))) level = 'زیاد';
   else if (!bestEligible && status === 'in_zone' && rr !== null && rr >= 1.5) level = 'کم';
-  if (rsi !== null && rsi >= 80) { reasons.push({ title: 'اشباع خرید شدید', description: 'RSI به ۸۰ یا بالاتر رسیده است؛ احتمال اصلاح یا برگشت در ورود تعقیبی افزایش می‌یابد.', value: rsi, severity: 'high' }); level = 'زیاد'; }
-  else if (rsi !== null && rsi >= 70) { reasons.push({ title: 'ورود در محدوده اشباع خرید', description: 'RSI بالاتر از ۷۰ است؛ ورود پس از اصلاح یا تثبیت و تأیید مجدد بررسی شود.', value: rsi, severity: 'medium' }); if (level === 'کم') level = 'متوسط'; }
-  if (atrPercent !== null && atrPercent >= 6) { reasons.push({ title: 'نوسان‌پذیری روزانه بالا', description: 'نسبت ATR به قیمت ۶٪ یا بیشتر است؛ دامنه نوسان و احتمال فعال‌شدن حد ضرر کوتاه‌مدت بالاست.', value: atrPercent, severity: 'high' }); level = 'زیاد'; }
-  else if (atrPercent !== null && atrPercent >= 4) { reasons.push({ title: 'نوسان‌پذیری بالاتر از معمول', description: 'نسبت ATR به قیمت حداقل ۴٪ است؛ اندازه موقعیت و فاصله حد ضرر باید با دامنه نوسان هماهنگ شود.', value: atrPercent, severity: 'medium' }); if (level === 'کم') level = 'متوسط'; }
-  return { level, reasons };
+
+  const blockingReasons = [];
+  if (rsi !== null && rsi >= 80) {
+    reasons.push({ title: 'اشباع خرید شدید', description: 'RSI به ۸۰ یا بالاتر رسیده است؛ احتمال اصلاح یا برگشت در ورود تعقیبی افزایش می‌یابد. این عامل به‌تنهایی هشدار ریسک است و فقط در شدت بسیار بالا یا همراهی با نوسان شدید، مانع قطعی ورود می‌شود.', value: rsi, severity: 'high' });
+    level = 'زیاد';
+  } else if (rsi !== null && rsi >= 70) {
+    reasons.push({ title: 'ورود در محدوده اشباع خرید', description: 'RSI بالاتر از ۷۰ است؛ ورود پس از اصلاح یا تثبیت و تأیید مجدد بررسی شود.', value: rsi, severity: 'medium' });
+    if (level === 'کم') level = 'متوسط';
+  }
+  if (atrPercent !== null && atrPercent >= 6) {
+    reasons.push({ title: 'نوسان‌پذیری روزانه بالا', description: 'نسبت ATR به قیمت ۶٪ یا بیشتر است؛ دامنه نوسان و احتمال فعال‌شدن حد ضرر کوتاه‌مدت بالاست. این عامل به‌تنهایی هشدار ریسک است، مگر آنکه شدت آن بسیار بالا یا با اشباع خرید شدید همراه باشد.', value: atrPercent, severity: 'high' });
+    level = 'زیاد';
+  } else if (atrPercent !== null && atrPercent >= 4) {
+    reasons.push({ title: 'نوسان‌پذیری بالاتر از معمول', description: 'نسبت ATR به قیمت حداقل ۴٪ است؛ اندازه موقعیت و فاصله حد ضرر باید با دامنه نوسان هماهنگ شود.', value: atrPercent, severity: 'medium' });
+    if (level === 'کم') level = 'متوسط';
+  }
+
+  // Risk severity and a hard entry veto are deliberately separate. One
+  // elevated indicator raises the risk label; blocking requires an extreme
+  // condition or two concurrent severe conditions.
+  if (rsi !== null && rsi >= 85) blockingReasons.push('RSI به ۸۵ یا بالاتر رسیده و ورود تعقیبی در وضعیت اشباع بسیار شدید قرار دارد.');
+  if (atrPercent !== null && atrPercent >= 8) blockingReasons.push('نسبت ATR به قیمت به ۸٪ یا بیشتر رسیده و نوسان برای ورود فعلی بیش از حد بالاست.');
+  if (rsi !== null && rsi >= 80 && atrPercent !== null && atrPercent >= 6) {
+    blockingReasons.push('اشباع خرید شدید و نوسان‌پذیری بالا هم‌زمان مشاهده شده‌اند؛ ورود تا کاهش هم‌زمان این ریسک‌ها مسدود است.');
+  }
+  if (blockingReasons.length) {
+    reasons.push({
+      title: 'مانع قطعی ورود',
+      description: blockingReasons.join(' '),
+      value: null,
+      severity: 'high',
+    });
+  }
+  return { level, reasons, blocksEntry: blockingReasons.length > 0, blockingReasons };
 }
 function combineAnalysisDecision({ technicalScore, fundamentalScore, technicalTrend, sentiment, fundamentalAvailable, dataQuality }) {
   const hasFundamental = num(fundamentalScore) !== null && fundamentalAvailable === true;
@@ -898,22 +936,22 @@ async function analyzeStock(params = {}) {
     const entryGateReason = 'پیشنهاد خرید صادر نشد؛ هیچ‌یک از سناریوهای ورود (حمایت، شکست مقاومت یا ادامه روند) هم‌زمان تأیید نشده و نسبت سود به زیان کافی ندارد. نسبت سود به زیان خرید در قیمت جاری به‌تنهایی جایگزین تأیید محرک ورود نیست.';
     if (!decision.riskWarnings.includes(entryGateReason)) decision.riskWarnings.push(entryGateReason);
   }
-  if (entryRiskLevel === 'زیاد' && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
+  const riskBlocksEntry = entryRiskAssessment.blocksEntry === true;
+  if (riskBlocksEntry && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
     decision.recommendationFa = 'نگهداری';
     decision.recommendation = 'HOLD';
-    const highRiskGateReason = 'پیشنهاد خرید به نگهداری تغییر یافت؛ با وجود امتیاز مناسب، ریسک ورود در قیمت فعلی زیاد است. ابتدا باید عامل پرریسک ورود برطرف و تحلیل دوباره ارزیابی شود.';
+    const highRiskGateReason = 'پیشنهاد خرید به‌دلیل وجود مانع قطعی ریسک ورود به نگهداری تغییر یافت؛ جزئیات عامل مسدودکننده در بخش ریسک ورود نمایش داده شده است.';
     if (!decision.riskWarnings.includes(highRiskGateReason)) decision.riskWarnings.push(highRiskGateReason);
   }
   const entryScenarios = signals.entryScenarios || [];
   const technicalConfirmedScenarioCount = entryScenarios.filter(x => x.technicalConfirmed === true).length;
   const technicallyEligibleScenarioCount = entryScenarios.filter(x => x.entryAllowed === true).length;
-  // A technically eligible setup is not an executable entry when the final
-  // risk gate marks the current entry risk as high (for example RSI >= 80).
-  const riskBlocksEntry = entryRiskLevel === 'زیاد';
   const entryAllowedScenarioCount = riskBlocksEntry ? 0 : technicallyEligibleScenarioCount;
   const entryScenarioAssessment = {
     technicalConfirmedScenarioCount,
     entryAllowedScenarioCount,
+    riskBlocksEntry,
+    riskBlockingReasons: entryRiskAssessment.blockingReasons || [],
     status: entryAllowedScenarioCount > 0
       ? 'entry_allowed'
       : (technicalConfirmedScenarioCount > 0 || technicallyEligibleScenarioCount > 0)

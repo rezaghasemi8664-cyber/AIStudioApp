@@ -116,6 +116,8 @@ type UnifiedAnalysisResult = AnalysisResult & {
   entryScenarioAssessment?: {
     technicalConfirmedScenarioCount?: number;
     entryAllowedScenarioCount?: number;
+    riskBlocksEntry?: boolean;
+    riskBlockingReasons?: string[];
     status?: 'entry_allowed' | 'confirmed_but_blocked' | 'awaiting_confirmation';
   };
 
@@ -3337,7 +3339,16 @@ const clearCurrentAnalysis = () => {
                   />
                   {analysisData.entryScenarioAssessment?.status === 'confirmed_but_blocked' ? (
                     <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] leading-6 text-amber-800">
-                      حداقل یک محرک تکنیکال تأیید شده است، اما شرایط ورود در قیمت فعلی کامل نیست؛ وضعیت تأیید تکنیکال را با مجازبودن خرید یکسان در نظر نگیرید.
+                      <div>
+                        حداقل یک محرک تکنیکال تأیید شده است، اما ورود نهایی هنوز مجاز نیست؛ تأیید سناریو با مجازبودن خرید یکسان نیست.
+                      </div>
+                      {analysisData.entryScenarioAssessment?.riskBlockingReasons?.length ? (
+                        <ul className="mt-2 list-disc space-y-1 pr-5">
+                          {analysisData.entryScenarioAssessment.riskBlockingReasons.map((reason, index) => (
+                            <li key={`entry-risk-block-${index}`}>{faNumber(reason)}</li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </div>
                   ) : analysisData.entryScenarioAssessment?.status === 'awaiting_confirmation' ? (
                     <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] leading-6 text-slate-700">
