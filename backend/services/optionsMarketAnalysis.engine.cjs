@@ -75,7 +75,13 @@ function analyzeRegime(market) {
   if(overall<=-1 && equal<=-1 && breadth<.35)regime='bearish';
   else if(overall>=.5 && equal>=.3 && breadth>=.6)regime='bullish';
   else if(overall<=-1.5 || equal<=-1.5 || breadth<.25)regime='high-risk';
-  return {regime,breadth,overallChange:overall,equalChange:equal,allowCall:regime==='bullish'||regime==='neutral',allowPut:regime==='bearish'||regime==='neutral',reasons:[`تغییر شاخص کل ${overall.toFixed(2)}٪`,`تغییر شاخص هم‌وزن ${equal.toFixed(2)}٪`,`نسبت نمادهای مثبت ${(breadth*100).toFixed(1)}٪`]};
+  // High-risk is not an automatic ban on both directions. Each contract still
+  // needs a confirmed matching underlying trend and all execution/risk gates.
+  const allowPut = regime==='bearish' || regime==='neutral' || (regime==='high-risk' && (overall<0 || equal<0) && breadth<.60);
+  const allowCall = regime==='bullish' || regime==='neutral' || (regime==='high-risk' && ((overall<=-1.5 && equal>-.5) || (equal<=-1.5 && overall>-.5)) && breadth>=.65);
+  const reasons=['تغییر شاخص کل '+overall.toFixed(2)+'٪','تغییر شاخص هم‌وزن '+equal.toFixed(2)+'٪','نسبت نمادهای مثبت '+(breadth*100).toFixed(1)+'٪'];
+  if(regime==='high-risk') reasons.push('بازار پرریسک است؛ فقط قراردادهای هم‌جهت با روند مستقل نماد پایه و دارای نسبت سود به زیان معتبر قابل تأییدند');
+  return {regime,breadth,overallChange:overall,equalChange:equal,allowCall,allowPut,reasons};
 }
 function analyzeUnderlying(rows) {
   // History is supplied oldest-to-newest. Keep OHLC aligned so support and
@@ -177,6 +183,10 @@ function analyzeContracts(contracts, context={}) {
     (status==='eligible'?accepted:rejected).push(result);
   }
   accepted.sort((a,b)=>b.qualityScore-a.qualityScore);
-  return {marketRegime:regime,eligibleCount:accepted.length,watchCount:rejected.filter(x=>x.status==='watch').length,rejectedCount:rejected.filter(x=>x.status==='rejected').length,ranked:accepted.slice(0,3),candidates:accepted.concat(rejected),analyzedAt:new Date(now).toISOString(),method:'unified-backend-regime-underlying-contract-engine-v2',probabilityOfProfit:null,probabilityNote:'احتمال سود تا زمان وجود تاریخچه نتایج واقعی و بک‌تست بدون نگاه به آینده محاسبه نمی‌شود.'};
+  const allCandidates=accepted.concat(rejected);
+  const reasonCounts=new Map();
+  for(const candidate of allCandidates) for(const reason of candidate.reasons||[]) reasonCounts.set(reason,(reasonCounts.get(reason)||0)+1);
+  const topBlockingReasons=Array.from(reasonCounts,([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count).slice(0,8);
+  return {marketRegime:regime,eligibleCount:accepted.length,watchCount:rejected.filter(x=>x.status==='watch').length,rejectedCount:rejected.filter(x=>x.status==='rejected').length,ranked:accepted.slice(0,3),candidates:allCandidates,diagnostics:{topBlockingReasons,callAllowed:regime.allowCall,putAllowed:regime.allowPut},analyzedAt:new Date(now).toISOString(),method:'unified-backend-regime-underlying-contract-engine-v3-directional-high-risk',probabilityOfProfit:null,probabilityNote:'احتمال سود تا زمان وجود تاریخچه نتایج واقعی و بک‌تست بدون نگاه به آینده محاسبه نمی‌شود.'};
 }
 module.exports={analyzeContracts,analyzeRegime,analyzeUnderlying,normalizeMarketContext,expiryDays,inferIv,greeks};

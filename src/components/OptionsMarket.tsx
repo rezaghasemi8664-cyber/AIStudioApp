@@ -334,6 +334,17 @@ const OptionsMarket: React.FC = () => {
       .filter((item: any) => !!item.contract);
   }, [analysis, filteredContracts, selectedBaseSymbol, selectedExpiry]);
 
+  // Watch candidates are shown separately and are never treated as approved buys.
+  const watchContracts: any[] = useMemo(() => {
+    const bySymbol = new Map(filteredContracts.map(contract => [getValue(contract, ['l18','L18','symbol','Symbol','contractSymbol']), contract]));
+    return (Array.isArray(analysis?.candidates) ? analysis.candidates : [])
+      .filter((candidate: any) => candidate.status === 'watch')
+      .filter((candidate: any) => !selectedBaseSymbol || candidate.baseSymbol === selectedBaseSymbol)
+      .filter((candidate: any) => !selectedExpiry || getValue(bySymbol.get(candidate.symbol) || {}, EXPIRY_KEYS) === selectedExpiry)
+      .map((candidate: any) => ({ contract: bySymbol.get(candidate.symbol), decision: candidate }))
+      .filter((item: any) => !!item.contract).slice(0, 8);
+  }, [analysis, filteredContracts, selectedBaseSymbol, selectedExpiry]);
+
   const saveSelectedOptionsToPortfolio = useCallback(async () => {
     setPortfolioSaveError(null);
     setPortfolioSaveNotice(null);
@@ -545,6 +556,26 @@ const OptionsMarket: React.FC = () => {
                 </ul>
               </div>
             ))}
+          </div>
+        )}
+        {watchContracts.length > 0 && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900 dark:bg-amber-950/20">
+            <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">قراردادهای نیازمند پایش؛ هنوز تأیید خرید نیستند</strong><span className="text-xs text-gray-500">نمایش حداکثر ۸ مورد</span></div>
+            <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+              {watchContracts.map((item, index) => (
+                <div key={item.decision.symbol + '-watch-' + index} className="rounded-md border border-amber-200 bg-white p-3 text-sm dark:border-amber-900 dark:bg-gray-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><strong>{item.decision.symbol}</strong><span className="text-xs">{item.decision.kind === 'call' ? 'اختیار خرید' : 'اختیار فروش'} · پایه: {item.decision.baseSymbol}</span></div>
+                  <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">عرضه: {formatPrice(item.decision.entryAsk)} · تقاضا: {formatPrice(item.decision.exitBid)} · فاصله: {typeof item.decision.spreadPercent === 'number' ? item.decision.spreadPercent.toLocaleString('fa-IR', { maximumFractionDigits: 1 }) + '٪' : '—'}</p>
+                  <ul className="mt-2 list-disc space-y-1 pr-4 text-xs text-gray-600 dark:text-gray-300">{(item.decision.reasons || []).slice(0, 4).map((reason: string) => <li key={reason}>{reason}</li>)}</ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {Array.isArray(analysis?.diagnostics?.topBlockingReasons) && analysis.diagnostics.topBlockingReasons.length > 0 && (
+          <div className="mt-3 rounded-lg border border-gray-200 bg-white/70 p-3 dark:border-gray-700 dark:bg-gray-900/70">
+            <strong className="text-xs">مهم‌ترین موانع در کل بررسی</strong>
+            <div className="mt-2 flex flex-wrap gap-2">{analysis.diagnostics.topBlockingReasons.slice(0, 5).map((item: any) => <span key={item.reason} className="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">{item.reason} ({Number(item.count).toLocaleString('fa-IR')})</span>)}</div>
           </div>
         )}
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
