@@ -74,7 +74,7 @@ async function readAdjustedRows(prisma, symbol, startDate, marketDate, includeMa
   });
 }
 
-function syncStateData(symbol, marketDate, status, rows, successful = false) {
+function syncStateData(symbol, marketDate, status, rows, successful = false, lastError = null) {
   const dates = rows.map(row => row.date instanceof Date ? row.date : new Date(row.date))
     .filter(date => Number.isFinite(date.getTime()))
     .sort((a, b) => a - b);
@@ -86,13 +86,14 @@ function syncStateData(symbol, marketDate, status, rows, successful = false) {
     oldestDate: dates[0] || null,
     newestDate: dates.length ? dates[dates.length - 1] : null,
     candleCount: rows.length,
+    lastError: lastError ? String(lastError).slice(0, 1000) : null,
     lastAttemptAt: now,
     ...(successful ? { lastSuccessfulAt: now } : {})
   };
 }
 
-async function writeSyncState(prisma, symbol, marketDate, status, rows, successful = false) {
-  const data = syncStateData(symbol, marketDate, status, rows, successful);
+async function writeSyncState(prisma, symbol, marketDate, status, rows, successful = false, lastError = null) {
+  const data = syncStateData(symbol, marketDate, status, rows, successful, lastError);
   await prisma.marketDailyAdjustedSync.upsert({
     where: { symbol },
     create: data,
@@ -142,8 +143,16 @@ async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, market
       orderBy: { date: 'asc' },
       select: { date: true }
     }).catch(() => []);
-    await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false);
-    return { symbol: normalizedSymbol, status: 'FAILED', reason: error.message, candles: 0 };
+    const reason = String(error && error.message ? error.message : error || 'UNKNOWN_ADJUSTED_HISTORY_ERROR').slice(0, 1000);
+    await writeSyncState(prisma, normalizedSymbol, marketDate, 'FAILED', existingRows, false, reason);
+    console.error('[PORTFOLIO ADJUSTED HISTORY] Symbol staging failed:', JSON.stringify({
+      symbol: normalizedSymbol,
+      marketDate: marketDate.toISOString().slice(0, 10),
+      errorName: error && error.name ? error.name : 'Error',
+      errorCode: error && error.code ? String(error.code) : null,
+      reason
+    }));
+    return { symbol: normalizedSymbol, status: 'FAILED', reason, candles: 0 };
   }
 }
 
