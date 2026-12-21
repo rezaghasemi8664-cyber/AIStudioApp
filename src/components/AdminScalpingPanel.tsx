@@ -1,93 +1,68 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import scalpingService, { type ScalpingHistoryResult, type ScalpingSignalsResponse, type ScalpingStatus } from '../services/scalpingService';
-import * as adminActionsService from '../services/adminActionsService';
+import React, { useState } from 'react';
+import apiClient from '../api/apiClient';
 
-type Health = { status?: string; services?: Array<{ name?: string; status?: string; latencyMs?: number; httpStatus?: number; error?: string }>; [key: string]: unknown };
-
-const fmt = (v: unknown) => Number(v || 0).toLocaleString('fa-IR');
-const money = (v: unknown) => Number(v || 0).toLocaleString('fa-IR', { maximumFractionDigits: 0 });
-const dateFa = (v: unknown) => v ? new Date(String(v)).toLocaleString('fa-IR') : '—';
-
-const badge = (ok: boolean) => ok
-  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-  : 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300';
+type EngineKey = 'options' | 'valuable' | 'summary' | 'radar';
+type EngineResult = { message: string; count?: number; evaluatedAt?: string; details?: Record<string, unknown> };
+const engines: Array<{ key: EngineKey; title: string; description: string }> = [
+  { key: 'options', title: 'بازار آپشن', description: 'دریافت قراردادها، تحلیل شرایط بازار و ذخیره نتیجه ارزیابی' },
+  { key: 'valuable', title: 'نمادهای ارزنده', description: 'ارزیابی تکنیکال و بنیادی نمادها و ثبت نتیجه معتبر در دیتابیس' },
+  { key: 'summary', title: 'خلاصه بازار', description: 'تولید خلاصه روزانه از آخرین داده معتبر بازار و ذخیره آن' },
+  { key: 'radar', title: 'رادار فرصت‌های پنهان', description: 'اسکن فرصت‌های زودهنگام و تأییدشده با تاریخچه تعدیل‌شده' }
+];
+const faNumber = (value: unknown) => Number(value || 0).toLocaleString('fa-IR');
+const faDate = (value?: string) => value ? new Date(value).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' }) : '—';
 
 const AdminScalpingPanel: React.FC<{ onComplete?: () => void }> = ({ onComplete = () => undefined }) => {
-  const [status, setStatus] = useState<ScalpingStatus | null>(null);
-  const [signals, setSignals] = useState<ScalpingSignalsResponse | null>(null);
-  const [history, setHistory] = useState<ScalpingHistoryResult | null>(null);
-  const [health, setHealth] = useState<Health | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  const [busyEngines, setBusyEngines] = useState<Set<EngineKey>>(new Set());
+  const [results, setResults] = useState<Partial<Record<EngineKey, EngineResult>>>({});
+  const [errors, setErrors] = useState<Partial<Record<EngineKey, string>>>({});
+  const run = async (engine: EngineKey) => {
+    if (busyEngines.has(engine)) return;
+    setBusyEngines(previous => new Set(previous).add(engine));
+    setErrors(previous => ({ ...previous, [engine]: undefined }));
     try {
-      const [s, sig, h] = await Promise.all([
-        scalpingService.getScalpingStatus(),
-        scalpingService.getScalpingSignals(),
-        scalpingService.getScalpingHistory(1, 10)
-      ]);
-      setStatus(s); setSignals(sig); setHistory(h);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'دریافت وضعیت موتور نوسان‌گیری ناموفق بود.');
-    } finally { setLoading(false); }
-  }, []);
+      const response = await apiClient.post(`/admin-engines/${engine}/run`);
+      const body = response?.data ?? response;
+      if (!body?.success) throw new Error(body?.message || 'اجرای موتور ناموفق بود.');
+      const data = body.data || {};
+      const count = Number(data.count ?? data.total ?? data.resultsCount ?? data.contractCount ?? data.counts?.early + data.counts?.confirmed);
+      const message = 'موتور با موفقیت فعال و نتایج ثبت گردید';
+      setResults(previous => ({ ...previous, [engine]: {
+        message,
+        count: Number.isFinite(count) ? count : undefined,
+        evaluatedAt: data.evaluatedAt || data.calculatedAt || data.updatedAt || data.generatedAt || new Date().toISOString(),
+        details: data
+      }}));
+      onComplete();
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : 'خطای نامشخص هنگام اجرای موتور';
+      setErrors(previous => ({ ...previous, [engine]: raw }));
+    } finally {
+      setBusyEngines(previous => { const next = new Set(previous); next.delete(engine); return next; });
+    }
+  };
 
-  const healthCheck = useCallback(async () => {
-    setBusy(true); setError(null); setMessage(null);
-    try {
-      const result = await adminActionsService.executeAction('scalping', 'health-check', {});
-      setHealth(result as Health);
-      setMessage('بررسی سلامت موتور نوسان‌گیری با موفقیت انجام شد.');
-      await load(); await onComplete();
-    } catch (e) { setError(e instanceof Error ? e.message : 'بررسی سلامت ناموفق بود.'); }
-    finally { setBusy(false); }
-  }, [load, onComplete]);
-
-  useEffect(() => { void load(); }, [load]);
-
-  const healthServices = useMemo(() => Array.isArray(health?.services) ? health.services : [], [health]);
-  const marketOpen = status?.marketStatus?.isOpen === true;
-  const marketKnown = status?.marketStatus?.available === true;
-
-  if (loading && !status) return <div className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-8 text-center">در حال دریافت وضعیت موتور نوسان‌گیری…</div>;
-
-  return <div dir="rtl" className="space-y-6">
-    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-      <div><h2 className="text-2xl font-extrabold">مرکز مدیریت نوسان‌گیری و موتور فرصت‌ها</h2><p className="mt-1 text-sm text-gray-500">وضعیت موتور، بازار، فرصت‌های جاری و سلامت سرویس مرکزی</p></div>
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => void healthCheck()} disabled={busy} className="rounded-xl border border-cyan-500/40 px-4 py-2 text-sm font-semibold disabled:opacity-50">بررسی سلامت</button>
-        <button onClick={() => void load()} disabled={busy || loading} className="rounded-xl border border-[var(--card-border-color)] px-4 py-2 text-sm font-semibold disabled:opacity-50">به‌روزرسانی</button>
-      </div>
+  return <div dir="rtl" className="space-y-5">
+    <div><h2 className="text-2xl font-extrabold">مدیریت موتورها</h2><p className="mt-1 text-sm text-gray-500">هر موتور را مستقل اجرا کنید؛ دکمه همان موتور تا پایان ارزیابی و ثبت نتیجه غیرفعال می‌ماند.</p></div>
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      {engines.map(engine => {
+        const result = results[engine.key];
+        const isBusy = busyEngines.has(engine.key);
+        return <section key={engine.key} className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5 space-y-4">
+          <div><h3 className="text-lg font-bold">{engine.title}</h3><p className="mt-1 text-sm text-gray-500">{engine.description}</p></div>
+          <button type="button" disabled={isBusy} onClick={() => void run(engine.key)} className="w-full rounded-xl bg-cyan-600 px-4 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+            {isBusy ? 'در حال اجرا و ثبت نتایج…' : 'فعال‌سازی موتور'}
+          </button>
+          {isBusy && <div className="text-sm text-cyan-700 dark:text-cyan-300">لطفاً تا پایان ارزیابی و ذخیره نتایج منتظر بمانید.</div>}
+          {errors[engine.key] && <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950/20 dark:text-rose-300">{errors[engine.key]}</div>}
+          {result && <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300">
+            <div className="font-bold">{result.message}</div>
+            {result.count !== undefined && <div className="mt-2">تعداد نتایج ثبت‌شده: {faNumber(result.count)}</div>}
+            <div className="mt-1 text-xs">زمان تکمیل: {faDate(result.evaluatedAt)}</div>
+          </div>}
+        </section>;
+      })}
     </div>
-
-    {error && <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/20 dark:text-rose-300">{error}</div>}
-    {message && <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300">{message}</div>}
-
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-      <div className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><div className="text-sm text-gray-500">وضعیت موتور</div><div className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-bold ${badge(status?.isRunning === true)}`}>{status?.isRunning ? 'در حال اجرا' : 'متوقف'}</div></div>
-      <div className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><div className="text-sm text-gray-500">وضعیت بازار</div><div className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-bold ${badge(marketOpen)}`}>{!marketKnown ? 'نامشخص' : marketOpen ? 'باز' : 'بسته'}</div></div>
-      <div className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><div className="text-sm text-gray-500">فرصت‌های جاری</div><div className="mt-2 text-3xl font-extrabold">{fmt(signals?.activeSignals)}</div></div>
-      <div className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><div className="text-sm text-gray-500">معاملات امروز</div><div className="mt-2 text-3xl font-extrabold">{fmt(status?.todayTrades)}</div></div>
-      <div className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><div className="text-sm text-gray-500">سود/زیان امروز</div><div className="mt-2 text-3xl font-extrabold">{money(status?.todayPnL)}</div></div>
-    </div>
-
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-      <section className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5">
-        <div className="flex items-center justify-between gap-3"><div><h3 className="font-bold">وضعیت موتور مرکزی</h3><p className="mt-1 text-xs text-gray-500">تولید فرصت‌ها توسط موتور مرکزی انجام می‌شود و این پنل فقط وضعیت و داده‌های مشترک را نمایش می‌دهد.</p></div><span className="text-xs text-gray-500">Run: {status?.lastRunId ?? '—'}</span></div>
-        <div className="mt-5 rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800/50"><div className="flex justify-between"><span>آخرین وضعیت</span><b>{status?.lastStatus || '—'}</b></div><div className="mt-3 flex justify-between"><span>آخرین اجرا</span><b>{dateFa(status?.lastUpdate || status?.lastUpdated)}</b></div><div className="mt-3 flex justify-between"><span>موقعیت‌های فعال</span><b>{fmt(status?.activePositions)}</b></div></div>
-      </section>
-
-      <section className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><h3 className="font-bold">سلامت موتور و وابستگی‌ها</h3>{health ? <div className="mt-4 space-y-2">{healthServices.map((s, i) => <div key={`${s.name}-${i}`} className="flex items-center justify-between rounded-xl bg-gray-50 p-3 dark:bg-gray-800/50"><div><b>{s.name || 'سرویس'}</b>{s.error && <div className="text-xs text-rose-500">{s.error}</div>}</div><div className="text-left text-xs"><span className={`rounded-full px-2 py-1 ${badge(s.status === 'healthy')}`}>{s.status || 'unknown'}</span>{typeof s.latencyMs === 'number' && <span className="mr-2 text-gray-500">{s.latencyMs}ms</span>}</div></div>)}</div> : <div className="mt-4 rounded-xl bg-gray-50 p-4 text-sm text-gray-500 dark:bg-gray-800/50">هنوز بررسی سلامت اجرا نشده است.</div>}</section>
-    </div>
-
-    <section className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><div className="flex items-center justify-between"><h3 className="font-bold">فرصت‌های جاری</h3><span className="text-xs text-gray-500">{fmt(signals?.totalSignals)} مورد</span></div><div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-[var(--card-border-color)] text-right"><th className="p-3">نماد</th><th className="p-3">امتیاز</th><th className="p-3">قیمت</th><th className="p-3">دلیل</th><th className="p-3">زمان</th></tr></thead><tbody>{signals?.signals.slice(0, 20).map((x, i) => <tr key={String(x.id || i)} className="border-b border-[var(--card-border-color)]"><td className="p-3 font-bold">{x.symbol}</td><td className="p-3">{fmt(x.score)}</td><td className="p-3">{fmt(x.price)}</td><td className="p-3 max-w-md">{x.reason || '—'}</td><td className="p-3">{dateFa(x.updatedAt || x.createdAt)}</td></tr>)}</tbody></table>{!signals?.signals.length && <div className="p-6 text-center text-sm text-gray-500">در حال حاضر فرصت فعالی ثبت نشده است.</div>}</div></section>
-
-    <section className="rounded-2xl border border-[var(--card-border-color)] bg-[var(--card-bg)] p-5"><h3 className="font-bold">آخرین اجرای موتور</h3><div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-[var(--card-border-color)] text-right"><th className="p-3">شناسه</th><th className="p-3">وضعیت</th><th className="p-3">تعداد</th><th className="p-3">زمان</th></tr></thead><tbody>{history?.items.map((x, i) => <tr key={String(x?.id || i)} className="border-b border-[var(--card-border-color)]"><td className="p-3 font-bold">{x?.id ?? x?.runId ?? '—'}</td><td className="p-3">{x?.status ?? x?.state ?? '—'}</td><td className="p-3">{fmt(x?.count ?? x?.signalsCount ?? x?.opportunitiesCount)}</td><td className="p-3">{dateFa(x?.createdAt || x?.startedAt || x?.updatedAt)}</td></tr>)}</tbody></table>{!history?.items.length && <div className="p-6 text-center text-sm text-gray-500">سابقه‌ای برای نمایش وجود ندارد.</div>}</div></section>
   </div>;
 };
-
 export default AdminScalpingPanel;
