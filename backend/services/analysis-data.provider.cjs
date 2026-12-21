@@ -496,6 +496,25 @@ async function recoverIncompleteHistory({
   }
 }
 
+function calendarDateKey(value) {
+  const dateText = String(value || '').trim();
+  if (!dateText) return null;
+
+  // Prefer the explicit calendar day in ISO/compact values. This avoids
+  // timezone conversion shifting a market date across midnight.
+  const explicitDate = dateText.match(/^([0-9]{4})[-/]?([0-9]{2})[-/]?([0-9]{2})(?:$|T|\s)/);
+  if (explicitDate) {
+    return Number(explicitDate[1]) * 10000 + Number(explicitDate[2]) * 100 + Number(explicitDate[3]);
+  }
+
+  // Provider rows may serialize the same instant using Date.toString(),
+  // including a timezone suffix. Compare its UTC calendar day with ISO dates.
+  const parsed = Date.parse(dateText);
+  if (!Number.isFinite(parsed)) return null;
+  const date = new Date(parsed);
+  return date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+}
+
 function buildAdjustedHistoryQuality(rawCandles, adjustedCandles) {
   const raw = asArray(rawCandles);
   const adjusted = asArray(adjustedCandles);
@@ -504,10 +523,12 @@ function buildAdjustedHistoryQuality(rawCandles, adjustedCandles) {
   if (!adjusted.length) return { status: 'unavailable', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: 0 };
   if (!rawLatestDate) return { status: 'no_reference', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
   if (!adjustedLatestDate) return { status: 'unknown', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
-  if (rawLatestDate === adjustedLatestDate) return { status: 'aligned', aligned: true, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
-  const rawKey = chronologyKey({ date: rawLatestDate }, 0);
-  const adjustedKey = chronologyKey({ date: adjustedLatestDate }, 0);
-  if (!Number.isFinite(rawKey) || !Number.isFinite(adjustedKey)) return { status: 'unknown', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+
+  const rawKey = calendarDateKey(rawLatestDate);
+  const adjustedKey = calendarDateKey(adjustedLatestDate);
+  if (rawKey === null || adjustedKey === null) return { status: 'unknown', aligned: false, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+  if (rawKey === adjustedKey) return { status: 'aligned', aligned: true, rawLatestDate, adjustedLatestDate, rawCount: raw.length, adjustedCount: adjusted.length };
+
   return {
     status: adjustedKey < rawKey ? 'stale' : 'ahead',
     aligned: false,

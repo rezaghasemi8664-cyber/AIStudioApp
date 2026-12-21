@@ -31,6 +31,15 @@ describe('adjusted history alignment diagnostics', () => {
     expect(provider.buildAdjustedHistoryQuality(raw, [{ date: '2026-12-09' }]).status).toBe('stale');
     expect(provider.buildAdjustedHistoryQuality(raw, []).status).toBe('unavailable');
   });
+
+  test('normalizes ISO and timezone-bearing date strings to the same market calendar day', () => {
+    const raw = [{ date: '2026-12-20T00:00:00.000Z' }];
+    const adjusted = [{ date: 'Sun Dec 20 2026 03:30:00 GMT+0330 (Iran Standard Time)' }];
+    expect(provider.buildAdjustedHistoryQuality(raw, adjusted)).toMatchObject({
+      status: 'aligned',
+      aligned: true,
+    });
+  });
 });
 
 function tehranDateKey(date) {
