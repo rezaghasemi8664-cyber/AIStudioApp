@@ -1108,4 +1108,4 @@ async function analyzeStock(params = {}) {
   };
 }
 
-module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation };
+module.exports = { analyzeStock, deriveMultiLevels, buildSignals, assessExecutableEntry, buildEntryRiskAssessment, buildAdvancedTechnicalExplanation, buildCompletedAnalysisCandles };
