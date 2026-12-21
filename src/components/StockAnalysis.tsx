@@ -3032,7 +3032,7 @@ const clearCurrentAnalysis = () => {
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
                     <div className="text-[11px] font-semibold leading-5 text-slate-500">ریسک کلی سهم</div>
                     <div className={`mt-1 text-[17px] font-extrabold leading-7 ${riskToneClass}`}>
-                      {analysisMeta.riskLevel}
+                      {faNumber(analysisMeta.riskLevel)}
                     </div>
                   </div>
 
@@ -3050,15 +3050,15 @@ const clearCurrentAnalysis = () => {
                       subtitle="ارزیابی وضعیت خود سهم بر پایه تکنیکال، بنیادی، روند و کیفیت داده"
                       tone="slate"
                     />
-                    <div className={`mb-2 text-[18px] font-extrabold ${riskToneClass}`}>{analysisMeta.riskLevel}</div>
+                    <div className={`mb-2 text-[18px] font-extrabold ${riskToneClass}`}>{faNumber(analysisMeta.riskLevel)}</div>
                     {analysisData.riskReasons?.length ? (
                       <div className="space-y-2">
                         {analysisData.riskReasons.map((reason, index) => (
                           <div key={`overall-risk-${index}`} className="rounded-lg border border-amber-100 bg-white p-3">
-                            <div className="text-[13px] font-bold text-slate-800">{renderableText(reason?.title, 'عامل ارزیابی')}</div>
-                            <div className="mt-1 text-[12px] leading-6 text-slate-600">{renderableText(reason?.description)}</div>
+                            <div className="text-[13px] font-bold text-slate-800">{faNumber(renderableText(reason?.title, 'عامل ارزیابی'))}</div>
+                            <div className="mt-1 text-[12px] leading-6 text-slate-600">{faNumber(renderableText(reason?.description))}</div>
                             {reason?.value !== null && reason?.value !== undefined ? (
-                              <div className="mt-1 text-[11px] font-semibold text-slate-500">مقدار: {renderableText(reason.value)}</div>
+                              <div className="mt-1 text-[11px] font-semibold text-slate-500">مقدار: {faNumber(renderableText(reason.value))}</div>
                             ) : null}
                           </div>
                         ))}
@@ -3075,16 +3075,16 @@ const clearCurrentAnalysis = () => {
                       tone="rose"
                     />
                     <div className={`mb-2 text-[18px] font-extrabold ${getRiskTone(typeof analysisData.entryRiskLevel === 'string' ? analysisData.entryRiskLevel : undefined)}`}>
-                      {analysisMeta.entryRiskLevel || 'نامشخص'}
+                      {faNumber(analysisMeta.entryRiskLevel || 'نامشخص')}
                     </div>
                     {analysisData.entryRiskReasons?.length ? (
                       <div className="space-y-2">
                         {analysisData.entryRiskReasons.map((reason, index) => (
                           <div key={`entry-risk-${index}`} className="rounded-lg border border-rose-100 bg-white p-3">
-                            <div className="text-[13px] font-bold text-slate-800">{renderableText(reason?.title, 'عامل ارزیابی')}</div>
-                            <div className="mt-1 text-[12px] leading-6 text-slate-600">{renderableText(reason?.description)}</div>
+                            <div className="text-[13px] font-bold text-slate-800">{faNumber(renderableText(reason?.title, 'عامل ارزیابی'))}</div>
+                            <div className="mt-1 text-[12px] leading-6 text-slate-600">{faNumber(renderableText(reason?.description))}</div>
                             {reason?.value !== null && reason?.value !== undefined ? (
-                              <div className="mt-1 text-[11px] font-semibold text-slate-500">مقدار: {renderableText(reason.value)}</div>
+                              <div className="mt-1 text-[11px] font-semibold text-slate-500">مقدار: {faNumber(renderableText(reason.value))}</div>
                             ) : null}
                           </div>
                         ))}
