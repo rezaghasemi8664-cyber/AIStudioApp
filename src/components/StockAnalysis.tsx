@@ -1160,7 +1160,7 @@ function SectionHeader({
   };
 
   return (
-    <div className="mb-3">
+    <div className="mb-3" data-pdf-heading="true">
       <div className={`text-[15px] font-bold leading-6 ${toneMap[tone]}`}>{title}</div>
       {subtitle ? <div className="mt-1 text-[12px] font-medium leading-5 text-slate-500">{subtitle}</div> : null}
     </div>
@@ -1974,6 +1974,7 @@ const fetchMarketSummary = async () => {
       title: `گزارش تحلیل نماد ${symbol}`,
       subtitle: formattedAnalysisDate ? `تاریخ تحلیل: ${formattedAnalysisDate}` : undefined,
       logoSrc: undefined,
+      paginationMode: 'stock-analysis',
     });
 
     toast.success('فایل PDF با موفقیت دانلود شد.', { id: toastId });

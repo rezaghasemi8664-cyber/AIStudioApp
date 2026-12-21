@@ -10,6 +10,7 @@ export interface ExportPdfOptions {
   subtitle?: string;
   appName?: string;
   logoSrc?: string;
+  paginationMode?: 'stock-analysis';
 }
 
 const MM_PER_INCH = 25.4;
@@ -785,6 +786,16 @@ function createScopedExportStyles(): HTMLStyleElement {
       page-break-inside: avoid;
     }
 
+    .pdf-export-root p,
+    .pdf-export-root li,
+    .pdf-export-root span,
+    .pdf-export-root th,
+    .pdf-export-root td {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: normal;
+    }
+
     .pdf-export-root th,
     .pdf-export-root td {
       overflow: visible !important;
@@ -1188,7 +1199,8 @@ function splitLeafTextElement(
 function paginateElementNode(
   source: HTMLElement,
   measureRoot: HTMLElement,
-  maxBodyHeightPx: number
+  maxBodyHeightPx: number,
+  keepSectionHeadingsWithContent = false
 ): HTMLElement[] {
   const tag = source.tagName.toLowerCase();
 
@@ -1226,9 +1238,10 @@ function paginateElementNode(
     current.innerHTML = '';
     applyExportBlockStyles(current);
   };
+  const consumedNodes = new Set<Node>();
 
   for (const child of Array.from(source.childNodes)) {
-    if (child.nodeType === Node.COMMENT_NODE) continue;
+    if (child.nodeType === Node.COMMENT_NODE || consumedNodes.has(child)) continue;
 
     if (child.nodeType === Node.TEXT_NODE) {
       const text = child.textContent ?? '';
@@ -1247,7 +1260,64 @@ function paginateElementNode(
     }
 
     const elementChild = child as HTMLElement;
-    const pieces = paginateElementNode(elementChild, measureRoot, maxBodyHeightPx);
+
+    // Keep a section title with the first content fragment that follows it.
+    // This prevents orphaned headings when a long report section spans pages.
+    if (
+      keepSectionHeadingsWithContent &&
+      elementChild.dataset.pdfHeading === 'true'
+    ) {
+      const nextElement = Array.from(source.childNodes)
+        .slice(Array.from(source.childNodes).indexOf(child) + 1)
+        .find((node) => node.nodeType === Node.ELEMENT_NODE) as HTMLElement | undefined;
+
+      if (nextElement) {
+        const headingHeight = measureNodeHeight(elementChild, measureRoot);
+        const contentBudget = Math.max(160, maxBodyHeightPx - headingHeight - 8);
+        const contentPieces = paginateElementNode(
+          nextElement,
+          measureRoot,
+          contentBudget,
+          keepSectionHeadingsWithContent
+        );
+        const firstContentPiece = contentPieces[0];
+        const headingAndContent = current.cloneNode(true) as HTMLElement;
+        headingAndContent.appendChild(elementChild.cloneNode(true));
+        headingAndContent.appendChild(firstContentPiece.cloneNode(true));
+
+        if (
+          current.childNodes.length > 0 &&
+          measureNodeHeight(headingAndContent, measureRoot) > maxBodyHeightPx
+        ) {
+          flush();
+        }
+
+        current.appendChild(elementChild.cloneNode(true));
+        current.appendChild(firstContentPiece);
+
+        for (const piece of contentPieces.slice(1)) {
+          const candidate = current.cloneNode(true) as HTMLElement;
+          candidate.appendChild(piece.cloneNode(true));
+          if (
+            current.childNodes.length > 0 &&
+            measureNodeHeight(candidate, measureRoot) > maxBodyHeightPx
+          ) {
+            flush();
+          }
+          current.appendChild(piece);
+        }
+
+        consumedNodes.add(nextElement);
+        continue;
+      }
+    }
+
+    const pieces = paginateElementNode(
+      elementChild,
+      measureRoot,
+      maxBodyHeightPx,
+      keepSectionHeadingsWithContent
+    );
 
     for (const piece of pieces) {
       const candidate = current.cloneNode(true) as HTMLElement;
@@ -1276,7 +1346,9 @@ function paginateContentBlocks(
   measureRoot: HTMLElement
 ): HTMLElement[] {
   const pages: HTMLElement[] = [];
-  const maxBodyHeightPx = PDF_CONTENT_HEIGHT_PX - 96;
+  // Stock analysis has a denser repeated header and needs a larger pagination safety margin.
+  const maxBodyHeightPx =
+    PDF_CONTENT_HEIGHT_PX - (options.paginationMode === 'stock-analysis' ? 124 : 96);
 
   let current = createPageShell(options, layoutWidthPx);
   let currentHeight = 0;
@@ -1316,7 +1388,12 @@ function paginateContentBlocks(
     }
 
     const element = node as HTMLElement;
-    const pieces = paginateElementNode(element, measureRoot, maxBodyHeightPx);
+    const pieces = paginateElementNode(
+      element,
+      measureRoot,
+      maxBodyHeightPx,
+      options.paginationMode === 'stock-analysis'
+    );
     for (const piece of pieces) appendFragment(piece);
   }
 
@@ -1418,15 +1495,18 @@ async function renderNodeToCanvas(node: HTMLElement): Promise<HTMLCanvasElement>
 }
 
 function addPageCanvasToPdf(pdf: jsPDF, canvas: HTMLCanvasElement, addNewPage: boolean): void {
-  const renderWidthMm = PDF_CONTENT_WIDTH_MM;
-  const renderHeightMm = (canvas.height * renderWidthMm) / canvas.width;
+  const naturalHeightMm = (canvas.height * PDF_CONTENT_WIDTH_MM) / canvas.width;
+  const fitScale = Math.min(1, PDF_CONTENT_HEIGHT_MM / naturalHeightMm);
+  const renderWidthMm = PDF_CONTENT_WIDTH_MM * fitScale;
+  const renderHeightMm = naturalHeightMm * fitScale;
+  const x = (PDF_PAGE_WIDTH_MM - renderWidthMm) / 2;
 
   if (addNewPage) pdf.addPage();
 
   pdf.addImage(
     canvas.toDataURL('image/png'),
     'PNG',
-    PDF_MARGIN_MM,
+    x,
     PDF_MARGIN_MM,
     renderWidthMm,
     renderHeightMm,
