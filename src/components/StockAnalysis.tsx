@@ -1521,6 +1521,7 @@ export default function StockAnalysis() {
   const [analysisData, setAnalysisData] = useState<UnifiedAnalysisResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
 
   // The analysis endpoint does not expose server-side progress events, so this
@@ -1942,6 +1943,7 @@ const fetchMarketSummary = async () => {
 
 
   const handleExportPdf = async () => {
+  if (isExportingPdf) return;
   const reportEl = reportRef.current;
 
   if (!analysisData || !reportEl) {
@@ -1955,6 +1957,7 @@ const fetchMarketSummary = async () => {
     return;
   }
 
+  setIsExportingPdf(true);
   const toastId = toast.loading('در حال آماده سازی فایل PDF...');
 
   try {
@@ -1984,6 +1987,8 @@ const fetchMarketSummary = async () => {
       error instanceof Error ? error.message : 'دریافت خروجی PDF ناموفق بود.',
       { id: toastId }
     );
+  } finally {
+    setIsExportingPdf(false);
   }
 };
   const startAnalysis = async () => {
@@ -2915,9 +2920,16 @@ const clearCurrentAnalysis = () => {
   <button
     type="button"
     onClick={handleExportPdf}
+    disabled={isExportingPdf}
+    aria-busy={isExportingPdf}
     className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-[13px] font-bold text-indigo-700 transition-colors hover:bg-indigo-100"
   >
-    خروجی PDF
+    {isExportingPdf ? (
+      <>
+        <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-300 border-t-indigo-700" />
+        در حال تهیه خروجی PDF…
+      </>
+    ) : 'خروجی PDF'}
   </button>
 ) : null}
 
