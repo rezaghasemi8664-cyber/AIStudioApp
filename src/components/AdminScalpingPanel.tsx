@@ -35,8 +35,10 @@ const AdminScalpingPanel: React.FC<{ onComplete?: () => void }> = ({ onComplete 
       }}));
       onComplete();
     } catch (error) {
-      const raw = error instanceof Error ? error.message : 'خطای نامشخص هنگام اجرای موتور';
-      setErrors(previous => ({ ...previous, [engine]: raw }));
+      const candidate = error as { message?: string; response?: { data?: { message?: string } } };
+      const raw = candidate?.response?.data?.message || candidate?.message || 'خطای نامشخص هنگام اجرای موتور';
+      const message = /[\u0600-\u06FF]/.test(raw) ? raw : 'اجرای موتور با خطا مواجه شد. لطفاً دوباره تلاش کنید.';
+      setErrors(previous => ({ ...previous, [engine]: message }));
     } finally {
       setBusyEngines(previous => { const next = new Set(previous); next.delete(engine); return next; });
     }
