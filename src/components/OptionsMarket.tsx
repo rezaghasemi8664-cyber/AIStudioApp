@@ -31,6 +31,10 @@ function formatPrice(value: unknown): string {
   return value.toLocaleString('fa-IR', { maximumFractionDigits: 4 });
 }
 
+function formatPersianDigits(value: unknown): string {
+  return String(value ?? '').replace(/[0-9]/g, (digit) => String.fromCharCode(0x06F0 + Number(digit)));
+}
+
 function tehranTodayIso(): string {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const part = (type: string) => parts.find((item) => item.type === type)?.value || '';
@@ -525,7 +529,7 @@ const OptionsMarket: React.FC = () => {
               <div key={getValue(item.contract, ['l18', 'symbol', 'contractSymbol']) + '-' + index} className="rounded-lg border border-blue-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
                 <div className="flex items-center justify-between gap-2">
                   <strong>{getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol'])}</strong>
-                  <span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-900 dark:bg-blue-900 dark:text-blue-100">کیفیت {item.score}</span>
+                  <span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-900 dark:bg-blue-900 dark:text-blue-100">کیفیت {Number(item.score).toLocaleString('fa-IR')}</span>
                 </div>
                 <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
                   <input type="checkbox" checked={Boolean(selectedOptionSymbols[getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol', 'ContractSymbol']).trim().toUpperCase()])} onChange={(event) => { const symbol = getValue(item.contract, ['l18', 'L18', 'symbol', 'Symbol', 'contractSymbol', 'ContractSymbol']).trim().toUpperCase(); setSelectedOptionSymbols((current) => ({ ...current, [symbol]: event.target.checked })); setPortfolioSaveError(null); }} />
@@ -548,7 +552,7 @@ const OptionsMarket: React.FC = () => {
                 <p className="text-sm">حد ضرر/هدف تکنیکال نماد پایه: <strong>{formatPrice(item.decision?.stopUnderlyingPrice)}</strong> / <strong>{formatPrice(item.decision?.targetUnderlyingPrice)}</strong></p>
                 <p className="text-sm">نسبت سود به زیان مدل‌محور: <strong>{typeof item.decision?.riskReward === 'number' ? item.decision.riskReward.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) : 'تأیید نشده'}</strong></p>
                 <p className="text-xs text-gray-500">IV: {typeof item.decision?.iv === 'number' ? (item.decision.iv * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 }) + '٪ (تخمینی)' : 'ناموجود'} · دلتا: {typeof item.decision?.greeks?.delta === 'number' ? item.decision.greeks.delta.toLocaleString('fa-IR', { maximumFractionDigits: 3 }) : '—'} · تتا روزانه: {typeof item.decision?.greeks?.thetaPerDay === 'number' ? item.decision.greeks.thetaPerDay.toLocaleString('fa-IR', { maximumFractionDigits: 4 }) : '—'}</p>
-                <p className="text-sm">سررسید: {getValue(item.contract, EXPIRY_KEYS)} · {item.days} روز</p>
+                <p className="text-sm">سررسید: {formatPersianDigits(getValue(item.contract, EXPIRY_KEYS))} · {Number(item.days).toLocaleString('fa-IR')} روز</p>
                 <p className="mt-1 text-sm">قیمت پیشنهادی ورود (هر واحد): <strong>{formatPrice(item.entryPrice)}</strong></p>
                 <p className="text-xs text-gray-500">بر مبنای بهترین قیمت عرضه ثبت‌شده؛ قیمت سفارش واقعی ممکن است تغییر کند</p>
                 <p className="mt-1 text-sm">بهترین تقاضای فعلی (فروش لحظه‌ای): <strong>{formatPrice(item.exitPrice)}</strong></p>
