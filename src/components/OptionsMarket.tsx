@@ -565,6 +565,13 @@ const OptionsMarket: React.FC = () => {
             ))}
           </div>
         )}
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-gray-600 dark:text-gray-300">برای هر قرارداد وضعیت خرید یا پایش را انتخاب کنید؛ قراردادهای خرید در صدر سبد نمایش داده می‌شوند.</p>
+          <button type="button" onClick={() => void saveSelectedOptionsToPortfolio()} disabled={savingToPortfolio || rankedContracts.length === 0} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingToPortfolio ? 'در حال ذخیره…' : 'ذخیره در سبد آپشن'}</button>
+        </div>
+        {portfolioSaveError && <p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">{portfolioSaveError}</p>}
+        {portfolioSaveNotice && <p role="status" className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{portfolioSaveNotice}</p>}
+
         {watchContracts.length > 0 && (
           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900 dark:bg-amber-950/20">
             <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">قراردادهای نیازمند پایش؛ هنوز تأیید خرید نیستند</strong><span className="text-xs text-gray-500">نمایش حداکثر ۸ مورد</span></div>
@@ -585,12 +592,6 @@ const OptionsMarket: React.FC = () => {
             <div className="mt-2 flex flex-wrap gap-2">{analysis.diagnostics.topBlockingReasons.slice(0, 5).map((item: any) => <span key={item.reason} className="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">{item.reason} ({Number(item.count).toLocaleString('fa-IR')})</span>)}</div>
           </div>
         )}
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-gray-600 dark:text-gray-300">برای هر قرارداد وضعیت خرید یا پایش را انتخاب کنید؛ قراردادهای خرید در صدر سبد نمایش داده می‌شوند.</p>
-          <button type="button" onClick={() => void saveSelectedOptionsToPortfolio()} disabled={savingToPortfolio || rankedContracts.length === 0} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingToPortfolio ? 'در حال ذخیره…' : 'ذخیره در سبد آپشن'}</button>
-        </div>
-        {portfolioSaveError && <p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">{portfolioSaveError}</p>}
-        {portfolioSaveNotice && <p role="status" className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{portfolioSaveNotice}</p>}
         <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">این رتبه‌بندی، غربالگری اولیه است نه پیش‌بینی سود. پیش از معامله، عمق سفارش، کارمزد، اندازه قرارداد، محدودیت نقدشوندگی و ریسک افت ارزش زمانی را بررسی کن. در نبود داده معتبر، نباید امتیاز را مبنای سفارش قرار داد.</p>
       </section>
 
