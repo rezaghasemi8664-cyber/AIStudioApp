@@ -242,4 +242,76 @@ describe('deterministic stock entry corrections', () => {
       spy.mockRestore();
     }
   });
+  test('distinguishes a confirmed but extended historical breakout from a missing resistance', () => {
+    const spy = jest.spyOn(technical, 'supportResistance').mockReturnValue({
+      resistanceZones: [{ price: 100, lower: 99, upper: 101, touches: 3, lastIndex: 2, confirmed: true }]
+    });
+    try {
+      const candles = Array.from({ length: 30 }, (_, i) => ({
+        date: `2026-11-${String(i + 1).padStart(2, '0')}`,
+        open: i < 8 ? 94 : 108, close: i < 8 ? 95 : 110,
+        high: i < 8 ? 97 : 112, low: i < 8 ? 93 : 107, volume: 1000
+      }));
+      candles[8] = { date: '2026-11-09', open: 99, close: 101, high: 102, low: 98, volume: 1200 };
+      candles[29] = { date: '2026-11-30', open: 129, close: 130, high: 132, low: 128, volume: 1400 };
+      const result = deterministic.buildSignals({
+        currentPrice: 130, trend: 'صعودی',
+        indicators: { atr14: 5, ema20: 115, sma50: 105 },
+        supportResistance: { supportZones: [], resistanceZones: [] }
+      }, candles);
+      const breakout = result.entryScenarios.find(x => x.type === 'breakout_retest');
+      expect(breakout.breakoutStatus).toBe('broken_but_away_from_retest_zone');
+      expect(breakout.trigger).toBe('wait_for_pullback');
+      expect(breakout.breakoutLevel).toBe(100);
+      expect(breakout.breakoutDistanceAtr).toBeGreaterThan(1.25);
+      expect(breakout.entryAllowed).toBe(false);
+      expect(breakout.reason).toContain('قبلاً شکسته');
+    } finally { spy.mockRestore(); }
+  });
+
+  test('labels a fresh close above resistance as awaiting breakout confirmation', () => {
+    const spy = jest.spyOn(technical, 'supportResistance').mockReturnValue({
+      resistanceZones: [{ price: 110, lower: 109, upper: 111, touches: 2, lastIndex: 5, confirmed: true }]
+    });
+    try {
+      const candles = Array.from({ length: 30 }, () => ({ open: 104, close: 105, high: 107, low: 103, volume: 1000 }));
+      candles[28] = { open: 106, close: 108, high: 109, low: 105, volume: 1000 };
+      candles[29] = { open: 109, close: 112, high: 113, low: 108, volume: 1200 };
+      const result = deterministic.buildSignals({
+        currentPrice: 112, trend: 'صعودی',
+        indicators: { atr14: 2, ema20: 108, sma50: 104 },
+        supportResistance: { supportZones: [], resistanceZones: [] }
+      }, candles);
+      const breakout = result.entryScenarios.find(x => x.type === 'breakout_retest');
+      expect(breakout.breakoutStatus).toBe('awaiting_breakout_confirmation');
+      expect(breakout.trigger).toBe('wait_for_breakout_confirmation');
+      expect(breakout.entryAllowed).toBe(false);
+    } finally { spy.mockRestore(); }
+  });
+
+  test('distinguishes a retest touch from a confirmed bullish retest', () => {
+    const spy = jest.spyOn(technical, 'supportResistance').mockReturnValue({
+      resistanceZones: [{ price: 100, lower: 99, upper: 101, touches: 3, lastIndex: 2, confirmed: true }]
+    });
+    try {
+      const candles = Array.from({ length: 30 }, (_, i) => ({
+        open: i < 8 ? 94 : 102, close: i < 8 ? 95 : 103,
+        high: i < 8 ? 97 : 105, low: i < 8 ? 93 : 101, volume: 1000
+      }));
+      candles[8] = { open: 99, close: 101, high: 102, low: 98, volume: 1200 };
+      candles[29] = { open: 102, close: 101, high: 103, low: 100, volume: 1100 };
+      const result = deterministic.buildSignals({
+        currentPrice: 101, trend: 'صعودی',
+        indicators: { atr14: 1, ema20: 100, sma50: 98 },
+        supportResistance: { supportZones: [], resistanceZones: [] }
+      }, candles);
+      const breakout = result.entryScenarios.find(x => x.type === 'breakout_retest');
+      expect(breakout.breakoutStatus).toBe('retest_detected_awaiting_reaction');
+      expect(breakout.trigger).toBe('wait_for_retest_reaction');
+      expect(breakout.retestDetected).toBe(true);
+      expect(breakout.retestConfirmed).toBe(false);
+      expect(breakout.entryAllowed).toBe(false);
+    } finally { spy.mockRestore(); }
+  });
+
 });
