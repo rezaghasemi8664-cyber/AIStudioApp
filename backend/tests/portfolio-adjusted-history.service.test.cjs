@@ -172,7 +172,7 @@ describe('full-market adjusted history staging', () => {
       { symbol: 'OLDFAIL', status: 'FAILED', lastAttemptMarketDate: new Date('2026-12-07T00:00:00.000Z') }
     ] });
     const brsService = { getAdjustedDailyCandlestick: jest.fn().mockResolvedValue({
-      data: [candle('1405-09-15'), candle('1405-09-16')]
+      data: [candle('1405-09-15'), candle('1405-09-16'), candle('1405-09-17')]
     }) };
     const result = await runPortfolioAdjustedHistoryRefresh({
       prisma, brsService, now: new Date('2026-12-08T16:00:00.000Z'),
