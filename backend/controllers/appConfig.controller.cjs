@@ -176,7 +176,7 @@ const getMarketStatus = async (req, res) => {
     const todaySchedule = schedule[currentDay];
     const market = await sharedMarketService.getMarketCurrent();
     const withinSession = isMarketSessionOpenNow(now);
-    const marketStatus = withinSession ? (market?.marketStatusRaw || 'UNKNOWN') : 'CLOSED';
+    const marketStatus = withinSession ? (market?.isStale ? 'UNKNOWN' : (market?.marketStatusRaw || 'UNKNOWN')) : 'CLOSED';
     const isOpen = withinSession && ['OPEN', 'OPEN_PENDING'].includes(marketStatus);
 
     return res.json({

@@ -19,9 +19,10 @@ function hasMarketActivity(samples) {
   if (ordered.length < 2) return false;
   for (let index = 1; index < ordered.length; index += 1) {
     for (const field of ACTIVITY_FIELDS) {
-      const before = numeric(ordered[index - 1][field]);
-      const after = numeric(ordered[index][field]);
-      if (before !== null && after !== null && before !== after) return true;
+      const beforeValue = ordered[index - 1][field];
+      const afterValue = ordered[index][field];
+      if (beforeValue !== null && beforeValue !== undefined && afterValue !== null && afterValue !== undefined &&
+          String(beforeValue) !== String(afterValue)) return true;
     }
   }
   return false;
@@ -75,9 +76,12 @@ async function evaluateMarketSessionStatus(now = new Date()) {
     select: { capturedAt: true, overallIndex: true, equalIndex: true, totalTrades: true, totalVolume: true, totalValue: true }
   });
   const status = resolveMarketStatus({ samples, now, currentStatus: current.marketStatus, explicitlyClosed });
+  // If a previously confirmed session temporarily loses fresh samples, keep
+  // its last confirmed state but mark it stale so every automation gate closes.
+  const persistedStatus = status === 'UNKNOWN' && current.marketStatus === 'OPEN' ? 'OPEN' : status;
   await prisma.marketCurrent.update({
     where: { marketDate },
-    data: { marketStatus: status, isStale: status === 'UNKNOWN' }
+    data: { marketStatus: persistedStatus, isStale: status === 'UNKNOWN' }
   });
   console.log('[MARKET SESSION STATUS] evaluated', JSON.stringify({ date: tehranDateKey(now), status, samples: samples.length, explicitlyClosed }));
   return { status, samples: samples.length, explicitlyClosed };

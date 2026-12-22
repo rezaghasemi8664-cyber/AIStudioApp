@@ -8,9 +8,13 @@ const samples = [
 ];
 
 describe('central market session status', () => {
-  test('detects changes in persisted index/trade snapshots', () => {
+  test('detects changes in persisted index/trade snapshots without numeric precision loss', () => {
     expect(hasMarketActivity(samples)).toBe(false);
     expect(hasMarketActivity([samples[0], { ...samples[1], totalTrades: 12, totalVolume: 140, totalValue: 1500 }])).toBe(true);
+    expect(hasMarketActivity([
+      { ...samples[0], totalValue: 9007199254740992n },
+      { ...samples[1], totalValue: 9007199254740993n }
+    ])).toBe(true);
   });
   test('classifies unchanged fresh opening samples as closed', () => {
     expect(resolveMarketStatus({ samples, now, currentStatus: 'OPEN_PENDING' })).toBe('CLOSED');

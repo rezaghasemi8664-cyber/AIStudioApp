@@ -89,9 +89,11 @@ function normalizeMarketCurrent(row) {
   const calendarOpen = marketWindow.isTradingDay;
   const isCurrentMarketDate = tehranDateKey(row.marketDate) === tehranDateKey();
   const marketStatusRaw = String(row.marketStatus || 'UNKNOWN').toUpperCase();
-  const marketStatus = isCurrentMarketDate && marketWindow.isOpen && ['OPEN', 'OPEN_PENDING'].includes(marketStatusRaw)
-    ? 'OPEN'
-    : isCurrentMarketDate && marketWindow.isOpen && marketStatusRaw === 'UNKNOWN' ? 'UNKNOWN' : 'CLOSED';
+  const marketStatus = isCurrentMarketDate && marketWindow.isOpen && row.isStale
+    ? 'UNKNOWN'
+    : isCurrentMarketDate && marketWindow.isOpen && ['OPEN', 'OPEN_PENDING'].includes(marketStatusRaw)
+      ? 'OPEN'
+      : isCurrentMarketDate && marketWindow.isOpen && marketStatusRaw === 'UNKNOWN' ? 'UNKNOWN' : 'CLOSED';
   return {
     id: row.id,
     marketDate: row.marketDate,
