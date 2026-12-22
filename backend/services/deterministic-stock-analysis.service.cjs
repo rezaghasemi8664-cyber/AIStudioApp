@@ -487,9 +487,6 @@ function buildSignals(result, candles) {
   const breakoutProximity = current !== null
     ? Math.max(atr !== null ? atr * 1.25 : 0, current * 0.025)
     : null;
-  const breakoutProximity = current !== null
-    ? Math.max(atr !== null ? atr * 1.25 : 0, current * 0.025)
-    : null;
   const activeBreakoutCandidates = breakoutCandidates.filter(zone =>
     current === null || Math.abs(current - zone.price) <= breakoutProximity
   );
