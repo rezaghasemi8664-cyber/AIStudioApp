@@ -127,7 +127,10 @@ describe('full-market adjusted history staging', () => {
   test('commits staged rows atomically and replaces only that symbol history', async () => {
     const old = { symbol: 'AAA', date: new Date('2026-12-05T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 };
     const { prisma, active, staged, calls } = createPrisma({ activeRows: [old] });
-    staged.push({ runDate: marketDate, ...candle('2026-12-06', 110), symbol: 'AAA' });
+    staged.push(
+      { runDate: marketDate, ...candle('2026-12-05', 105), symbol: 'AAA' },
+      { runDate: marketDate, ...candle('2026-12-06', 110), symbol: 'AAA' }
+    );
     const adjustedCacheKey = 'market:adjusted-history:AAA:120';
     centralMarketCache.set(adjustedCacheKey, [{ close: 100 }]);
     const result = await commitStagedSymbol(prisma, 'AAA', marketDate);
