@@ -186,6 +186,18 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
             <span aria-hidden="true">↓</span>
             <span>دریافت از سیبجو</span>
           </a>
+          <a
+            href="https://t.me/RoniyaAnalyzer"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-12 rounded-xl px-6 py-3 font-bold transition-all duration-200 flex items-center justify-center gap-2 border border-sky-500/70 text-sky-700 dark:text-sky-300 bg-sky-50/70 dark:bg-sky-900/20 hover:bg-sky-100 dark:hover:bg-sky-900/40 hover:shadow-sm focus:outline-none focus:ring-4 focus:ring-sky-500/20"
+            aria-label="ورود به کانال تلگرام رونیا"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="currentColor">
+              <path d="M21.7 4.35a1.5 1.5 0 0 0-1.54-.22L3.1 10.8c-1.16.47-1.14 1.13-.2 1.42l4.38 1.37 1.68 5.2c.2.58.1.82.7.82.47 0 .68-.22.94-.47l2.12-2.06 4.4 3.25c.81.45 1.4.22 1.6-.75l2.9-13.7c.28-1.2-.46-1.75-1.02-1.53ZM8 13.28l9.63-6.08c.48-.29.92-.13.56.19l-7.94 7.17-.31 3.34L8 13.28Z"/>
+            </svg>
+            <span>ورود به کانال تلگرام رونیا</span>
+          </a>
         </div>
       </form>
     );
@@ -212,15 +224,6 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
             <span>پلتفرم تحلیلگر هوشمند بورس</span>
             <div className="flex flex-col items-end gap-2 text-right">
               <span dir="ltr">roniya-analyzer.ir</span>
-              <a
-                href="https://t.me/RoniyaAnalyzer"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-emerald-100 hover:text-white hover:underline underline-offset-4 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#164b40] rounded-sm"
-                aria-label="ورود به کانال تلگرام رونیا"
-              >
-                ورود به کانال تلگرام رونیا
-              </a>
             </div>
           </div>
         </section>
