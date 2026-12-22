@@ -480,8 +480,18 @@ function buildSignals(result, candles) {
     return { ...zone, breakoutIndex: index };
   }).filter(z => z.breakoutIndex >= 0)
     .sort((a, b) => b.breakoutIndex - a.breakoutIndex || a.price - b.price);
-  const breakoutResistance = breakoutCandidates[0] || resistanceCandidates
-    .filter(z => current === null || Math.abs(z.price - current) <= Math.max(atr ? atr * 8 : 0, current * 0.12))
+  // A historical breakout is only an actionable breakout/retest candidate
+  // while price is still close enough to the broken level to retest it. Do not
+  // label a distant, already-traversed level as the current resistance: that
+  // can create an entry price below the live market price.
+  const breakoutProximity = current !== null
+    ? Math.max(atr !== null ? atr * 1.25 : 0, current * 0.025)
+    : null;
+  const activeBreakoutCandidates = breakoutCandidates.filter(zone =>
+    current === null || Math.abs(current - zone.price) <= breakoutProximity
+  );
+  const breakoutResistance = activeBreakoutCandidates[0] || resistanceCandidates
+    .filter(z => current === null || z.price > current * 1.005)
     .sort((a, b) => {
       const distance = Math.abs(a.price - (current ?? a.price)) - Math.abs(b.price - (current ?? b.price));
       return distance || (Number(b.lastIndex) || 0) - (Number(a.lastIndex) || 0);
@@ -1022,7 +1032,7 @@ async function analyzeStock(params = {}) {
   if (!confirmedScenario && ['خرید', 'خرید قوی'].includes(decision.recommendationFa)) {
     decision.recommendationFa = 'نگهداری';
     decision.recommendation = 'HOLD';
-    const entryGateReason = 'پیشنهاد خرید صادر نشد؛ هیچ‌یک از سناریوهای ورود (حمایت، شکست مقاومت یا ادامه روند) هم‌زمان تأیید نشده و نسبت سود به زیان کافی ندارد. نسبت سود به زیان خرید در قیمت جاری به‌تنهایی جایگزین تأیید محرک ورود نیست.';
+    const entryGateReason = 'پیشنهاد خرید صادر نشد؛ محرک ورود هیچ‌یک از سناریوهای حمایت، شکست مقاومت یا ادامه روند هنوز تأیید نشده است. نسبت سود به زیان برنامه‌ریزی‌شده به‌تنهایی جایگزین تأیید محرک ورود نیست.';
     if (!decision.riskWarnings.includes(entryGateReason)) decision.riskWarnings.push(entryGateReason);
   }
   const riskBlocksEntry = entryRiskAssessment.blocksEntry === true;
