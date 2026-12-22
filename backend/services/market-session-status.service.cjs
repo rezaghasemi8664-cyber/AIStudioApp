@@ -7,12 +7,6 @@ const STATUS_CHECK_MINUTE = 9 * 60 + 5;
 const STATUS_STALE_AFTER_MS = 5 * 60 * 1000;
 const ACTIVITY_FIELDS = ['overallIndex', 'equalIndex', 'totalTrades', 'totalVolume', 'totalValue'];
 
-function numeric(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function hasMarketActivity(samples) {
   const ordered = (Array.isArray(samples) ? samples : []).slice()
     .sort((a, b) => new Date(a.capturedAt).getTime() - new Date(b.capturedAt).getTime());

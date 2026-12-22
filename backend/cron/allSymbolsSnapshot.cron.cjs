@@ -76,14 +76,13 @@ async function refreshIfRequired() {
 
 function registerAllSymbolsSnapshotCron(io = null) {
   socketIo = io;
-  // Run immediately at startup so an empty database is populated even on holidays
-  // or outside the Tehran market session.
+  // Startup is safe: refreshIfRequired will not bootstrap an empty database
+  // until today's market session has been confirmed OPEN.
   refreshIfRequired().catch((error) => {
     console.error('[ALL-SYMBOLS-SNAPSHOT] Startup bootstrap failed:', error.message);
   });
 
-  // Every minute: always check for a missing snapshot; refresh existing snapshots
-  // only during market hours.
+  // Every minute, but only a confirmed OPEN session can trigger any snapshot refresh.
   cron.schedule('* * * * *', refreshIfRequired, { timezone: MARKET_TZ });
 }
 

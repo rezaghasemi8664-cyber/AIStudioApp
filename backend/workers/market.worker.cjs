@@ -756,10 +756,9 @@ async function runMarketWorker(io = null) {
     marketCurrent?.marketStatus === 'OPEN' &&
     marketCurrent?.isStale !== true &&
     Date.now() - new Date(marketCurrent.updatedAt).getTime() <= 5 * 60 * 1000;
-  // Refresh AllSymbols from 09:00 through the 18:30 Tehran cron tick on
-  // trading days. Market-open analytics and scalping remain restricted to
-  // the 09:00-12:30 session. If no snapshot exists, bootstrap from BRS even
-  // outside this window as a recovery path.
+  // Refresh AllSymbols during a confirmed session and after-hours only on
+  // days whose session was confirmed OPEN. An empty database never bypasses
+  // the market-status gate or triggers a holiday bootstrap.
   const activeSnapshot = await marketSnapshotService.getActiveSnapshot();
   // Bootstrap is not a holiday/recovery bypass: only a confirmed OPEN session
   // may trigger an AllSymbols fetch or create a new market snapshot.
