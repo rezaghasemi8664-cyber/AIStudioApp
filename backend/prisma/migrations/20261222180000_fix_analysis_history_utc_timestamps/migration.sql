@@ -8,6 +8,8 @@ SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 
 DECLARE @DefaultConstraint sysname;
+DECLARE @DropConstraintSql nvarchar(max);
+
 SELECT @DefaultConstraint = dc.name
 FROM sys.default_constraints AS dc
 INNER JOIN sys.columns AS c
@@ -18,7 +20,9 @@ WHERE dc.parent_object_id = OBJECT_ID(N'dbo.AnalysisHistory')
 
 IF @DefaultConstraint IS NOT NULL
 BEGIN
-  EXEC(N'ALTER TABLE [dbo].[AnalysisHistory] DROP CONSTRAINT ' + QUOTENAME(@DefaultConstraint));
+  SET @DropConstraintSql =
+    N'ALTER TABLE [dbo].[AnalysisHistory] DROP CONSTRAINT ' + QUOTENAME(@DefaultConstraint);
+  EXEC sys.sp_executesql @DropConstraintSql;
 END;
 
 UPDATE [dbo].[AnalysisHistory]
