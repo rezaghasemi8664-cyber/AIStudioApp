@@ -164,4 +164,4 @@ describe('market summary analytical corrections', () => {
     expect(flow.buy).toBe(500);
     expect(flow.sell).toBe(200);
   });
-});\n
+});
