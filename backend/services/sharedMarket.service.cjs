@@ -4,6 +4,7 @@ const prisma = require('../config/prisma.cjs');
 const marketSnapshotService = require('./marketSnapshot.service.cjs');
 const centralCache = require('./centralMarketCache.service.cjs');
 const centralTechnicalCache = require('./central-technical-cache.service.cjs');
+const { tehranDateKey } = require('./market-session-clock.service.cjs');
 
 function decimalToNumber(value) {
   if (value == null) return null;
@@ -86,10 +87,19 @@ function normalizeMarketCurrent(row) {
   };
   const marketWindow = getTehranMarketWindow();
   const calendarOpen = marketWindow.isTradingDay;
+  const isCurrentMarketDate = tehranDateKey(row.marketDate) === tehranDateKey();
+  const marketStatusRaw = String(row.marketStatus || 'UNKNOWN').toUpperCase();
+  const marketStatus = isCurrentMarketDate && marketWindow.isOpen && row.isStale
+    ? 'UNKNOWN'
+    : isCurrentMarketDate && marketWindow.isOpen && ['OPEN', 'OPEN_PENDING'].includes(marketStatusRaw)
+      ? 'OPEN'
+      : isCurrentMarketDate && marketWindow.isOpen && marketStatusRaw === 'UNKNOWN' ? 'UNKNOWN' : 'CLOSED';
   return {
     id: row.id,
     marketDate: row.marketDate,
-    marketStatus: marketWindow.isOpen && row.marketStatus === 'OPEN' ? 'OPEN' : 'CLOSED',
+    marketStatus,
+    marketStatusRaw,
+    marketStatusConfirmed: isCurrentMarketDate && marketWindow.isOpen && marketStatusRaw === 'OPEN' && !row.isStale,
     overallIndex: decimalToNumber(row.overallIndex),
     overallChange: decimalToNumber(row.overallChange),
     equalIndex: decimalToNumber(row.equalIndex),
@@ -108,7 +118,7 @@ function normalizeMarketCurrent(row) {
     neutralStocks: row.neutralStocks,
     updatedAt: row.updatedAt,
     source: row.source,
-    isStale: row.isStale || !calendarOpen,
+    isStale: row.isStale || !calendarOpen || !isCurrentMarketDate,
     dataJson: row.dataJson || null,
     // Preserve the real BRS selected-index rows for consumers that need to
     // resolve price and free-float indices when flattened fields are null.

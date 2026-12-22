@@ -6,13 +6,14 @@ const marketSnapshotService = require('../services/marketSnapshot.service.cjs');
 const prisma = require('../config/prisma.cjs');
 const { isTradingCalendarDay, isMarketSessionOpenNow, tehranDateKey } = require('../services/market-session-clock.service.cjs');
 const { runExclusive } = require('../services/market-engine-scheduler-lock.service.cjs');
+const { isMarketAutomationAllowed } = require('../services/market-session-status.service.cjs');
 
 let running = false;
 const MAX_SNAPSHOT_AGE_MS = 5 * 60 * 1000;
 const SNAPSHOT_SETTLE_MS = 45 * 1000;
 
 async function runValuableSymbolsScheduledEvaluation(now = new Date(), io = null) {
-  if (!isTradingCalendarDay(now) || !isMarketSessionOpenNow(now)) {
+  if (!isTradingCalendarDay(now) || !isMarketSessionOpenNow(now) || !(await isMarketAutomationAllowed(now))) {
     return { status: 'skipped', reason: 'market-session-closed' };
   }
   if (running) {

@@ -87,6 +87,15 @@ async function runEndOfDaySummaryJob(attempt, label) {
       }
     }
 
+    const todayMarket = await prisma.marketCurrent.findUnique({
+      where: { marketDate: todayTehranDateOnly() },
+      select: { marketStatus: true, isStale: true }
+    }).catch(() => null);
+    if (!todayMarket || todayMarket.marketStatus !== 'OPEN' || todayMarket.isStale === true) {
+      console.log(`[Cron][MarketSummary] attempt=${attempt} skipped=MARKET_NOT_CONFIRMED_OPEN`);
+      return { success: true, generated: false, skipped: true, reason: 'MARKET_NOT_CONFIRMED_OPEN', attempt };
+    }
+
     const alreadyExists = await hasTodaySummary();
     if (alreadyExists) {
       console.log(`[Cron][MarketSummary] attempt=${attempt} skipped=SUMMARY_ALREADY_EXISTS | ${label}`);

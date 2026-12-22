@@ -4,9 +4,10 @@ const cron = require('node-cron');
 const snapshotService = require('../services/allSymbolsSnapshot.service.cjs');
 const dailyFiltersService = require('../services/dailyFilters.service.cjs');
 const tradeWatchlistService = require('../services/tradeWatchlist.service.cjs');
+const { isMarketAutomationAllowed } = require('../services/market-session-status.service.cjs');
 let socketIo = null;
 async function calculateAndPublishDailyFilters() {
-  if (!isMarketOpen()) return false;
+  if (!(await isMarketAutomationAllowed())) return false;
   const changed = await dailyFiltersService.refresh();
   if (changed && socketIo) socketIo.emit('daily-filters:updated', { updatedAt: new Date().toISOString() });
   return changed;
@@ -49,6 +50,8 @@ async function refreshIfRequired() {
     return;
   }
 
+  if (!(await isMarketAutomationAllowed())) return { skipped: true, reason: 'MARKET_NOT_CONFIRMED_OPEN' };
+
   running = true;
   try {
     const hasSnapshot = await snapshotService.hasSnapshot();
@@ -73,14 +76,13 @@ async function refreshIfRequired() {
 
 function registerAllSymbolsSnapshotCron(io = null) {
   socketIo = io;
-  // Run immediately at startup so an empty database is populated even on holidays
-  // or outside the Tehran market session.
+  // Startup is safe: refreshIfRequired will not bootstrap an empty database
+  // until today's market session has been confirmed OPEN.
   refreshIfRequired().catch((error) => {
     console.error('[ALL-SYMBOLS-SNAPSHOT] Startup bootstrap failed:', error.message);
   });
 
-  // Every minute: always check for a missing snapshot; refresh existing snapshots
-  // only during market hours.
+  // Every minute, but only a confirmed OPEN session can trigger any snapshot refresh.
   cron.schedule('* * * * *', refreshIfRequired, { timezone: MARKET_TZ });
 }
 

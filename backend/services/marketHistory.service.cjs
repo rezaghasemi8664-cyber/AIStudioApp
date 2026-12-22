@@ -743,7 +743,7 @@ async function saveMarketSnapshot(data) {
     where: { marketDate },
     create: {
       marketDate,
-      marketStatus: snapshot.isMarketOpen === false ? "CLOSED" : "OPEN",
+      marketStatus: snapshot.isMarketOpen === false ? "CLOSED" : "OPEN_PENDING",
       overallIndex: snapshot.index,
       overallChange: snapshot.indexChange,
       equalIndex: snapshot.indexEqualWeight,
@@ -757,7 +757,7 @@ async function saveMarketSnapshot(data) {
       dataJson: JSON.stringify(snapshot),
     },
     update: {
-      marketStatus: snapshot.isMarketOpen === false ? "CLOSED" : "OPEN",
+      ...(snapshot.isMarketOpen === false ? { marketStatus: "CLOSED" } : {}),
       overallIndex: snapshot.index,
       overallChange: snapshot.indexChange,
       equalIndex: snapshot.indexEqualWeight,

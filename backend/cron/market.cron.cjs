@@ -4,6 +4,7 @@ const {
   saveMarketSnapshot,
 } = require('../services/marketHistory.service.cjs');
 const sharedMarketService = require('../services/sharedMarket.service.cjs');
+const marketSessionStatus = require('../services/market-session-status.service.cjs');
 
 const MARKET_TZ = 'Asia/Tehran';
 const MARKET_OPEN_MINUTE = 9 * 60;
@@ -45,6 +46,11 @@ function isMarketOpenBySchedule(now = new Date()) {
 }
 
 function registerMarketCron(io = null) {
+  // DB-only verification of persisted index samples; it does not call BRS.
+  cron.schedule('* 9-12 * * 6,0-3', () => {
+    marketSessionStatus.evaluateMarketSessionStatus().catch(error => console.error('[MARKET SESSION STATUS] Evaluation failed:', error.message));
+  }, { timezone: MARKET_TZ });
+
   cron.schedule('*/2 * * * *', async () => {
     // The cron itself is the single owner of the BRS index fetch.
     // Do not call brsService.isMarketOpen()/getMarketStatus() here because

@@ -39,7 +39,7 @@ async function backfillMarketTechnicalDaily() {
 
   for (const row of rows) {
     const key = dayKey(row.marketDate);
-    if (!tradingWeekday(row.marketDate) || byDay.has(key)) continue;
+    if (!tradingWeekday(row.marketDate) || row.marketStatus !== 'OPEN' || byDay.has(key)) continue;
 
     const index = n(row.overallIndex);
     if (!(index > 0)) continue;
@@ -119,9 +119,14 @@ async function writeMarketTechnicalDaily() {
       equalIndex: true,
       equalChange: true,
       source: true,
-      updatedAt: true
+      updatedAt: true,
+      marketStatus: true,
+      isStale: true
     }
   });
+  if (!current || current.marketStatus !== 'OPEN' || current.isStale === true) {
+    return { skipped: true, reason: 'MARKET_NOT_CONFIRMED_OPEN' };
+  }
   const index = n(current?.overallIndex);
   if (!current || !(index > 0)) {
     return { skipped: true, reason: 'NO_TODAY_MARKET_CURRENT' };

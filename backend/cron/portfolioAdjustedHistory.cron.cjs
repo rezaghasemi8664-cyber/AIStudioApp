@@ -21,17 +21,17 @@ async function runPortfolioAdjustedHistoryCron(now = new Date()) {
   if (!isTradingCalendarDay(now)) return { skipped: true, reason: 'NON_TRADING_WEEKDAY', marketDate: marketDateKey };
   if (running) return { skipped: true, reason: 'REFRESH_ALREADY_RUNNING', marketDate: marketDateKey };
   const marketDate = dateOnly(marketDateKey);
-  // MarketCurrent for this exact date proves that a market session was recorded.
-  // Do not inspect current OPEN/stale flags: this job runs after the session closes.
+  // The confirmed OPEN status is retained after the live session closes and
+  // prevents adjusted-history BRS requests on holidays or unconfirmed days.
   running = true;
   try {
     const session = await prisma.marketCurrent.findUnique({
       where: { marketDate },
-      select: { marketDate: true }
+      select: { marketDate: true, marketStatus: true, isStale: true }
     });
-    if (!session) {
-      console.log('[PORTFOLIO ADJUSTED HISTORY] Skipped: no market session snapshot for ' + marketDateKey);
-      return { skipped: true, reason: 'NO_CONFIRMED_MARKET_SESSION_FOR_DATE', marketDate: marketDateKey };
+    if (!session || session.marketStatus !== 'OPEN' || session.isStale === true) {
+      console.log('[PORTFOLIO ADJUSTED HISTORY] Skipped: market session was not confirmed OPEN for ' + marketDateKey);
+      return { skipped: true, reason: 'MARKET_NOT_CONFIRMED_OPEN', marketDate: marketDateKey };
     }
     const result = await runPortfolioAdjustedHistoryRefresh({
       prisma,
