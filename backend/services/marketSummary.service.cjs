@@ -233,14 +233,19 @@ function buildBreadth(data) {
   // eligibility and percentage rules and causes the summary to disagree with
   // the Market Indices tab.
   if (explicitTotal !== null) {
+    // Exceptional moves are flagged separately; they may be valid reopenings,
+    // rights or special instruments and are not removed from breadth counts.
+    const anomalousMovers = [...explicitGainers, ...explicitLosers]
+      .filter(item => item.pct !== null && Math.abs(item.pct) > 10);
     return {
       positive: explicitPositive,
       negative: explicitNegative,
       neutral: explicitNeutral,
       total: explicitTotal,
       coverage: data?.breadthCoveragePercent ?? null,
-      gainers: explicitGainers,
-      losers: explicitLosers,
+      gainers: explicitGainers.filter(item => item.pct === null || Math.abs(item.pct) <= 10),
+      losers: explicitLosers.filter(item => item.pct === null || Math.abs(item.pct) <= 10),
+      anomalousMovers,
       volumes: explicitVolumes
     };
   }
@@ -307,21 +312,24 @@ function extractSectorData(data) {
     data?.breadth?.sectors?.leaders;
   if (!Array.isArray(sectors)) return { leaders: [], laggards: [] };
   const normalized = sectors.map(x => ({
-    name: firstString(x?.name, x?.sector, x?.title),
+    name: (firstString(x?.name, x?.sector, x?.title) || '').replace(/\uFFFD/g, ' ').replace(/\s+/g, ' ').trim(),
     change: pickValue(x, ['changePercent', 'change', 'percentChange']),
-    value: pickValue(x, ['value', 'tradeValue', 'tval'])
-  })).filter(x => x.name);
-  const leaders = normalized
+    value: pickValue(x, ['value', 'tradeValue', 'tval']),
+    symbolCount: pickValue(x, ['symbolCount', 'symbolsCount', 'count'])
+  })).filter(x => x.name && x.change !== null);
+  const broadSample = normalized.filter(x => x.symbolCount === null || x.symbolCount >= 3);
+  const ranked = broadSample.length >= 3 ? broadSample : normalized;
+  const leaders = ranked
     .filter(x => x.change !== null && x.change > 0)
     .sort((a,b) => b.change - a.change)
     .slice(0,3);
 
-  const laggards = normalized
+  const laggards = ranked
     .filter(x => x.change !== null && x.change < 0)
     .sort((a,b) => a.change - b.change)
     .slice(0,3);
 
-  return { leaders, laggards };
+  return { leaders, laggards, rows: normalized };
 }
 function extractMoneyFlow(data) {
   const flow = data?.realFlow || data?.moneyFlow || data?.realMoneyFlow ||
@@ -332,11 +340,21 @@ function extractMoneyFlow(data) {
   const netValue = pickValue(flow, ['netRealMoneyFlow', 'netValue', 'netMoneyFlow']);
   const buyValue = pickValue(flow, ['totalRealBuyValue', 'buyValue', 'realBuyValue']);
   const sellValue = pickValue(flow, ['totalRealSellValue', 'sellValue', 'realSellValue']);
+  const valueAvailable = flow.moneyFlowAvailable !== false &&
+    (netValue !== null || (buyValue !== null && sellValue !== null));
+  const unit = valueAvailable ? 'value' :
+    (netVolume !== null || buyVolume !== null || sellVolume !== null) ? 'volume' : 'unavailable';
+  const net = valueAvailable ? (netValue !== null ? netValue : buyValue !== null && sellValue !== null ? buyValue - sellValue : null) : (netVolume !== null ? netVolume : buyVolume !== null && sellVolume !== null ? buyVolume - sellVolume : null);
+  const buy = valueAvailable ? buyValue : buyVolume;
+  const sell = valueAvailable ? sellValue : sellVolume;
+  const rowsWithFlow = pickValue(flow, ['rowsWithRealFlow', 'rowsWithFlow']);
+  const eligibleRows = pickValue(data, ['breadthEligibleRows', 'eligibleSymbolCount']);
   return {
-    net: netValue !== null ? netValue : netVolume,
-    buy: buyValue !== null ? buyValue : buyVolume,
-    sell: sellValue !== null ? sellValue : sellVolume,
-    unit: netValue !== null || buyValue !== null || sellValue !== null ? 'value' : 'volume'
+    net, buy, sell, unit, available: net !== null, valueAvailable,
+    volumeAvailable: netVolume !== null || (buyVolume !== null && sellVolume !== null),
+    rowsWithFlow, eligibleRows,
+    coveragePercent: rowsWithFlow !== null && eligibleRows > 0 ? (rowsWithFlow / eligibleRows) * 100 : null,
+    gross: buy !== null && sell !== null ? buy + sell : null
   };
 }
 function technicalSma(values, period) {
@@ -355,15 +373,48 @@ function technicalEma(values, period) {
   for (const value of values.slice(period)) emaValue = (value - emaValue) * multiplier + emaValue;
   return emaValue;
 }
+function technicalEmaSeries(values, period) {
+  if (!Array.isArray(values) || values.length < period) return [];
+  let ema = values.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
+  const output = Array(period - 1).fill(null);
+  output.push(ema);
+  const multiplier = 2 / (period + 1);
+  for (let i = period; i < values.length; i += 1) {
+    ema = (values[i] - ema) * multiplier + ema;
+    output.push(ema);
+  }
+  return output;
+}
+function technicalMacd(values, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+  if (!Array.isArray(values) || values.length < slowPeriod + signalPeriod) return null;
+  const fast = technicalEmaSeries(values, fastPeriod);
+  const slow = technicalEmaSeries(values, slowPeriod);
+  const macdSeries = [];
+  for (let i = slowPeriod - 1; i < values.length; i += 1) macdSeries.push(fast[i] - slow[i]);
+  if (macdSeries.length < signalPeriod) return null;
+  const macd = macdSeries[macdSeries.length - 1];
+  const signal = technicalEma(macdSeries, signalPeriod);
+  return { macd, signal, histogram: signal === null ? null : macd - signal, observations: macdSeries.length };
+}
 function technicalRsi(values, period = 14) {
   if (!Array.isArray(values) || values.length < period + 1) return null;
-  const changes = [];
-  for (let i = 1; i < values.length; i += 1) changes.push(values[i] - values[i - 1]);
-  const tail = changes.slice(-period);
-  const gains = tail.reduce((sum, v) => sum + Math.max(0, v), 0);
-  const losses = tail.reduce((sum, v) => sum + Math.max(0, -v), 0);
-  if (losses === 0) return gains > 0 ? 100 : 50;
-  return 100 - (100 / (1 + ((gains / period) / (losses / period))));
+  let averageGain = 0;
+  let averageLoss = 0;
+  for (let i = 1; i <= period; i += 1) {
+    const change = values[i] - values[i - 1];
+    averageGain += Math.max(0, change);
+    averageLoss += Math.max(0, -change);
+  }
+  averageGain /= period;
+  averageLoss /= period;
+  for (let i = period + 1; i < values.length; i += 1) {
+    const change = values[i] - values[i - 1];
+    averageGain = ((averageGain * (period - 1)) + Math.max(0, change)) / period;
+    averageLoss = ((averageLoss * (period - 1)) + Math.max(0, -change)) / period;
+  }
+  if (averageLoss === 0) return averageGain > 0 ? 100 : 50;
+  if (averageGain === 0) return 0;
+  return 100 - (100 / (1 + (averageGain / averageLoss)));
 }
 function technicalDirection(score) {
   return score >= 2 ? 'صعودی' : score <= -2 ? 'نزولی' : 'خنثی/ترکیبی';
@@ -445,78 +496,53 @@ async function getHistoricalIndexSeries(referenceDate, limit = 60) {
 }
 
 
-function calculateMarketRisk(closes) {
+function calculateMarketRisk(closes, context = {}) {
   if (!Array.isArray(closes)) return null;
-
   const prices = closes.filter(value => Number.isFinite(value) && value > 0);
   if (prices.length < 6) return null;
-
   const sessionCount = Math.min(20, prices.length);
   const windowPrices = prices.slice(-sessionCount);
   const returns = [];
-
   for (let i = 1; i < windowPrices.length; i += 1) {
-    if (windowPrices[i - 1] !== 0) {
-      returns.push(((windowPrices[i] - windowPrices[i - 1]) / windowPrices[i - 1]) * 100);
-    }
+    if (windowPrices[i - 1] > 0) returns.push(((windowPrices[i] - windowPrices[i - 1]) / windowPrices[i - 1]) * 100);
   }
-
   if (returns.length < 5) return null;
-
   const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length;
   const variance = returns.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / returns.length;
   const volatility = Math.sqrt(Math.max(0, variance));
-
-  let peak = windowPrices[0];
-  let maxDrawdown = 0;
+  let peak = windowPrices[0], maxDrawdown = 0;
   for (const price of windowPrices) {
     if (price > peak) peak = price;
     if (peak > 0) maxDrawdown = Math.max(maxDrawdown, ((peak - price) / peak) * 100);
   }
-
   const recentReturns = returns.slice(-Math.min(5, returns.length));
   const recentVolatility = recentReturns.length
-    ? recentReturns.reduce((sum, value) => sum + Math.abs(value), 0) / recentReturns.length
-    : null;
-
-  const volatilityScore = Math.min(100, (volatility / 5) * 100);
-  const drawdownScore = Math.min(100, (maxDrawdown / 15) * 100);
-  const recentMovementScore = recentVolatility === null
-    ? volatilityScore
-    : Math.min(100, (recentVolatility / 5) * 100);
-
-  const score = Math.round(
-    (volatilityScore * 0.60) +
-    (drawdownScore * 0.25) +
-    (recentMovementScore * 0.15)
-  );
-
-  const level = score >= 80
-    ? 'بسیار بالا'
-    : score >= 60
-      ? 'بالا'
-      : score >= 30
-        ? 'متوسط'
-        : 'پایین';
-
-  return {
-    score,
-    level,
-    observations: prices.length,
-    windowSessions: sessionCount,
-    volatility,
-    maxDrawdown,
-    recentVolatility,
-    // Backward-compatible names for existing consumers.
-    volatility20: volatility,
-    maxDrawdown20: maxDrawdown,
-    recentVolatility5: recentVolatility,
-    components: {
-      volatility: volatilityScore,
-      drawdown: drawdownScore,
-      recentMovement: recentMovementScore
-    }
+    ? recentReturns.reduce((sum, value) => sum + Math.abs(value), 0) / recentReturns.length : null;
+  const components = {
+    volatility: Math.min(100, (volatility / 3.5) * 100),
+    drawdown: Math.min(100, (maxDrawdown / 10) * 100),
+    recentMovement: recentVolatility === null ? null : Math.min(100, (recentVolatility / 3.5) * 100),
+    breadthStress: null, indexDivergence: null, flowStress: null, overextension: null
   };
+  const weights = { volatility: 25, drawdown: 20, recentMovement: 10, breadthStress: 15, indexDivergence: 10, flowStress: 10, overextension: 10 };
+  const breadth = context.breadth;
+  if (breadth && breadth.total > 0) components.breadthStress = Math.min(100, (breadth.negative / breadth.total) * 150);
+  const indexChange = toNumber(context.indexChange), equalChange = toNumber(context.equalChange);
+  if (indexChange !== null && equalChange !== null) components.indexDivergence = indexChange * equalChange < 0 ? 100 : 0;
+  const flow = context.flow;
+  if (flow && flow.available && flow.gross > 0) components.flowStress = Math.min(100, Math.max(0, (-flow.net / flow.gross) * 200));
+  const rsi = toNumber(context.rsi14);
+  if (rsi !== null) components.overextension = rsi >= 70
+    ? Math.min(100, ((rsi - 70) / 20) * 100)
+    : rsi <= 30 ? Math.min(100, ((30 - rsi) / 20) * 100) : 0;
+  let weightedTotal = 0, availableWeight = 0;
+  for (const [key, weight] of Object.entries(weights)) {
+    if (Number.isFinite(components[key])) { weightedTotal += components[key] * weight; availableWeight += weight; }
+  }
+  if (!availableWeight) return null;
+  const score = Math.round(weightedTotal / availableWeight);
+  const level = score >= 70 ? 'بسیار بالا' : score >= 50 ? 'بالا' : score >= 30 ? 'متوسط' : 'پایین';
+  return { score, level, observations: prices.length, windowSessions: sessionCount, volatility, maxDrawdown, recentVolatility, volatility20: volatility, maxDrawdown20: maxDrawdown, recentVolatility5: recentVolatility, components, weights, availableWeight };
 }
 
 function estimateForwardResistance(currentIndex, historicalCloses) {
@@ -566,16 +592,29 @@ async function buildTechnicalMarketAnalysis(currentMarketData, fallbackDate = ne
   }
   const latest = closes[closes.length - 1];
   const previous = closes[closes.length - 2];
-  const risk = calculateMarketRisk(closes);
+  let risk = null;
   const sma5 = technicalSma(closes, 5);
   const sma10 = technicalSma(closes, 10);
   const ema5 = technicalEma(closes, 5);
   const ema10 = technicalEma(closes, 10);
   const rsi14 = technicalRsi(closes, 14);
+  risk = calculateMarketRisk(closes, {
+    breadth: buildBreadth(currentMarketData),
+    flow: extractMoneyFlow(currentMarketData),
+    indexChange: pickValue(currentMarketData, FIELD_KEYS.changeIndex),
+    equalChange: pickValue(currentMarketData, FIELD_KEYS.equalChange),
+    rsi14
+  });
   const ema12 = technicalEma(closes, 12);
   const ema26 = technicalEma(closes, 26);
-  const macd = ema12 !== null && ema26 !== null ? ema12 - ema26 : null;
-  const momentum = previous !== 0 ? ((latest - previous) / previous) * 100 : null;
+  const macdDetails = technicalMacd(closes);
+  const macd = macdDetails?.macd ?? (ema12 !== null && ema26 !== null ? ema12 - ema26 : null);
+  const macdSignal = macdDetails?.signal ?? null;
+  const macdHistogram = macdDetails?.histogram ?? null;
+  const rawMomentum = previous !== 0 ? ((latest - previous) / previous) * 100 : null;
+  const momentum = rawMomentum !== null && Math.abs(rawMomentum) < 0.0005 ? 0 : rawMomentum;
+  const momentum5 = closes.length >= 6 ? ((latest - closes[closes.length - 6]) / closes[closes.length - 6]) * 100 : null;
+  const momentum10 = closes.length >= 11 ? ((latest - closes[closes.length - 11]) / closes[closes.length - 11]) * 100 : null;
   let score = 0;
   const signals = [];
   if (sma5 !== null) {
@@ -596,10 +635,15 @@ async function buildTechnicalMarketAnalysis(currentMarketData, fallbackDate = ne
     else if (rsi14 >= 55) { score += 1; signals.push('RSI14 بالاتر از ۵۵'); }
     else if (rsi14 <= 45) { score -= 1; signals.push('RSI14 پایین‌تر از ۴۵'); }
   }
-  if (macd !== null) {
-    score += macd > 0 ? 1 : macd < 0 ? -1 : 0;
-    if (macd !== 0) signals.push(macd > 0 ? 'MACD بالاتر از صفر' : 'MACD پایین‌تر از صفر');
+  if (macd !== null && macd !== 0) signals.push(macd > 0 ? 'خط MACD بالاتر از صفر' : 'خط MACD پایین‌تر از صفر');
+  if (macdHistogram !== null) {
+    score += macdHistogram > 0 ? 1 : macdHistogram < 0 ? -1 : 0;
+    if (macdHistogram !== 0) signals.push(macdHistogram > 0 ? 'هیستوگرام MACD مثبت و بالاتر از خط سیگنال' : 'هیستوگرام MACD منفی و پایین‌تر از خط سیگنال');
   }
+  if (macdSignal !== null) signals.push('خط سیگنال MACD: ' + fa(macdSignal));
+  if (macdHistogram !== null) signals.push('مقدار هیستوگرام MACD: ' + fa(macdHistogram));
+  if (momentum5 !== null) signals.push('بازده ۵ جلسه اخیر: ' + signedPct(momentum5));
+  if (momentum10 !== null) signals.push('بازده ۱۰ جلسه اخیر: ' + signedPct(momentum10));
   const trendDirection = technicalDirection(score);
   // Identify the nearest forward resistance and nearest lower support from
   // confirmed swing highs/lows in the previous 20 completed sessions. The
@@ -632,17 +676,17 @@ async function buildTechnicalMarketAnalysis(currentMarketData, fallbackDate = ne
       ? `در تاریخچه بررسی‌شده سقف نوسانی بالاتر از شاخص فعلی ثبت نشده است؛ بنابراین سطح ${fa(estimatedResistance.level)} به‌عنوان مقاومت تخمینی، بر پایه میانگین تغییر مطلق روزانه ${fa(estimatedResistance.averageAbsoluteMovePct, 2)}٪ در ${fa(estimatedResistance.observations, 0)} مشاهده اخیر برآورد شده است. این سطح سقف تاریخی یا مقاومت تأییدشده نیست و صرفاً یک برآورد مبتنی بر نوسان گذشته است.`
       : 'مقاومت بالاتر از شاخص فعلی قابل محاسبه نیست؛ داده تاریخی کافی یا نوسان معتبر برای برآورد وجود ندارد.';
   const technicalText = [
-    '۱۵) تحلیل تکنیکال و چشم‌انداز کوتاه‌مدت: این بخش با محاسبات قطعی روی سری تاریخی واقعی شاخص کل تولید شده و به مدل هوش مصنوعی وابسته نیست.',
-    `SMA5: ${fa(sma5)}؛ SMA10: ${fa(sma10)}؛ EMA5: ${fa(ema5)}؛ EMA10: ${fa(ema10)}؛ RSI14: ${rsi14 === null ? 'قابل محاسبه نیست' : fa(rsi14)}؛ MACD: ${macd === null ? 'قابل محاسبه نیست' : fa(macd)}؛ مومنتوم آخرین جلسه: ${signedPct(momentum)}.`,
+    '۱۵) تحلیل تکنیکال و چشم‌انداز کوتاه‌مدت: این بخش با محاسبات عددی روی سری تاریخی شاخص کل تولید شده است.',
+    `SMA5: ${fa(sma5)}؛ SMA10: ${fa(sma10)}؛ EMA5: ${fa(ema5)}؛ EMA10: ${fa(ema10)}؛ RSI14: ${rsi14 === null ? 'قابل محاسبه نیست' : fa(rsi14)}؛ خط MACD: ${macd === null ? 'قابل محاسبه نیست' : fa(macd)}؛ خط سیگنال MACD: ${macdSignal === null ? 'قابل محاسبه نیست' : fa(macdSignal)}؛ هیستوگرام MACD: ${macdHistogram === null ? 'قابل محاسبه نیست' : fa(macdHistogram)}؛ بازده آخرین جلسه: ${signedPct(momentum)}؛ بازده ۵ جلسه: ${momentum5 === null ? 'قابل محاسبه نیست' : signedPct(momentum5)}؛ بازده ۱۰ جلسه: ${momentum10 === null ? 'قابل محاسبه نیست' : signedPct(momentum10)}.`,
     `سطوح تکنیکال پیشِ رو بر اساس سقف‌ها و کف‌های نوسانی قیمت پایانی در ۲۰ جلسه تکمیل‌شده اخیر: نزدیک‌ترین حمایت پایین‌تر از شاخص فعلی ${fa(support)} است. ${resistanceDescription} منبع فعلی سقف و کف روزانه OHLC را ذخیره نمی‌کند؛ بنابراین سطوح تاریخی از سقف‌ها و کف‌های نوسانی قیمت پایانی استخراج شده‌اند و پیوت کلاسیک مبتنی بر OHLC نیستند.`,
     `برآیند ابزارهای تکنیکال، سوگیری فعلی را «${trendDirection}» نشان می‌دهد. سناریوی پایه ۱ تا ۳ جلسه آینده ${trendDirection === 'صعودی' ? 'متمایل به تداوم حرکت صعودی، مشروط به حفظ رابطه فعلی با میانگین‌ها' : trendDirection === 'نزولی' ? 'متمایل به تداوم حرکت نزولی، مشروط به حفظ رابطه فعلی با میانگین‌ها' : 'خنثی/نوسانی است و جهت معتبر تا دریافت داده جدید تأیید نشده است'}.`,
     `سیگنال‌های اصلی: ${signals.length ? signals.join('؛ ') : 'سیگنال قطعی از ابزارهای در دسترس شناسایی نشد'}.`,
     `تعداد جلسات تاریخی واقعی استفاده‌شده: ${fa(closes.length, 0)}. شاخص‌هایی که داده کافی برای آن‌ها وجود ندارد عمداً قطعی تلقی نشده‌اند. این چشم‌انداز پیش‌بینی قطعی بازار یا توصیه خرید/فروش نیست و با ورود داده جلسات بعدی باید دوباره محاسبه شود.`
-  ].join('\\n\\n');
+  ].join('\n\n');
   return {
     available: true,
     text: technicalText,
-    indicators: { observations: closes.length, sma5, sma10, ema5, ema10, rsi14, ema12, ema26, macd, momentum, support, resistance, estimatedResistance, resistanceType: resistance !== null ? 'historical' : estimatedResistance ? 'estimated' : 'unavailable' },
+    indicators: { observations: closes.length, sma5, sma10, ema5, ema10, rsi14, ema12, ema26, macd, macdSignal, macdHistogram, momentum, momentum5, momentum10, support, resistance, estimatedResistance, resistanceType: resistance !== null ? 'historical' : estimatedResistance ? 'estimated' : 'unavailable' },
     risk
   };
 }
@@ -660,45 +704,56 @@ function buildDeterministicSummary(data) {
   const breadth = buildBreadth(data);
   const flow = extractMoneyFlow(data);
   const sectors = extractSectorData(data);
-  const state = statusFa(pickValue(data, FIELD_KEYS.marketState, firstString));
+  const stateBase = statusFa(pickValue(data, FIELD_KEYS.marketState, firstString));
+  const snapshotTime = data.updatedAt
+    ? new Intl.DateTimeFormat('fa-IR', { timeZone: TEHRAN_TIMEZONE, dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.updatedAt))
+    : null;
+  const state = stateBase + (snapshotTime ? ' است؛ زمان ثبت آخرین snapshot: ' + snapshotTime : ' است');
   const bias = trend(overallChange, equalChange, breadth);
-  const gainers = breadth.gainers.slice(0,5).map(x => `${x.symbol} (${signedPct(x.pct)})`).join('، ') || 'داده در دسترس نیست';
+  const exceptional = [
+    ...(breadth.anomalousMovers || []).filter(x => x.pct > 10).slice(0, 3),
+    ...(breadth.anomalousMovers || []).filter(x => x.pct < -10).slice(0, 3)
+  ].map(x => x.symbol + ' (' + signedPct(x.pct) + ')').join('، ');
+  const gainers = (breadth.gainers.slice(0, 5)
+    .map(x => x.symbol + ' (' + signedPct(x.pct) + ')').join('، ') || 'داده در دسترس نیست') +
+    (exceptional ? '؛ حرکت‌های خارج از ±۱۰٪ و نیازمند بررسی نوع نماد/بازگشایی: ' + exceptional : '');
   const losers = breadth.losers.slice(0,5).map(x => `${x.symbol} (${signedPct(x.pct)})`).join('، ') || 'داده در دسترس نیست';
-  const volumes = breadth.volumes.slice(0,5).map(x => `${x.symbol} (${fa(x.volume,0)})`).join('، ') || 'داده در دسترس نیست';
-  const leaders = sectors.leaders.map(x => `${x.name}${x.change === null ? '' : ` (${signedPct(x.change)})`}`).join('، ') || 'داده صنعت در دسترس نیست';
-  const laggards = sectors.laggards.map(x => `${x.name}${x.change === null ? '' : ` (${signedPct(x.change)})`}`).join('، ') || 'داده صنعت در دسترس نیست';
-  const flowText = flow.net === null
+  const volumes = breadth.volumes.slice(0,5).map(x => x.symbol + ' (' + fa(x.volume,0) + ')').join('، ') || 'داده در دسترس نیست';
+  const leaders = sectors.leaders.map(x => x.name + ' (' + signedPct(x.change) + (x.symbolCount !== null ? '; تعداد نماد ' + fa(x.symbolCount,0) : '') + (x.value !== null ? '; ارزش معاملات ' + fa(x.value,0) : '') + ')').join('، ') || 'داده صنعت در دسترس نیست';
+  const laggards = sectors.laggards.map(x => x.name + ' (' + signedPct(x.change) + (x.symbolCount !== null ? '; تعداد نماد ' + fa(x.symbolCount,0) : '') + (x.value !== null ? '; ارزش معاملات ' + fa(x.value,0) : '') + ')').join('، ') || 'داده صنعت در دسترس نیست';
+  let flowText = flow.net === null
     ? 'داده جریان خرید و فروش حقیقی در دسترس نیست.'
     : flow.unit === 'volume'
       ? flow.net > 0
-        ? `خالص حجم خرید حقیقی ${fa(flow.net, 0)} واحد است.`
+        ? `خالص حجم خرید حقیقی ${fa(flow.net, 0)} واحد است؛ این عدد ارزش ریالی جریان حقیقی نیست.`
         : flow.net < 0
-          ? `خالص حجم فروش حقیقی ${fa(Math.abs(flow.net), 0)} واحد است.`
+          ? `خالص حجم فروش حقیقی ${fa(Math.abs(flow.net), 0)} واحد است؛ این عدد ارزش ریالی جریان حقیقی نیست.`
           : 'خالص حجم خرید و فروش حقیقی متعادل است.'
       : flow.net > 0
         ? `ورود خالص پول حقیقی ${fa(flow.net)} است.`
         : flow.net < 0
           ? `خروج خالص پول حقیقی ${fa(Math.abs(flow.net))} است.`
           : 'جریان خالص پول حقیقی متعادل است.';
+  if (flow.coveragePercent !== null) flowText += ' پوشش داده جریان حقیقی: ' + fa(flow.coveragePercent) + '٪ از نمادهای واجد شرایط.';
   const breadthRatio = breadth.negative ? breadth.positive / breadth.negative : null;
   const technical = data.__technicalAnalysis;
   const risk = data.__riskAnalysis || technical?.risk || null;
 
   return [
-    `۱) وضعیت کلی بازار: بازار ${state} است؛ برآیند شاخص کل ${direction(overallChange)}، شاخص هم‌وزن ${direction(equalChange)} و پهنای بازار ${breadth.positive > breadth.negative ? 'مثبت' : breadth.negative > breadth.positive ? 'منفی' : 'متعادل'} است؛ سوگیری ترکیبی داده‌ها «${bias}» است.`,
+    `۱) وضعیت کلی بازار: بازار ${state}؛ برآیند شاخص کل ${direction(overallChange)}، شاخص هم‌وزن ${direction(equalChange)} و پهنای بازار ${breadth.positive > breadth.negative ? 'مثبت' : breadth.negative > breadth.positive ? 'منفی' : 'متعادل'} است؛ سوگیری ترکیبی داده‌ها «${bias}» است.`,
     `۲) شاخص‌ها: شاخص کل ${fa(overall)} واحد با تغییر ${signedPct(overallPct)} و تغییر عددی ${fa(overallChange)} واحد؛ شاخص هم‌وزن ${fa(equal)} واحد با تغییر ${signedPct(equalPct)} و تغییر عددی ${fa(equalChange)} واحد.`,
     `۳) پهنای بازار: ${fa(breadth.positive,0)} نماد مثبت، ${fa(breadth.negative,0)} نماد منفی و ${fa(breadth.neutral,0)} نماد خنثی از ${fa(breadth.total,0)} نماد واجد شرایط تحلیل از snapshot؛ نسبت مثبت به منفی ${fa(breadthRatio)} و پوشش محاسبه ${breadth.coverage === null ? 'نامشخص' : signedPct(breadth.coverage)} است.`,
-    `۴) نقدشوندگی و معاملات: تعداد معاملات ${fa(trades,0)}، حجم معاملات ${fa(volume,0)} و ارزش معاملات ${fa(value,0)} ثبت شده است؛ در صورت وجود فهرست نمادها، بیشترین حجم مربوط به ${volumes} است.`,
+    `۴) نقدشوندگی و معاملات: تعداد معاملات ${fa(trades,0)}، حجم معاملات ${fa(volume,0)} و ارزش معاملات ${fa(value,0)} ثبت شده است؛ رتبه‌بندی نمادهای پرتراکنش از نظر حجم خام در بخش نمادهای شاخص حرکت آمده و نوع ابزار و اندازه شرکت را تعدیل نمی‌کند.`,
     `۵) جریان پول حقیقی: ${flowText}${flow.buy !== null || flow.sell !== null ? (flow.unit === 'volume' ? ` حجم خرید حقیقی ${fa(flow.buy, 0)} و حجم فروش حقیقی ${fa(flow.sell, 0)} است.` : ` ارزش خرید حقیقی ${fa(flow.buy)} و ارزش فروش حقیقی ${fa(flow.sell)} است.`) : ''}`,
     `۶) چرخش صنایع: گروه‌های با تغییر مثبت‌تر: ${leaders}؛ گروه‌های با تغییر منفی‌تر: ${laggards}.`,
-    `۷) مومنتوم و روند: وضعیت جلسه بر اساس دو شاخص «${bias}» است؛ شاخص کل ${direction(overallChange)} و هم‌وزن ${direction(equalChange)} هستند. مومنتوم چندجلسه‌ای فقط با داده معتبر از جلسات قبلی قابل محاسبه است و در نبود آن گزارش نمی‌شود.`,
-    `۸) ریسک و نوسان: ${risk ? `امتیاز ریسک ${fa(risk.score, 0)} از ۱۰۰ (${risk.level})؛ نوسان تاریخی ${fa(risk.windowSessions, 0)} جلسه اخیر ${fa(risk.volatility)}٪؛ بیشترین افت از سقف در همین بازه ${fa(risk.maxDrawdown)}٪ است. وزن محاسبه: نوسان تاریخی ۶۰٪، افت از سقف ۲۵٪ و حرکت اخیر ۱۵٪.` : 'داده تاریخی معتبر کافی برای محاسبه مستقل ریسک و نوسان در دسترس نیست.'}`,
+    `۷) مومنتوم و روند: وضعیت جلسه بر اساس دو شاخص «${bias}» است؛ شاخص کل ${direction(overallChange)} و هم‌وزن ${direction(equalChange)} هستند. بازده پنج و ده جلسه اخیر در بخش تکنیکال محاسبه شده و برای سنجش پایداری حرکت در کنار تغییر روزانه بررسی می‌شود.`,
+    `۸) ریسک و نوسان: ${risk ? `امتیاز فشار ریسک ${fa(risk.score, 0)} از ۱۰۰ (${risk.level})؛ نوسان تاریخی ${fa(risk.windowSessions, 0)} جلسه اخیر ${fa(risk.volatility)}٪؛ بیشترین افت از سقف در همین بازه ${fa(risk.maxDrawdown)}٪ است. وزن‌ها: نوسان ۲۵٪، افت از سقف ۲۰٪، حرکت اخیر ۱۰٪، فشار پهنای بازار ۱۵٪، واگرایی شاخص‌ها ۱۰٪، جریان حقیقی ۱۰٪ و کشیدگی RSI برابر ۱۰٪؛ مؤلفه فاقد داده از محاسبه کنار گذاشته و وزن سایر مؤلفه‌ها متناسب بازتوزیع می‌شود.` : 'داده تاریخی معتبر کافی برای محاسبه مستقل ریسک و نوسان در دسترس نیست.'}`,
     `۹) واگرایی‌ها و هشدارها: شاخص کل ${direction(overallChange)}، شاخص هم‌وزن ${direction(equalChange)} و پهنای بازار ${breadth.positive > breadth.negative ? 'مثبت' : breadth.negative > breadth.positive ? 'منفی' : 'متعادل'} است. ${(direction(overallChange) !== direction(equalChange) || direction(overallChange) !== (breadth.positive > breadth.negative ? 'مثبت' : breadth.negative > breadth.positive ? 'منفی' : 'متعادل')) ? 'اختلاف جهت بین مؤلفه‌ها مشاهده می‌شود و به‌عنوان واگرایی فعلی گزارش می‌شود.' : 'اختلاف جهت معناداری بین این سه مؤلفه مشاهده نمی‌شود.'}`,
-    `۱۰) نمادهای شاخص حرکت: برترین رشدهای محاسبه‌شده: ${gainers}؛ برترین افت‌ها: ${losers}؛ نمادهای پرتراکنش از نظر حجم: ${volumes}.`,
-    `۱۱) شرایط تغییر وضعیت: ادامه وضعیت فعلی با حفظ جهت شاخص‌ها و پهنای بازار سنجیده می‌شود؛ تغییر به وضعیت منفی با افت شاخص‌ها و افزایش سهم نمادهای منفی قابل مشاهده خواهد بود. این بخش صرفاً شروط داده‌ای را توصیف می‌کند و پیش‌بینی بازار نیست.`,
+    `۱۰) نمادهای شاخص حرکت: رشدهای متعارف و موارد استثنایی جداشده: ${gainers}؛ برترین افت‌ها: ${losers}؛ نمادهای پرتراکنش از نظر حجم: ${volumes}.`,
+    `۱۱) شرایط تغییر وضعیت: ادامه وضعیت فعلی با حفظ جهت شاخص‌ها و پهنای بازار سنجیده می‌شود؛ هشدار نزولی زمانی تقویت می‌شود که شاخص کل و هم‌وزن هم‌زمان منفی شوند، سهم نمادهای منفی به حداقل ۵۵٪ برسد و جریان حقیقی نیز منفی باشد؛ تأیید صعودی به هم‌جهتی مثبت شاخص‌ها، سهم نمادهای مثبت حداقل ۵۵٪ و جریان حقیقی غیرمنفی نیاز دارد؛ سناریوی خنثی زمانی غالب است که شاخص‌ها واگرا باشند یا پهنای بازار و جریان حقیقی تأیید هم‌زمان ندهند. این بخش صرفاً شروط داده‌ای را توصیف می‌کند و پیش‌بینی بازار نیست.`,
     `۱۲) جمع‌بندی داده‌ای: در داده فعلی، شاخص‌ها و پهنای بازار ${bias === 'صعودی' ? 'مثبت' : bias === 'نزولی' ? 'منفی' : 'ترکیبی'} هستند؛ این عبارت صرفاً توصیف وضعیت ثبت‌شده بازار است و توصیه سرمایه‌گذاری محسوب نمی‌شود.`,
     `۱۳) شروط پایش: تغییر جهت شاخص‌ها، تغییر نسبت نمادهای مثبت و منفی، و تغییر جریان پول حقیقی باید در داده‌های بعدی پایش شود؛ در حالت ترکیبی، تغییر وضعیت تنها پس از مشاهده داده جدید گزارش می‌شود.`,
-    `۱۴) کیفیت داده و محدودیت تحلیل: ${breadth.total > 0 ? `عرض بازار از ${fa(breadth.total,0)} نماد واجد شرایط تحلیل از snapshot محاسبه شده و پوشش snapshot ${breadth.coverage === null ? 'نامشخص' : signedPct(breadth.coverage)} است` : 'عرض بازار از فهرست نمادهای موجود قابل محاسبه کامل نیست'}؛ رکوردهای فاقد شرایط معتبر تحلیل از محاسبات کنار گذاشته شده‌اند و هیچ مقدار یا نتیجه‌ای که داده معتبر برای آن وجود نداشته باشد حدس زده نشده است. منبع محاسباتی این خلاصه داده بازار و سوابق ذخیره‌شده است و به مدل هوش مصنوعی وابسته نیست.`,
+    `۱۴) کیفیت داده و محدودیت تحلیل: ${breadth.total > 0 ? `عرض بازار از ${fa(breadth.total,0)} نماد واجد شرایط تحلیل از snapshot محاسبه شده و پوشش snapshot ${breadth.coverage === null ? 'نامشخص' : signedPct(breadth.coverage)} است` : 'عرض بازار از فهرست نمادهای موجود قابل محاسبه کامل نیست'}؛ تعداد کل ردیف‌های خام snapshot ثبت نشده و تعداد دقیق نمادهای غایب قابل محاسبه نیست؛ رکوردهای فاقد شرایط معتبر تحلیل از محاسبات کنار گذاشته شده‌اند و هیچ مقدار یا نتیجه‌ای که داده معتبر برای آن وجود نداشته باشد حدس زده نشده است. منبع محاسباتی این خلاصه، داده‌های ثبت‌شده بازار و سوابق تاریخی است.`,
     technical?.text || '۱۵) تحلیل تکنیکال و چشم‌انداز کوتاه‌مدت: داده تاریخی کافی برای محاسبه معتبر شاخص‌های تکنیکال در دسترس نیست؛ پیش‌بینی روند ارائه نشد.',
   ].join('\n\n');
 }
@@ -1126,6 +1181,7 @@ exports.findByDate = async (dateInput) => {
   return summaries.find(item => (item.date || toDateOnlyISO(item.summaryDate)) === targetDate) || null;
 };
 exports.generateMarketSummary = generateMarketSummary;
+exports.__test = { technicalRsi, technicalMacd, buildBreadth, extractMoneyFlow, extractSectorData, calculateMarketRisk, buildDeterministicSummary, buildTechnicalMarketAnalysis };
 exports.estimateForwardResistance = estimateForwardResistance;
 exports.findLatestUsableMarketHistoryRow = findLatestUsableMarketHistoryRow;
 exports.inspectLatestMarketHistoryRows = async ({ take = 30 } = {}) => {
