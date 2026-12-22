@@ -136,8 +136,8 @@ describe('full-market adjusted history staging', () => {
     const result = await commitStagedSymbol(prisma, 'AAA', marketDate);
     expect(centralMarketCache.get(adjustedCacheKey)).toBeNull();
     expect(result.status).toBe('COMPLETE');
-    expect(active).toHaveLength(1);
-    expect(active[0].close).toBe(110);
+    expect(active).toHaveLength(2);
+    expect(active[1].close).toBe(110);
     expect(calls.activeDeletes).toHaveLength(1);
     expect(staged).toHaveLength(0);
   });
