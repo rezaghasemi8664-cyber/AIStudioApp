@@ -535,7 +535,6 @@ function buildSignals(result, candles) {
     !breakoutFailed && num(breakoutCandle?.close) > breakoutLevel &&
     retestDetected && num(latest.close) !== null &&
     num(latest.close) > breakoutLevel && num(latest.close) > num(latest.open) &&
-    num(prior.close) !== null && num(latest.close) > num(prior.close) &&
     postBreakoutCandles.slice(0, -1).every(c => num(c.close) > breakoutLevel));
   const breakoutDistanceAtr = breakoutLevel !== null && current !== null && atr !== null && atr > 0
     ? Number(((current - breakoutLevel) / atr).toFixed(2))
