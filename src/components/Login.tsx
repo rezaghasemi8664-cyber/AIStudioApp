@@ -145,7 +145,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
             <span className="w-2 h-2 rounded-full" style={{ background: 'var(--login-accent, #218765)' }} />
             سامانه تحلیلگر هوشمند بورس
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold" style={{ color: 'var(--login-title-color, inherit)' }}>نرم‌افزار تحلیلگر هوشمند بورس رونیا</h2>
+          <h2 className="login-brand-title text-2xl sm:text-3xl font-extrabold" style={{ color: 'var(--login-title-color, inherit)' }}>نرم‌افزار تحلیلگر هوشمند بورس رونیا</h2>
           <p className="mt-2 text-sm leading-7 text-slate-500">برای ورود به حساب کاربری خود، اطلاعات زیر را وارد کنید.</p>
         </div>
         <div>
