@@ -518,7 +518,9 @@ function buildSignals(result, candles) {
       : null
   );
   const breakoutIndex = breakoutResistance?.breakoutIndex ??
-    (breakoutLevel !== null && historicalBreakout ? historicalBreakout.breakoutIndex : -1);
+    (!breakoutResistance && breakoutLevel !== null && historicalBreakout
+      ? historicalBreakout.breakoutIndex
+      : -1);
   const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
   const breakoutPendingConfirmation = breakoutResistance?.breakoutPendingConfirmation === true;
   const postBreakoutCandles = breakoutIndex >= 0 ? candles.slice(breakoutIndex + 1) : [];
@@ -543,7 +545,7 @@ function buildSignals(result, candles) {
   );
   const breakoutEntry = breakoutLevel !== null && atr !== null &&
     !breakoutPendingConfirmation && !historicalBreakoutExtended && !breakoutFailed
-    ? (retestConfirmed ? Math.round(current) : Math.round(breakoutLevel + atr * 0.15))
+    ? (retestConfirmed ? Math.round(current) : Math.ceil(breakoutLevel + atr * 0.15))
     : null;
   const breakoutStop = breakoutLevel !== null && atr !== null && !historicalBreakoutExtended && !breakoutFailed
     ? Math.round(breakoutLevel - atr * 0.35)
@@ -596,7 +598,7 @@ function buildSignals(result, candles) {
                 ? 'شکست مقاومت تأیید شده است؛ سطح شکست حفظ شده و موتور منتظر بازگشت قیمت به محدوده پولبک و تأیید واکنش صعودی است.'
                 : breakoutLevel !== null
                   ? (resistanceConfirmed
-                    ? 'مقاومت معتبر شناسایی شده است؛ قیمت ورود برنامه‌ریزی‌شده نمایش داده شده و ابتدا باید بسته‌شدن بالای مقاومت و سپس پولبک موفق رخ دهد.'
+                    ? `مقاومت معتبر شناسایی شده است؛ قیمت ورود برنامه‌ریزی‌شده ${formatPrice(breakoutEntry)} است و ابتدا باید بسته‌شدن بالای مقاومت و سپس پولبک موفق رخ دهد.`
                     : 'یک سقف نوسانی به‌عنوان مقاومت احتمالی شناسایی شده است؛ پیش از شکست و تأیید پولبک، سیگنال خرید صادر نمی‌شود.')
                   : 'در تاریخچه قابل بررسی، سطح مقاومتی قابل اتکایی شناسایی نشد.',
     zone: breakoutLevel !== null ? {
