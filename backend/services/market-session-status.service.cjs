@@ -6,6 +6,7 @@ const { tehranDateKey, isTradingCalendarDay, isMarketSessionOpenNow } = require(
 const STATUS_CHECK_MINUTE = 9 * 60 + 5;
 const STATUS_STALE_AFTER_MS = 5 * 60 * 1000;
 const ACTIVITY_FIELDS = ['overallIndex', 'equalIndex', 'totalTrades', 'totalVolume', 'totalValue'];
+const CLOSED_STATE_VALUES = new Set(['بسته', 'تعطیل', 'closed', 'close']);
 
 function hasMarketActivity(samples) {
   const ordered = (Array.isArray(samples) ? samples : []).slice()
@@ -22,6 +23,17 @@ function hasMarketActivity(samples) {
   return false;
 }
 
+function isExplicitlyClosedSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return false;
+  if (snapshot.isMarketOpen === false || snapshot.is_market_open === false) return true;
+  return ['state', 'marketState', 'market_status', 'marketStatus'].some(field => {
+    const value = snapshot[field];
+    if (typeof value !== 'string') return false;
+    const normalized = value.trim().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').toLowerCase();
+    return CLOSED_STATE_VALUES.has(normalized);
+  });
+}
+
 function resolveMarketStatus({ samples, now = new Date(), currentStatus = 'OPEN_PENDING', explicitlyClosed = false }) {
   if (explicitlyClosed) return 'CLOSED';
   const nowMs = new Date(now).getTime();
@@ -31,7 +43,9 @@ function resolveMarketStatus({ samples, now = new Date(), currentStatus = 'OPEN_
   });
   if (freshSamples.length < 2) return 'UNKNOWN';
   if (hasMarketActivity(freshSamples)) return 'OPEN';
-  return currentStatus === 'OPEN' ? 'OPEN' : 'CLOSED';
+  // A quiet interval cannot confirm that a previously open market is still open.
+  // Keep the result fail-closed; stale/ambiguous states must block automation.
+  return currentStatus === 'OPEN' ? 'UNKNOWN' : 'CLOSED';
 }
 
 function getMarketDate(date = new Date()) {
@@ -60,7 +74,7 @@ async function evaluateMarketSessionStatus(now = new Date()) {
 
   let sourceSnapshot = null;
   try { sourceSnapshot = current.dataJson ? JSON.parse(current.dataJson) : null; } catch (_) { sourceSnapshot = null; }
-  const explicitlyClosed = sourceSnapshot?.isMarketOpen === false;
+  const explicitlyClosed = isExplicitlyClosedSnapshot(sourceSnapshot);
   const [year, month, day] = tehranDateKey(now).split('-').map(Number);
   const sessionStart = new Date(Date.UTC(year, month - 1, day, 5, 30, 0));
   const samples = await prisma.marketIndexIntradaySnapshot.findMany({
@@ -70,12 +84,12 @@ async function evaluateMarketSessionStatus(now = new Date()) {
     select: { capturedAt: true, overallIndex: true, equalIndex: true, totalTrades: true, totalVolume: true, totalValue: true }
   });
   const status = resolveMarketStatus({ samples, now, currentStatus: current.marketStatus, explicitlyClosed });
-  // If a previously confirmed session temporarily loses fresh samples, keep
-  // its last confirmed state but mark it stale so every automation gate closes.
-  const persistedStatus = status === 'UNKNOWN' && current.marketStatus === 'OPEN' ? 'OPEN' : status;
+  // Never preserve OPEN when the underlying samples no longer confirm activity.
+  // Persist UNKNOWN as stale so automation gates cannot mistake a fresh DB write
+  // for fresh market data.
   await prisma.marketCurrent.update({
     where: { marketDate },
-    data: { marketStatus: persistedStatus, isStale: status === 'UNKNOWN' }
+    data: { marketStatus: status, isStale: status === 'UNKNOWN' }
   });
   console.log('[MARKET SESSION STATUS] evaluated', JSON.stringify({ date: tehranDateKey(now), status, samples: samples.length, explicitlyClosed }));
   return { status, samples: samples.length, explicitlyClosed };
@@ -93,4 +107,12 @@ async function isMarketAutomationAllowed(now = new Date()) {
   return Number.isFinite(updatedAt) && new Date(now).getTime() - updatedAt <= STATUS_STALE_AFTER_MS;
 }
 
-module.exports = { STATUS_CHECK_MINUTE, STATUS_STALE_AFTER_MS, hasMarketActivity, resolveMarketStatus, evaluateMarketSessionStatus, isMarketAutomationAllowed };
+module.exports = {
+  STATUS_CHECK_MINUTE,
+  STATUS_STALE_AFTER_MS,
+  hasMarketActivity,
+  isExplicitlyClosedSnapshot,
+  resolveMarketStatus,
+  evaluateMarketSessionStatus,
+  isMarketAutomationAllowed
+};
