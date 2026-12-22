@@ -2,14 +2,14 @@
 
 const cron = require('node-cron');
 const radarService = require('../services/hidden-opportunities-radar.service.cjs');
-const { isMarketSessionOpenNow } = require('../services/market-session-clock.service.cjs');
+const { isMarketAutomationAllowed } = require('../services/market-session-status.service.cjs');
 
 const TIMEZONE = 'Asia/Tehran';
 let registered = false;
 let running = false;
 
 async function runHiddenOpportunitiesRadarCron(io, now = new Date()) {
-  if (!isMarketSessionOpenNow(now)) {
+  if (!(await isMarketAutomationAllowed(now))) {
     return { skipped: true, reason: 'MARKET_SESSION_CLOSED' };
   }
   if (running) return { skipped: true, reason: 'SCAN_ALREADY_RUNNING' };

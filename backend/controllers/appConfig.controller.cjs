@@ -2,6 +2,8 @@
 'use strict';
 
 const prisma = require('../config/prisma.cjs');
+const sharedMarketService = require('../services/sharedMarket.service.cjs');
+const { isMarketSessionOpenNow } = require('../services/market-session-clock.service.cjs');
 
 // ═══════════════════════════════════════════════════════════════
 // داده‌های پیش‌فرض (Fallback)
@@ -168,26 +170,22 @@ const getMarketSchedule = async (req, res) => {
 const getMarketStatus = async (req, res) => {
   try {
     const now = new Date();
-    const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-    const todayName = dayNames[now.getDay()];
-
+    const currentDay = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tehran', weekday: 'long' }).format(now).toLowerCase();
     const config = await loadConfigFromDB();
     const schedule = config.market?.schedule || DEFAULT_CONFIG.market.schedule;
-    const todaySchedule = schedule[todayName];
-
-    let isOpen = false;
-    if (todaySchedule?.isOpen) {
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      if (todaySchedule.open && todaySchedule.close) {
-        isOpen = timeStr >= todaySchedule.open && timeStr <= todaySchedule.close;
-      }
-    }
+    const todaySchedule = schedule[currentDay];
+    const market = await sharedMarketService.getMarketCurrent();
+    const withinSession = isMarketSessionOpenNow(now);
+    const marketStatus = withinSession ? (market?.marketStatusRaw || 'UNKNOWN') : 'CLOSED';
+    const isOpen = withinSession && ['OPEN', 'OPEN_PENDING'].includes(marketStatus);
 
     return res.json({
       success: true,
       data: {
         isOpen,
-        currentDay: todayName,
+        marketStatus,
+        isConfirmed: isOpen && market?.marketStatusConfirmed === true,
+        currentDay,
         schedule: todaySchedule,
         serverTime: now.toISOString(),
       },
@@ -196,7 +194,7 @@ const getMarketStatus = async (req, res) => {
     console.error('[AppConfig] ❌ getMarketStatus error:', error.message);
     return res.json({
       success: true,
-      data: { isOpen: false, currentDay: 'unknown', serverTime: new Date().toISOString() },
+      data: { isOpen: false, marketStatus: 'UNKNOWN', isConfirmed: false, currentDay: 'unknown', serverTime: new Date().toISOString() },
     });
   }
 };

@@ -4,9 +4,10 @@ const cron = require('node-cron');
 const snapshotService = require('../services/allSymbolsSnapshot.service.cjs');
 const dailyFiltersService = require('../services/dailyFilters.service.cjs');
 const tradeWatchlistService = require('../services/tradeWatchlist.service.cjs');
+const { isMarketAutomationAllowed } = require('../services/market-session-status.service.cjs');
 let socketIo = null;
 async function calculateAndPublishDailyFilters() {
-  if (!isMarketOpen()) return false;
+  if (!(await isMarketAutomationAllowed())) return false;
   const changed = await dailyFiltersService.refresh();
   if (changed && socketIo) socketIo.emit('daily-filters:updated', { updatedAt: new Date().toISOString() });
   return changed;
@@ -48,6 +49,8 @@ async function refreshIfRequired() {
     console.warn('[ALL-SYMBOLS-SNAPSHOT] Refresh already running; skipping overlapping attempt');
     return;
   }
+
+  if (!(await isMarketAutomationAllowed())) return { skipped: true, reason: 'MARKET_NOT_CONFIRMED_OPEN' };
 
   running = true;
   try {

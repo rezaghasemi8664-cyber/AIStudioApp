@@ -17,7 +17,7 @@ async function isOptionsMarketCaptureAllowed() {
     }
 
     const market = await sharedMarketService.getMarketCurrent();
-    return market?.marketStatus === 'OPEN';
+    return market?.marketStatusConfirmed === true;
   } catch (error) {
     console.error('[CRON][OptionsMarket] Could not read dashboard market status; capture skipped:', error.message);
     return false;
