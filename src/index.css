@@ -2324,3 +2324,82 @@ html.dark #root .stock-analysis-market-summary-content .dark\\:text-slate-100 {
     background-position: 50% 50%;
   }
 }
+
+
+/* Free signup CTA: a soft recurring light sweep, with a restrained hover lift. */
+.login-signup-cta {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transform: translateZ(0);
+  box-shadow: 0 5px 16px rgba(16, 120, 83, .10);
+  animation: login-signup-breathe 3.8s ease-in-out infinite;
+}
+
+.login-signup-cta::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: -45%;
+  bottom: -45%;
+  left: -42%;
+  width: 30%;
+  pointer-events: none;
+  transform: translateX(-180%) rotate(18deg);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(16, 185, 129, .08) 25%,
+    rgba(255, 255, 255, .88) 50%,
+    rgba(16, 185, 129, .12) 75%,
+    transparent
+  );
+  animation: login-signup-sheen 4.6s ease-in-out infinite;
+}
+
+.login-signup-cta > * {
+  position: relative;
+  z-index: 1;
+}
+
+.login-signup-cta:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(16, 120, 83, .18);
+}
+
+.login-signup-cta:hover svg {
+  animation: login-signup-icon-pop .55s ease-out;
+}
+
+.login-signup-cta:active {
+  transform: translateY(0) scale(.99);
+}
+
+@keyframes login-signup-sheen {
+  0%, 62% { transform: translateX(-180%) rotate(18deg); }
+  100% { transform: translateX(560%) rotate(18deg); }
+}
+
+@keyframes login-signup-breathe {
+  0%, 100% { box-shadow: 0 5px 16px rgba(16, 120, 83, .10); }
+  50% { box-shadow: 0 7px 21px rgba(16, 120, 83, .17); }
+}
+
+@keyframes login-signup-icon-pop {
+  0% { transform: scale(1) rotate(0); }
+  45% { transform: scale(1.13) rotate(-7deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-signup-cta,
+  .login-signup-cta::before,
+  .login-signup-cta:hover svg {
+    animation: none !important;
+  }
+  .login-signup-cta,
+  .login-signup-cta:hover,
+  .login-signup-cta:active {
+    transform: none;
+  }
+}
