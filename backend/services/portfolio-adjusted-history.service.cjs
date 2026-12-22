@@ -75,6 +75,12 @@ async function readAdjustedRows(prisma, symbol, startDate, marketDate, includeMa
   });
 }
 
+function hasMarketDateCoverage(state, marketDate) {
+  if (!state || !state.newestDate || !marketDate) return false;
+  const newest = new Date(state.newestDate);
+  return Number.isFinite(newest.getTime()) && newest.getTime() >= marketDate.getTime();
+}
+
 function syncStateData(symbol, marketDate, status, rows, successful = false, lastError = null) {
   const dates = rows.map(row => row.date instanceof Date ? row.date : new Date(row.date))
     .filter(date => Number.isFinite(date.getTime()))
@@ -114,7 +120,8 @@ async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, market
   const state = await prisma.marketDailyAdjustedSync.findUnique({ where: { symbol: normalizedSymbol } });
   if (state && state.lastAttemptMarketDate &&
       new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
-      (state.status === 'STAGED' || state.status === 'COMPLETE')) {
+      (state.status === 'STAGED' || state.status === 'COMPLETE') &&
+      (!includeMarketDate || hasMarketDateCoverage(state, marketDate))) {
     return { symbol: normalizedSymbol, status: state.status, candles: state.candleCount || 0, skipped: true };
   }
 
@@ -157,7 +164,7 @@ async function stagePortfolioAdjustedSymbol({ prisma, brsService, symbol, market
   }
 }
 
-async function commitStagedSymbol(prisma, symbol, runDate) {
+async function commitStagedSymbol(prisma, symbol, runDate, requireMarketDateCandle = false) {
   const stagedRows = await prisma.marketDailyAdjustedStage.findMany({
     where: { symbol, runDate },
     orderBy: { date: 'asc' },
@@ -192,7 +199,10 @@ async function commitStagedSymbol(prisma, symbol, runDate) {
     (activeNewest && stagedNewest && stagedNewest < activeNewest)
   );
 
-  if (regressesCoverage) {
+  const missesExpectedMarketDate = requireMarketDateCandle &&
+    (!stagedNewest || stagedNewest.getTime() < runDate.getTime());
+
+  if (regressesCoverage || missesExpectedMarketDate) {
     const now = new Date();
     await prisma.$transaction(async tx => {
       await tx.marketDailyAdjustedStage.deleteMany({ where: { symbol, runDate } });
@@ -201,13 +211,17 @@ async function commitStagedSymbol(prisma, symbol, runDate) {
         create: {
           symbol, status: 'FAILED', lastAttemptMarketDate: runDate,
           oldestDate: activeOldest, newestDate: activeNewest, candleCount: activeCount,
-          lastError: 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: staged snapshot regresses active history coverage',
+          lastError: missesExpectedMarketDate
+            ? 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: latest adjusted candle is older than the expected market date'
+            : 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: staged snapshot regresses active history coverage',
           lastAttemptAt: now
         },
         update: {
           status: 'FAILED', lastAttemptMarketDate: runDate,
           oldestDate: activeOldest, newestDate: activeNewest, candleCount: activeCount,
-          lastError: 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: staged snapshot regresses active history coverage',
+          lastError: missesExpectedMarketDate
+            ? 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: latest adjusted candle is older than the expected market date'
+            : 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: staged snapshot regresses active history coverage',
           lastAttemptAt: now
         }
       });
@@ -244,7 +258,7 @@ async function commitStagedSymbol(prisma, symbol, runDate) {
   return { symbol, status: 'COMPLETE', candles: stagedRows.length };
 }
 
-async function commitStagedForDate(prisma, runDate) {
+async function commitStagedForDate(prisma, runDate, requireMarketDateCandle = false) {
   const states = await prisma.marketDailyAdjustedSync.findMany({
     where: { status: 'STAGED', lastAttemptMarketDate: runDate },
     select: { symbol: true }
@@ -252,7 +266,7 @@ async function commitStagedForDate(prisma, runDate) {
   const results = [];
   for (const item of states) {
     try {
-      results.push(await commitStagedSymbol(prisma, item.symbol, runDate));
+      results.push(await commitStagedSymbol(prisma, item.symbol, runDate, requireMarketDateCandle));
     } catch (error) {
       results.push({ symbol: item.symbol, status: 'COMMIT_FAILED', reason: error.message });
     }
@@ -346,15 +360,17 @@ async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = ne
     for (const symbol of targetSymbols) {
       if (getTehranMinuteOfDay(new Date()) >= 23 * 60) break;
       const state = await prisma.marketDailyAdjustedSync.findUnique({ where: { symbol } });
+      const requireMarketDateCandle = isAfterTehranMarketClose(now);
       if (state && state.lastAttemptMarketDate &&
           new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
-          (state.status === 'STAGED' || state.status === 'COMPLETE')) {
+          (state.status === 'STAGED' || state.status === 'COMPLETE') &&
+          (!requireMarketDateCandle || hasMarketDateCoverage(state, marketDate))) {
         completed += 1;
         continue;
       }
       const result = await stagePortfolioAdjustedSymbol({
         prisma, brsService, symbol, marketDate,
-        includeMarketDate: isAfterTehranMarketClose(now)
+        includeMarketDate: requireMarketDateCandle
       });
       results.push(result);
       completed += 1;
@@ -369,15 +385,17 @@ async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = ne
     select: { symbol: true, status: true, lastAttemptMarketDate: true }
   });
   const stateBySymbol = new Map(states.map(item => [item.symbol, item]));
+  const requireMarketDateCandle = isAfterTehranMarketClose(now);
   const allStaged = targetSymbols.every(symbol => {
     const state = stateBySymbol.get(symbol);
     return state && state.lastAttemptMarketDate &&
       new Date(state.lastAttemptMarketDate).getTime() === marketDate.getTime() &&
-      (state.status === 'STAGED' || state.status === 'COMPLETE');
+      (state.status === 'STAGED' || state.status === 'COMPLETE') &&
+      (!requireMarketDateCandle || hasMarketDateCoverage(state, marketDate));
   });
   const cutoffReached = getTehranMinuteOfDay(new Date()) >= 23 * 60;
   const committed = (allStaged || cutoffReached)
-    ? await commitStagedForDate(prisma, marketDate)
+    ? await commitStagedForDate(prisma, marketDate, requireMarketDateCandle)
     : [];
 
   return {
