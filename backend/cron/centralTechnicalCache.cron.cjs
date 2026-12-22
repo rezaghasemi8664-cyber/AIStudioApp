@@ -51,7 +51,7 @@ async function runCentralTechnicalCache(now = new Date()) {
       select: { marketDate: true, marketStatus: true, isStale: true }
     });
     if (!marketSession || marketSession.marketStatus !== 'OPEN' || marketSession.isStale === true) {
-      console.log('[CENTRAL TECHNICAL CACHE] Attempt deferred: today's market session is not confirmed OPEN for ' + marketDateKey + '; next retry in 5 minutes');
+      console.log("[CENTRAL TECHNICAL CACHE] Attempt deferred: today's market session is not confirmed OPEN for " + marketDateKey + '; next retry in 5 minutes');
       return { skipped: true, reason: 'MARKET_NOT_CONFIRMED_OPEN', marketDate: marketDateKey };
     }
 
