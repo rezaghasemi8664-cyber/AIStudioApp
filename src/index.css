@@ -2405,14 +2405,19 @@ html.dark #root .stock-analysis-market-summary-content .dark\\:text-slate-100 {
 }
 
 
-/* Per-character wave on the login brand title; the existing gradient shimmer remains. */
-@media (prefers-reduced-motion: no-preference) {
-  .login-brand-wave-char {
-    display: inline-block;
-    transform-origin: 50% 85%;
-    animation: login-brand-letter-wave 2.6s ease-in-out infinite;
-    will-change: transform;
-  }
+/* Per-character gradient and wave: each span paints its own clipped background. */
+.login-brand-wave-char {
+  display: inline-block;
+  background-image: inherit;
+  background-size: inherit;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  transform-origin: 50% 85%;
+  animation: login-brand-letter-wave 2.6s ease-in-out infinite,
+             login-brand-shimmer 7s ease-in-out infinite;
+  will-change: transform;
 }
 
 @keyframes login-brand-letter-wave {
@@ -2427,5 +2432,6 @@ html.dark #root .stock-analysis-market-summary-content .dark\\:text-slate-100 {
   .login-brand-wave-char {
     animation: none !important;
     transform: none !important;
+    background-position: 50% 50%;
   }
 }
