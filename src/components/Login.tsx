@@ -176,6 +176,16 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
           <button type="button" onClick={() => { void trackMarketingEvent('signup_click'); handleViewChange('signup'); }} className="login-signup-cta w-full min-h-12 rounded-xl px-6 py-3 font-extrabold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 border-2 border-emerald-700 bg-white text-emerald-800 hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 active:scale-[0.99]">
             <UserPlusIcon /> <span>ثبت‌نام رایگان</span>
           </button>
+          <a
+            href="https://sibjo.ir/app/roniya-analyzer/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-12 rounded-xl px-6 py-3 font-bold transition-all duration-200 flex items-center justify-center gap-2 border border-emerald-700/70 text-emerald-800 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 hover:shadow-sm focus:outline-none focus:ring-4 focus:ring-emerald-500/20"
+            aria-label="دریافت نرم‌افزار رونیا از سیبجو"
+          >
+            <span aria-hidden="true">↓</span>
+            <span>دریافت از سیبجو</span>
+          </a>
         </div>
       </form>
     );
