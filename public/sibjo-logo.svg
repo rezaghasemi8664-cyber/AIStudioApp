@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Sibjo">
+  <rect width="64" height="64" rx="14" fill="#0878d1"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 17c-2-5-1-9 4-12" stroke-width="3.5"/>
+    <path d="M35 10c6-5 12-4 14-1-4 5-9 6-14 1Z" fill="#fff" stroke="none"/>
+    <path d="M31.8 23c-7-8-20-4-20 8 0 12 8 23 16 23 3 0 4-2 7-2s4 2 7 2c8 0 16-11 16-23 0-12-13-16-20-8-2 2-4 2-6 0Z" stroke-width="3.5"/>
+    <path d="M16 43c5 5 10 7 16 7s11-2 16-7" stroke-width="3.5"/>
+  </g>
+</svg>
