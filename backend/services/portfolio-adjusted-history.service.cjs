@@ -168,10 +168,57 @@ async function commitStagedSymbol(prisma, symbol, runDate) {
   const dates = stagedRows.map(row => row.date instanceof Date ? row.date : new Date(row.date))
     .filter(date => Number.isFinite(date.getTime()))
     .sort((a, b) => a - b);
+  if (dates.length !== stagedRows.length || dates.some((date, index) => index > 0 && date.getTime() === dates[index - 1].getTime())) {
+    throw new Error('INCOMPLETE_STAGED_ADJUSTED_HISTORY: invalid or duplicate candle dates');
+  }
+
+  // Reject snapshots that regress the last known-good row count or date range.
+  // This guard runs before the delete, so incomplete provider responses cannot
+  // erase the active history for this symbol.
+  const activeSummary = await prisma.marketDailyAdjusted.aggregate({
+    where: { symbol },
+    _count: { _all: true },
+    _min: { date: true },
+    _max: { date: true }
+  });
+  const activeCount = Number(activeSummary?._count?._all || 0);
+  const activeOldest = activeSummary?._min?.date ? new Date(activeSummary._min.date) : null;
+  const activeNewest = activeSummary?._max?.date ? new Date(activeSummary._max.date) : null;
+  const stagedOldest = dates[0] || null;
+  const stagedNewest = dates.length ? dates[dates.length - 1] : null;
+  const regressesCoverage = activeCount > 0 && (
+    stagedRows.length < activeCount ||
+    (activeOldest && stagedOldest && stagedOldest > activeOldest) ||
+    (activeNewest && stagedNewest && stagedNewest < activeNewest)
+  );
+
+  if (regressesCoverage) {
+    const now = new Date();
+    await prisma.$transaction(async tx => {
+      await tx.marketDailyAdjustedStage.deleteMany({ where: { symbol, runDate } });
+      await tx.marketDailyAdjustedSync.upsert({
+        where: { symbol },
+        create: {
+          symbol, status: 'FAILED', lastAttemptMarketDate: runDate,
+          oldestDate: activeOldest, newestDate: activeNewest, candleCount: activeCount,
+          lastError: 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: staged snapshot regresses active history coverage',
+          lastAttemptAt: now
+        },
+        update: {
+          status: 'FAILED', lastAttemptMarketDate: runDate,
+          oldestDate: activeOldest, newestDate: activeNewest, candleCount: activeCount,
+          lastError: 'INCOMPLETE_STAGED_ADJUSTED_HISTORY: staged snapshot regresses active history coverage',
+          lastAttemptAt: now
+        }
+      });
+    }, { maxWait: 10000, timeout: 30000 });
+    return { symbol, status: 'INCOMPLETE', candles: stagedRows.length, preservedCandles: activeCount };
+  }
+
   const stateData = {
     ...syncStateData(symbol, runDate, 'COMPLETE', stagedRows, true),
-    oldestDate: dates[0] || null,
-    newestDate: dates.length ? dates[dates.length - 1] : null
+    oldestDate: stagedOldest,
+    newestDate: stagedNewest
   };
 
   // Delete-and-replace is atomic per symbol. A failed insert rolls back the

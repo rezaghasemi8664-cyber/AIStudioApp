@@ -23,6 +23,11 @@ function createPrisma({ activeRows = [], states = [] } = {}) {
   const prisma = {
     $transaction: async callback => callback(prisma),
     marketDailyAdjusted: {
+      aggregate: async args => {
+        const rows = active.filter(row => row.symbol === args.where.symbol);
+        const dates = rows.map(row => new Date(row.date)).sort((x, y) => x - y);
+        return { _count: { _all: rows.length }, _min: { date: dates[0] || null }, _max: { date: dates[dates.length - 1] || null } };
+      },
       findMany: async args => active.filter(row => {
         const where = args?.where || {};
         if (where.symbol && row.symbol !== where.symbol) return false;
@@ -131,6 +136,22 @@ describe('full-market adjusted history staging', () => {
     expect(active).toHaveLength(1);
     expect(active[0].close).toBe(110);
     expect(calls.activeDeletes).toHaveLength(1);
+    expect(staged).toHaveLength(0);
+  });
+
+  test('incomplete staged snapshot preserves the previous active history', async () => {
+    const oldRows = [
+      { symbol: 'AAA', date: new Date('2026-12-05T00:00:00.000Z'), open: 99, high: 102, low: 98, close: 100 },
+      { symbol: 'AAA', date: new Date('2026-12-06T00:00:00.000Z'), open: 100, high: 103, low: 99, close: 101 }
+    ];
+    const { prisma, active, staged, sync, calls } = createPrisma({ activeRows: oldRows });
+    staged.push({ runDate: marketDate, ...candle('2026-12-06', 110), symbol: 'AAA' });
+    const result = await commitStagedSymbol(prisma, 'AAA', marketDate);
+    expect(result.status).toBe('INCOMPLETE');
+    expect(result.preservedCandles).toBe(2);
+    expect(active).toEqual(oldRows);
+    expect(calls.activeDeletes).toHaveLength(0);
+    expect(sync.get('AAA').status).toBe('FAILED');
     expect(staged).toHaveLength(0);
   });
 
