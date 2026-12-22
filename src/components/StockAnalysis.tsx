@@ -192,6 +192,21 @@ const sentimentMap: Record<string, string> = {
   خنثی: 'خنثی',
 };
 
+function formatTehranPersianDateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+}
+
 function faNumber(value: string | number | undefined | null) {
   if (value === undefined || value === null || value === '') return '—';
   return String(value).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
@@ -3221,7 +3236,7 @@ const clearCurrentAnalysis = () => {
                                 ? 'تاریخ آخرین کندل تعدیل‌شده از تاریخچه تکنیکال جلوتر است؛ منبع داده باید بررسی شود.'
                                 : 'هم‌ترازی تاریخچه تعدیل‌شده قابل تأیید نیست.'}
                         </div>
-                        <div>آخرین کندل تکنیکال: {analysisData.marketData.adjustedHistoryQuality.rawLatestDate || '—'} | آخرین کندل تعدیل‌شده: {analysisData.marketData.adjustedHistoryQuality.adjustedLatestDate || '—'}</div>
+                        <div>آخرین کندل تکنیکال: {formatTehranPersianDateTime(analysisData.marketData.adjustedHistoryQuality.rawLatestDate)} | آخرین کندل تعدیل‌شده: {formatTehranPersianDateTime(analysisData.marketData.adjustedHistoryQuality.adjustedLatestDate)}</div>
                       </div>
                     ) : null}
 
