@@ -4,7 +4,8 @@ const express = require('express');
 const authenticate = require('../middlewares/auth.middleware.cjs');
 const market = require('../services/sharedMarket.service.cjs');
 const { refreshValuableSymbolPrices } = require('../services/valuableSymbols.priceRefresh.cjs');
-const { getStoredValuableSymbols, getMarketSession } = require('../services/valuableSymbols.engine.cjs');
+const { getStoredValuableSymbols } = require('../services/valuableSymbols.engine.cjs');
+const { getValuableSymbolsMarketSession } = require('../services/valuableSymbols.marketSession.cjs');
 
 const router = express.Router();
 let running = false;
@@ -15,26 +16,40 @@ function cacheIsStale(evaluatedAt) {
 }
 
 router.get('/status', authenticate, async (_req, res) => {
-  const cached = await getStoredValuableSymbols();
-  return res.json({
-    success: true,
-    data: {
-      running,
-      lastEvaluatedAt: cached.evaluatedAt,
-      count: cached.results.length,
-      engine: 'valuable-symbols-independent',
-      marketStatus: getMarketSession().status,
-      stale: cacheIsStale(cached.evaluatedAt),
-      evaluationStatus: cached.evaluationStatus || 'unknown',
-      noQualifiedSymbols: cached.evaluationStatus === 'completed_no_qualified_symbols',
-      diagnostics: cached.diagnostics || null,
-      maxPriceAgeHours: Number(process.env.VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS) || 72
-    }
-  });
+  try {
+    const [cached, session] = await Promise.all([
+      getStoredValuableSymbols(),
+      getValuableSymbolsMarketSession()
+    ]);
+    return res.json({
+      success: true,
+      data: {
+        running,
+        lastEvaluatedAt: cached.evaluatedAt,
+        count: cached.results.length,
+        engine: 'valuable-symbols-independent',
+        marketStatus: session.status,
+        marketStatusSource: session.source,
+        marketStatusUpdatedAt: session.updatedAt,
+        stale: cacheIsStale(cached.evaluatedAt),
+        evaluationStatus: cached.evaluationStatus || 'unknown',
+        noQualifiedSymbols: cached.evaluationStatus === 'completed_no_qualified_symbols',
+        diagnostics: cached.diagnostics || null,
+        maxPriceAgeHours: Number(process.env.VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS) || 72
+      }
+    });
+  } catch (error) {
+    console.error('[ValuableSymbols] Status endpoint failed:', error.message);
+    return res.status(503).json({
+      success: false,
+      data: { marketStatus: 'UNKNOWN', marketStatusSource: 'central-market-current' },
+      message: 'وضعیت مرکزی بازار در دسترس نیست.'
+    });
+  }
 });
 
 router.get('/signals', authenticate, async (_req, res) => {
-  const session = getMarketSession();
+  const session = await getValuableSymbolsMarketSession();
   let cached = { results: [], evaluatedAt: null };
   try {
     cached = await getStoredValuableSymbols();
@@ -45,7 +60,9 @@ router.get('/signals', authenticate, async (_req, res) => {
         data: [],
         meta: {
           stale, source: 'shared-market-db+codal', lastEvaluatedAt: cached.evaluatedAt,
-          marketStatus: session.status, cachedCount: 0, displayedCount: 0, filteredCount: 0,
+          marketStatus: session.status, marketStatusSource: session.source,
+          marketStatusUpdatedAt: session.updatedAt,
+          cachedCount: 0, displayedCount: 0, filteredCount: 0,
           available: false, noQualifiedSymbols: true, evaluationStatus: cached.evaluationStatus,
           diagnostics: cached.diagnostics || null, pricesRefreshedFromSharedMarket: true
         },
@@ -76,6 +93,8 @@ router.get('/signals', authenticate, async (_req, res) => {
         source: 'shared-market-db+codal',
         lastEvaluatedAt: cached.evaluatedAt,
         marketStatus: session.status,
+        marketStatusSource: session.source,
+        marketStatusUpdatedAt: session.updatedAt,
         maxPriceAgeHours: Number(process.env.VALUABLE_SYMBOLS_MAX_PRICE_AGE_HOURS) || 72,
         cachedCount: cached.results.length,
         displayedCount: refreshedResults.length,
@@ -98,6 +117,8 @@ router.get('/signals', authenticate, async (_req, res) => {
         source: 'shared-market-db+codal',
         lastEvaluatedAt: cached.evaluatedAt,
         marketStatus: session.status,
+        marketStatusSource: session.source,
+        marketStatusUpdatedAt: session.updatedAt,
         available: false,
         pricesRefreshedFromSharedMarket: false
       },
