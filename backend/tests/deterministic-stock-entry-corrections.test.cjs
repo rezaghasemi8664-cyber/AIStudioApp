@@ -231,7 +231,7 @@ describe('deterministic stock entry corrections', () => {
       const result = deterministic.buildSignals({
         currentPrice: 115,
         trend: 'صعودی',
-        indicators: { atr14: 1, ema20: 110, sma50: 105 },
+        indicators: { atr14: 5, ema20: 110, sma50: 105 },
         supportResistance: { supportZones: [], resistanceZones: [] }
       }, candles);
       const breakout = result.entryScenarios.find(x => x.type === 'breakout_retest');
