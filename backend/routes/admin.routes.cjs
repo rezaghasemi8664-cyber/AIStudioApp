@@ -11,6 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const authMiddleware = require('../middlewares/auth.middleware.cjs');
 const { encryptPassword } = require('../services/passwordVault.service.cjs');
+const { calculateGiftSubscriptionDates } = require('../services/adminUserGiftSubscription.service.cjs');
 
 let bcrypt;
 try { bcrypt = require('bcryptjs'); } catch (err) { bcrypt = require('bcrypt'); }
@@ -91,36 +92,45 @@ router.post('/users/:id/subscription/gift',authMiddleware,requireAdmin,async fun
   var id=toInt(req.params.id,NaN);
   var days=toInt(req.body&&req.body.days,0);
   if(isNaN(id))return res.status(400).json({success:false,message:'Invalid user ID'});
-  if(!Number.isInteger(days)||days<=0||days>3650)return res.status(400).json({success:false,message:'تعداد روزهای هدیه باید بین ۱ تا ۳۶۵۰ روز باشد.'});
+  if(!Number.isInteger(days)||days<=0||days>3650)return res.status(400).json({success:false,message:'\u062A\u0639\u062F\u0627\u062F \u0631\u0648\u0632\u0647\u0627\u06CC \u0647\u062F\u06CC\u0647 \u0628\u0627\u06CC\u062F \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F3\u06F6\u06F5\u06F0 \u0631\u0648\u0632 \u0628\u0627\u0634\u062F.'});
   try{
     var now=new Date();
     var ex=await prisma.user.findUnique({where:{id:id},select:USER_SELECT});
     if(!ex)return res.status(404).json({success:false,message:'User not found'});
     var current=await prisma.subscription.findFirst({where:{userId:id,status:'ACTIVE',startsAt:{lte:now},expiresAt:{gt:now}},orderBy:{expiresAt:'desc'}});
-    var end=current?new Date(current.expiresAt):(ex.subscriptionEnd?new Date(ex.subscriptionEnd):null);
-    if(!end||end<=now)return res.status(400).json({success:false,message:'این کاربر اشتراک فعال و اعتبار باقی‌مانده ندارد.'});
-    var newEnd=new Date(end.getTime()+days*86400000);
+    var dates=calculateGiftSubscriptionDates({
+      currentSubscription:current,
+      legacyStart:ex.subscriptionStart,
+      legacyEnd:ex.subscriptionEnd,
+      now:now,
+      days:days,
+    });
+    var newEnd=dates.expiresAt;
     await prisma.$transaction(async function(tx){
-      await tx.user.update({where:{id:id},data:{subscriptionEnd:newEnd,subscriptionMonths:0}});
-      if(current){
+      await tx.user.update({where:{id:id},data:{subscriptionStart:dates.startsAt,subscriptionEnd:newEnd,subscriptionMonths:0}});
+      if(dates.hasCurrent&&current){
         await tx.subscription.update({where:{id:current.id},data:{expiresAt:newEnd}});
       }else{
-        await tx.subscription.create({data:{userId:id,planId:null,type:'FREE_TRIAL',status:'ACTIVE',startsAt:ex.subscriptionStart&&new Date(ex.subscriptionStart)<now?new Date(ex.subscriptionStart):now,expiresAt:newEnd}});
+        await tx.subscription.updateMany({
+          where:{userId:id,status:'ACTIVE',expiresAt:{lte:now}},
+          data:{status:'EXPIRED'},
+        });
+        await tx.subscription.create({data:{userId:id,planId:null,type:'FREE_TRIAL',status:'ACTIVE',startsAt:dates.startsAt,expiresAt:newEnd}});
       }
       await tx.notification.create({
         data:{
           userId:id,
-          title:'اشتراک هدیه',
-          message:'کاربر گرامی مدت زمان '+days+' روز اشتراک هدیه به شما تعلق گرفت و به اعتبار شما اضافه گردید.',
+          title:'\u0627\u0634\u062A\u0631\u0627\u06A9 \u0647\u062F\u06CC\u0647',
+          message:'\u06A9\u0627\u0631\u0628\u0631 \u06AF\u0631\u0627\u0645\u06CC \u0645\u062F\u062A \u0632\u0645\u0627\u0646 '+days+' \u0631\u0648\u0632 \u0627\u0634\u062A\u0631\u0627\u06A9 \u0647\u062F\u06CC\u0647 \u0628\u0647 \u0634\u0645\u0627 \u062A\u0639\u0644\u0642 \u06AF\u0631\u0641\u062A \u0648 \u0628\u0647 \u0627\u0639\u062A\u0628\u0627\u0631 \u0634\u0645\u0627 \u0627\u0636\u0627\u0641\u0647 \u06AF\u0631\u062F\u06CC\u062F.',
           type:'SUBSCRIPTION_GIFT',
           isRead:false,
         },
       });
     });
-    return res.json({success:true,message:'اشتراک هدیه فقط برای همین کاربر اعمال شد.',data:{userId:id,days,previousEnd:end,newEnd}});
+    return res.json({success:true,message:'\u0627\u0634\u062A\u0631\u0627\u06A9 \u0647\u062F\u06CC\u0647 \u0641\u0642\u0637 \u0628\u0631\u0627\u06CC \u0647\u0645\u06CC\u0646 \u06A9\u0627\u0631\u0628\u0631 \u0627\u0639\u0645\u0627\u0644 \u0634\u062F.',data:{userId:id,days,previousEnd:dates.previousEnd,newEnd:newEnd,subscriptionStart:dates.startsAt,remainingDays:Math.max(0,Math.ceil((newEnd.getTime()-now.getTime())/86400000))}});
   }catch(e){
     console.error('[Admin] User gift subscription error:',e.message);
-    return res.status(500).json({success:false,message:'اعمال اشتراک هدیه برای کاربر ناموفق بود.',error:e.message});
+    return res.status(500).json({success:false,message:'\u0627\u0639\u0645\u0627\u0644 \u0627\u0634\u062A\u0631\u0627\u06A9 \u0647\u062F\u06CC\u0647 \u0628\u0631\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F.',error:e.message});
   }
 });
 router.get('/users/:id',authMiddleware,requireAdmin,function(req,res){var id=toInt(req.params.id,NaN);if(isNaN(id))return res.status(400).json({success:false,message:'Invalid user ID'});var sel=Object.assign({},USER_SELECT,{_count:{select:{analysis:true,apiKeys:true,notifications:true,sessions:true}}});prisma.user.findUnique({where:{id:id},select:sel}).then(function(u){if(!u)return res.status(404).json({success:false,message:'User not found'});return attachEffectiveSubscriptions([u]).then(function(withSubs){var formatted=formatAdminUser(withSubs[0]);formatted.counts=u._count||{};return res.json({success:true,data:formatted});});}).catch(function(e){console.error('[Admin] User detail error:',e.message);return res.status(500).json({success:false,message:'Error fetching user details',error:e.message});});});

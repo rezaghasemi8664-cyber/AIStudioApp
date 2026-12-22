@@ -108,11 +108,11 @@ export async function applyGiftSubscription(days: number): Promise<{ days: numbe
   return response.data;
 }
 
-export async function applyGiftSubscriptionToUser(userId: number, days: number): Promise<{ userId: number; days: number; previousEnd: string; newEnd: string }> {
+export async function applyGiftSubscriptionToUser(userId: number, days: number): Promise<{ userId: number; days: number; previousEnd: string | null; newEnd: string; subscriptionStart?: string; remainingDays?: number }> {
   const value = Number(days);
   if (!Number.isInteger(userId) || userId <= 0) throw new Error('شناسه کاربر نامعتبر است.');
   if (!Number.isInteger(value) || value <= 0) throw new Error('تعداد روزهای اشتراک هدیه باید بیشتر از صفر باشد.');
-  const response = await apiClient.post<{ userId: number; days: number; previousEnd: string; newEnd: string }>(
+  const response = await apiClient.post<{ userId: number; days: number; previousEnd: string | null; newEnd: string; subscriptionStart?: string; remainingDays?: number }>(
     `/admin/users/${encodeURIComponent(String(userId))}/subscription/gift`,
     { days: value },
   );
