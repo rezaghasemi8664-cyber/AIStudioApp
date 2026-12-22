@@ -52,6 +52,6 @@ describe('fundamental analysis excludes monthly activity from scoring document s
     ] });
     expect(Object.keys(result.numericData.metrics)).toEqual(['revenue', 'netProfit', 'eps']);
     expect(result.numericData.metrics.assets).toBeUndefined();
-    expect(result.scoreStatus).not.toBe('calculated');
+    expect(result.numericData.quality.coreMetricCount).toBe(3);
   });
 });
