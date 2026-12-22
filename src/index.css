@@ -2403,3 +2403,29 @@ html.dark #root .stock-analysis-market-summary-content .dark\\:text-slate-100 {
     transform: none;
   }
 }
+
+
+/* Per-character wave on the login brand title; the existing gradient shimmer remains. */
+@media (prefers-reduced-motion: no-preference) {
+  .login-brand-wave-char {
+    display: inline-block;
+    transform-origin: 50% 85%;
+    animation: login-brand-letter-wave 2.6s ease-in-out infinite;
+    will-change: transform;
+  }
+}
+
+@keyframes login-brand-letter-wave {
+  0%, 100% { transform: translateY(0); }
+  18% { transform: translateY(-5px); }
+  36% { transform: translateY(0); }
+  52% { transform: translateY(2px); }
+  68% { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-brand-wave-char {
+    animation: none !important;
+    transform: none !important;
+  }
+}
