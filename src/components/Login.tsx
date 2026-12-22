@@ -183,7 +183,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
             className="w-full min-h-12 rounded-xl px-6 py-3 font-bold transition-all duration-200 flex items-center justify-center gap-2 border border-emerald-700/70 text-emerald-800 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 hover:shadow-sm focus:outline-none focus:ring-4 focus:ring-emerald-500/20"
             aria-label="دریافت نرم‌افزار رونیا از سیبجو"
           >
-            <span aria-hidden="true">↓</span>
+            <img src="https://pbs.twimg.com/profile_images/1219904703862984705/MdJqzan9.jpg" alt="" aria-hidden="true" className="w-5 h-5 rounded-md object-cover shrink-0" />
             <span>دریافت از سیبجو</span>
           </a>
           <a
