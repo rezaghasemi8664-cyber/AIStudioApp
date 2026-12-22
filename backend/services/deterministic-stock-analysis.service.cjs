@@ -497,7 +497,7 @@ function buildSignals(result, candles) {
       return distance || (Number(b.lastIndex) || 0) - (Number(a.lastIndex) || 0);
     })[0] || null;
   const breakoutLevel = breakoutResistance?.price ?? null;
-  const breakoutIndex = breakoutCandidates[0]?.breakoutIndex ?? -1;
+  const breakoutIndex = activeBreakoutCandidates.includes(breakoutResistance) ? breakoutResistance.breakoutIndex : -1;
   const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
   const retestConfirmed = Boolean(breakoutIndex >= 0 && num(breakoutCandle?.close) > breakoutLevel &&
     num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 && num(latest.close) !== null &&
