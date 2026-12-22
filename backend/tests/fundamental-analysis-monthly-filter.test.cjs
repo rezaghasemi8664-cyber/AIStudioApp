@@ -30,4 +30,28 @@ describe('fundamental analysis excludes monthly activity from scoring document s
     expect(documentService.extractFinancialDataFromAnnouncement).not.toHaveBeenCalled();
     expect(result).toMatchObject({ financialAnnouncementCount: 0, monthlyActivityAnnouncementCount: 1 });
   });
+
+  test('does not combine metrics from separate CODAL filings into a synthetic financial statement', async () => {
+    documentService.extractFinancialDataFromAnnouncement.mockImplementation(async announcement => ({
+      available: true,
+      metrics: announcement.link_excel.includes('newer')
+        ? {
+            revenue: { value: 1000, confidence: 90 },
+            netProfit: { value: 100, confidence: 90 },
+            eps: { value: 200, confidence: 90 }
+          }
+        : {
+            assets: { value: 2000, confidence: 90 },
+            liabilities: { value: 1000, confidence: 90 },
+            equity: { value: 1000, confidence: 90 }
+          }
+    }));
+    const result = await fundamentalAnalysis.analyzeAnnouncements({ announcements: [
+      { title: statementTitle, date_publish: '1405/09/10', link_excel: 'https://excel.codal.ir/newer.xlsx' },
+      { title: statementTitle, date_publish: '1405/09/01', link_excel: 'https://excel.codal.ir/older.xlsx' }
+    ] });
+    expect(Object.keys(result.numericData.metrics)).toEqual(['revenue', 'netProfit', 'eps']);
+    expect(result.numericData.metrics.assets).toBeUndefined();
+    expect(result.scoreStatus).not.toBe('calculated');
+  });
 });
