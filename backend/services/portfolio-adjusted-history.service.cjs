@@ -382,7 +382,7 @@ async function runPortfolioAdjustedHistoryRefresh({ prisma, brsService, now = ne
 
   const states = await prisma.marketDailyAdjustedSync.findMany({
     where: { symbol: { in: targetSymbols } },
-    select: { symbol: true, status: true, lastAttemptMarketDate: true }
+    select: { symbol: true, status: true, lastAttemptMarketDate: true, newestDate: true }
   });
   const stateBySymbol = new Map(states.map(item => [item.symbol, item]));
   const requireMarketDateCandle = isAfterTehranMarketClose(now);
