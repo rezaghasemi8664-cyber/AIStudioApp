@@ -145,7 +145,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
             <span className="w-2 h-2 rounded-full" style={{ background: 'var(--login-accent, #218765)' }} />
             سامانه تحلیلگر هوشمند بورس
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold" style={{ color: 'var(--login-title-color, inherit)' }}>نرم‌افزار تحلیلگر هوشمند بورس رونیا</h2>
+          <h2 className="login-brand-title text-2xl sm:text-3xl font-extrabold" style={{ color: 'var(--login-title-color, inherit)' }}>نرم‌افزار تحلیلگر هوشمند بورس رونیا</h2>
           <p className="mt-2 text-sm leading-7 text-slate-500">برای ورود به حساب کاربری خود، اطلاعات زیر را وارد کنید.</p>
         </div>
         <div>
@@ -173,7 +173,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
             <p className="text-sm font-semibold" style={{ color: 'var(--login-label-color)' }}>هنوز حساب کاربری ندارید؟</p>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">همین حالا حساب خود را رایگان ایجاد کنید.</p>
           </div>
-          <button type="button" onClick={() => { void trackMarketingEvent('signup_click'); handleViewChange('signup'); }} className="w-full min-h-12 rounded-xl px-6 py-3 font-extrabold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 border-2 border-emerald-700 bg-white text-emerald-800 hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 active:scale-[0.99]">
+          <button type="button" onClick={() => { void trackMarketingEvent('signup_click'); handleViewChange('signup'); }} className="login-signup-cta w-full min-h-12 rounded-xl px-6 py-3 font-extrabold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 border-2 border-emerald-700 bg-white text-emerald-800 hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 active:scale-[0.99]">
             <UserPlusIcon /> <span>ثبت‌نام رایگان</span>
           </button>
         </div>

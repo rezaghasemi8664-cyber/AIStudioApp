@@ -2272,3 +2272,134 @@ html.dark #root .stock-analysis-market-summary-content .dark\\:text-slate-100 {
   filter: none !important;
   mix-blend-mode: normal !important;
 }
+
+
+/* Login brand title: restrained animated gradient with accessible motion fallback. */
+.login-brand-title {
+  display: inline-block;
+  color: #0f766e !important;
+  background: linear-gradient(
+    105deg,
+    #0f766e 0%,
+    #2563a6 28%,
+    #0d9488 48%,
+    #164e63 68%,
+    #0f766e 100%
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 8px rgba(13, 148, 136, .12));
+  animation: login-brand-shimmer 7s ease-in-out infinite,
+             login-brand-enter .75s ease-out both;
+}
+
+.dark .login-brand-title {
+  background-image: linear-gradient(
+    105deg,
+    #5eead4 0%,
+    #f8fafc 28%,
+    #99f6e4 48%,
+    #bae6fd 68%,
+    #5eead4 100%
+  );
+  filter: drop-shadow(0 2px 10px rgba(45, 212, 191, .2));
+}
+
+@keyframes login-brand-shimmer {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes login-brand-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-brand-title {
+    animation: none !important;
+    background-position: 50% 50%;
+  }
+}
+
+
+/* Free signup CTA: a soft recurring light sweep, with a restrained hover lift. */
+.login-signup-cta {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transform: translateZ(0);
+  box-shadow: 0 5px 16px rgba(16, 120, 83, .10);
+  animation: login-signup-breathe 3.8s ease-in-out infinite;
+}
+
+.login-signup-cta::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: -45%;
+  bottom: -45%;
+  left: -42%;
+  width: 30%;
+  pointer-events: none;
+  transform: translateX(-180%) rotate(18deg);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(16, 185, 129, .08) 25%,
+    rgba(255, 255, 255, .88) 50%,
+    rgba(16, 185, 129, .12) 75%,
+    transparent
+  );
+  animation: login-signup-sheen 4.6s ease-in-out infinite;
+}
+
+.login-signup-cta > * {
+  position: relative;
+  z-index: 1;
+}
+
+.login-signup-cta:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(16, 120, 83, .18);
+}
+
+.login-signup-cta:hover svg {
+  animation: login-signup-icon-pop .55s ease-out;
+}
+
+.login-signup-cta:active {
+  transform: translateY(0) scale(.99);
+}
+
+@keyframes login-signup-sheen {
+  0%, 62% { transform: translateX(-180%) rotate(18deg); }
+  100% { transform: translateX(560%) rotate(18deg); }
+}
+
+@keyframes login-signup-breathe {
+  0%, 100% { box-shadow: 0 5px 16px rgba(16, 120, 83, .10); }
+  50% { box-shadow: 0 7px 21px rgba(16, 120, 83, .17); }
+}
+
+@keyframes login-signup-icon-pop {
+  0% { transform: scale(1) rotate(0); }
+  45% { transform: scale(1.13) rotate(-7deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-signup-cta,
+  .login-signup-cta::before,
+  .login-signup-cta:hover svg {
+    animation: none !important;
+  }
+  .login-signup-cta,
+  .login-signup-cta:hover,
+  .login-signup-cta:active {
+    transform: none;
+  }
+}
