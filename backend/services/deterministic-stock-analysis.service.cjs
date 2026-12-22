@@ -487,47 +487,149 @@ function buildSignals(result, candles) {
   const breakoutProximity = current !== null
     ? Math.max(atr !== null ? atr * 1.25 : 0, current * 0.025)
     : null;
+  const breakoutProximity = current !== null
+    ? Math.max(atr !== null ? atr * 1.25 : 0, current * 0.025)
+    : null;
   const activeBreakoutCandidates = breakoutCandidates.filter(zone =>
     current === null || Math.abs(current - zone.price) <= breakoutProximity
   );
-  const breakoutResistance = activeBreakoutCandidates[0] || resistanceCandidates
-    .filter(z => current === null || z.price > current * 1.005)
-    .sort((a, b) => {
-      const distance = Math.abs(a.price - (current ?? a.price)) - Math.abs(b.price - (current ?? b.price));
-      return distance || (Number(b.lastIndex) || 0) - (Number(a.lastIndex) || 0);
-    })[0] || null;
-  const breakoutLevel = breakoutResistance?.price ?? null;
-  const breakoutIndex = activeBreakoutCandidates.includes(breakoutResistance) ? breakoutResistance.breakoutIndex : -1;
+  const latestHistoricalBreakout = breakoutCandidates[0] || null;
+  // A close crossing resistance on the latest completed candle is a fresh
+  // breakout candidate, but it cannot be confirmed until a later candle holds
+  // above the level. Keep this distinct from an older confirmed breakout.
+  const latestClose = num(latest.close);
+  const previousClose = num(prior.close);
+  const latestCandleBreakout = resistanceCandidates
+    .filter(zone => previousClose !== null && latestClose !== null &&
+      previousClose <= zone.price && latestClose > zone.price)
+    .sort((a, b) => a.price - b.price)[0] || null;
+  const breakoutResistance = latestCandleBreakout
+    ? { ...latestCandleBreakout, breakoutIndex: candles.length - 1, breakoutPendingConfirmation: true }
+    : activeBreakoutCandidates[0] || resistanceCandidates
+      .filter(z => current === null || z.price > current * 1.005)
+      .sort((a, b) => {
+        const distance = Math.abs(a.price - (current ?? a.price)) - Math.abs(b.price - (current ?? b.price));
+        return distance || (Number(b.lastIndex) || 0) - (Number(a.lastIndex) || 0);
+      })[0] || null;
+  const historicalBreakout = latestHistoricalBreakout &&
+    (!breakoutResistance || latestHistoricalBreakout.price !== breakoutResistance.price)
+    ? latestHistoricalBreakout
+    : null;
+  const breakoutLevel = breakoutResistance?.price ?? (
+    historicalBreakout && current !== null && current > historicalBreakout.price
+      ? historicalBreakout.price
+      : null
+  );
+  const breakoutIndex = breakoutResistance?.breakoutIndex ??
+    (breakoutLevel !== null && historicalBreakout ? historicalBreakout.breakoutIndex : -1);
   const breakoutCandle = breakoutIndex >= 0 ? candles[breakoutIndex] : null;
-  const retestConfirmed = Boolean(breakoutIndex >= 0 && num(breakoutCandle?.close) > breakoutLevel &&
-    num(latest.low) !== null && num(latest.low) <= breakoutLevel * 1.01 && num(latest.close) !== null &&
+  const breakoutPendingConfirmation = breakoutResistance?.breakoutPendingConfirmation === true;
+  const postBreakoutCandles = breakoutIndex >= 0 ? candles.slice(breakoutIndex + 1) : [];
+  const breakoutFailed = breakoutIndex >= 0 && !breakoutPendingConfirmation &&
+    postBreakoutCandles.some(c => num(c.close) !== null && num(c.close) < breakoutLevel * 0.99);
+  const retestDetected = Boolean(breakoutIndex >= 0 && !breakoutPendingConfirmation &&
+    !breakoutFailed && num(latest.low) !== null && num(latest.high) !== null &&
+    num(latest.low) <= (num(breakoutResistance?.upper) ?? breakoutLevel) * 1.01 &&
+    num(latest.high) >= (num(breakoutResistance?.lower) ?? breakoutLevel) * 0.99);
+  const retestConfirmed = Boolean(breakoutIndex >= 0 && !breakoutPendingConfirmation &&
+    !breakoutFailed && num(breakoutCandle?.close) > breakoutLevel &&
+    retestDetected && num(latest.close) !== null &&
     num(latest.close) > breakoutLevel && num(latest.close) > num(latest.open) &&
-    candles.slice(breakoutIndex + 1, -1).every(c => num(c.close) > breakoutLevel));
-  const breakoutEntry = breakoutLevel !== null && atr !== null
+    num(prior.close) !== null && num(latest.close) > num(prior.close) &&
+    postBreakoutCandles.slice(0, -1).every(c => num(c.close) > breakoutLevel));
+  const breakoutDistanceAtr = breakoutLevel !== null && current !== null && atr !== null && atr > 0
+    ? Number(((current - breakoutLevel) / atr).toFixed(2))
+    : null;
+  const historicalBreakoutExtended = Boolean(
+    breakoutIndex >= 0 && !breakoutPendingConfirmation && !breakoutFailed &&
+    current !== null && current > breakoutLevel && breakoutProximity !== null &&
+    Math.abs(current - breakoutLevel) > breakoutProximity
+  );
+  const breakoutEntry = breakoutLevel !== null && atr !== null &&
+    !breakoutPendingConfirmation && !historicalBreakoutExtended && !breakoutFailed
     ? (retestConfirmed ? Math.round(current) : Math.round(breakoutLevel + atr * 0.15))
     : null;
-  const breakoutStop = breakoutLevel !== null && atr !== null
+  const breakoutStop = breakoutLevel !== null && atr !== null && !historicalBreakoutExtended && !breakoutFailed
     ? Math.round(breakoutLevel - atr * 0.35)
     : null;
   const breakoutTarget = breakoutEntry !== null
     ? (targetForRisk(breakoutEntry, breakoutStop) ?? Math.round(breakoutEntry + (breakoutEntry - breakoutStop) * 1.5))
     : null;
   const resistanceConfirmed = breakoutResistance?.confirmed === true || Number(breakoutResistance?.touches || 0) >= 2;
+  const breakoutStatus = retestConfirmed
+    ? 'confirmed_retest'
+    : breakoutFailed
+      ? 'failed_breakout'
+      : breakoutPendingConfirmation
+        ? 'awaiting_breakout_confirmation'
+        : retestDetected
+          ? 'retest_detected_awaiting_reaction'
+          : historicalBreakoutExtended
+            ? 'broken_but_away_from_retest_zone'
+            : breakoutIndex >= 0
+              ? 'breakout_confirmed_awaiting_retest'
+              : breakoutLevel !== null
+                ? 'resistance_ahead_awaiting_breakout'
+                : 'resistance_unavailable';
+  const retestZone = breakoutLevel !== null
+    ? {
+        lower: num(breakoutResistance?.lower) ?? Math.round(breakoutLevel - (atr ?? breakoutLevel * 0.02) * 0.25),
+        upper: num(breakoutResistance?.upper) ?? Math.round(breakoutLevel + (atr ?? breakoutLevel * 0.02) * 0.25),
+      }
+    : null;
   const breakoutPlan = makePlan({
     type: 'breakout_retest', title: 'خرید پس از شکست مقاومت',
     entry: breakoutEntry, stop: breakoutStop, target: breakoutTarget,
-    trigger: retestConfirmed ? 'confirmed' : (breakoutIndex >= 0 ? 'wait_for_retest' : (breakoutLevel !== null ? 'wait_for_breakout' : 'unavailable')),
+    trigger: retestConfirmed ? 'confirmed'
+      : breakoutFailed ? 'failed_breakout'
+        : breakoutPendingConfirmation ? 'wait_for_breakout_confirmation'
+          : retestDetected ? 'wait_for_retest_reaction'
+            : historicalBreakoutExtended ? 'wait_for_pullback'
+              : (breakoutIndex >= 0 ? 'wait_for_retest' : (breakoutLevel !== null ? 'wait_for_breakout' : 'unavailable')),
     reason: retestConfirmed
-      ? 'مقاومت ابتدا شکسته شده و در کندل بعدی پولبک به سطح شکسته‌شده با بسته‌شدن صعودی بالای آن تأیید شده است.'
-      : breakoutLevel !== null
-        ? (breakoutIndex >= 0
-          ? 'شکست سطح مقاومتی شناسایی شده است؛ برای ورود باید پولبک موفق و بسته‌شدن صعودی بالای سطح تأیید شود.'
-          : (resistanceConfirmed
-            ? 'مقاومت معتبر شناسایی شده است؛ قیمت ورود برنامه‌ریزی‌شده نمایش داده شده و ابتدا باید بسته‌شدن بالای مقاومت و سپس پولبک موفق رخ دهد.'
-            : 'یک سقف نوسانی به‌عنوان مقاومت احتمالی شناسایی شده است؛ سطح و قیمت‌های برنامه‌ریزی‌شده نمایش داده می‌شوند، اما پیش از شکست و تأیید پولبک، سیگنال خرید صادر نمی‌شود.'))
-        : 'در تاریخچه قابل بررسی، سطح مقاومتی قابل اتکایی شناسایی نشد.',
-    zone: breakoutResistance ? { lower: breakoutResistance.lower, upper: breakoutResistance.upper, touches: breakoutResistance.touches, confirmed: resistanceConfirmed } : null,
+      ? 'مقاومت ابتدا شکسته شده و پولبک به سطح شکسته‌شده با کندل صعودی و بسته‌شدن بالای سطح تأیید شده است.'
+      : breakoutFailed
+        ? 'شکست قبلی ناموفق بوده و قیمت دوباره به زیر سطح شکسته‌شده برگشته است؛ این شکست مبنای ورود نیست.'
+        : breakoutPendingConfirmation
+          ? 'قیمت در آخرین کندل از مقاومت عبور کرده است، اما شکست هنوز با کندل بعدی تثبیت نشده؛ فعلاً ورود تأیید نمی‌شود.'
+          : retestDetected
+            ? 'قیمت به محدوده پولبک سطح شکسته‌شده برگشته است؛ برای ورود، واکنش صعودی و بسته‌شدن معتبر بالای سطح لازم است.'
+            : historicalBreakoutExtended
+              ? `مقاومت ${formatPrice(breakoutLevel)} قبلاً شکسته شده، اما قیمت ${formatNumber(breakoutDistanceAtr)} ATR از سطح شکست فاصله دارد و از محدوده مناسب پولبک دور است؛ برای جلوگیری از ورود دیرهنگام، منتظر بازگشت قیمت به محدوده پولبک بمانید.`
+              : breakoutIndex >= 0
+                ? 'شکست مقاومت تأیید شده است؛ سطح شکست حفظ شده و موتور منتظر بازگشت قیمت به محدوده پولبک و تأیید واکنش صعودی است.'
+                : breakoutLevel !== null
+                  ? (resistanceConfirmed
+                    ? 'مقاومت معتبر بالای قیمت شناسایی شده است؛ ابتدا باید شکست و تثبیت بالای مقاومت و سپس پولبک موفق رخ دهد.'
+                    : 'یک سقف نوسانی به‌عنوان مقاومت احتمالی شناسایی شده است؛ پیش از شکست و تأیید پولبک، سیگنال خرید صادر نمی‌شود.')
+                  : 'در تاریخچه قابل بررسی، سطح مقاومتی قابل اتکایی شناسایی نشد.',
+    zone: breakoutLevel !== null ? {
+      lower: retestZone.lower, upper: retestZone.upper,
+      touches: breakoutResistance?.touches ?? historicalBreakout?.touches ?? 0,
+      confirmed: resistanceConfirmed,
+      breakoutLevel,
+      breakoutDate: breakoutCandle?.date ?? null,
+      breakoutStatus,
+      breakoutDistanceAtr,
+      retestDetected,
+      retestConfirmed,
+      historicalBreakout: historicalBreakout ? {
+        price: historicalBreakout.price,
+        breakoutIndex: historicalBreakout.breakoutIndex,
+      } : null,
+    } : null,
   });
+  breakoutPlan.breakoutStatus = breakoutStatus;
+  breakoutPlan.breakoutLevel = breakoutLevel;
+  breakoutPlan.breakoutDate = breakoutCandle?.date ?? null;
+  breakoutPlan.breakoutDistanceAtr = breakoutDistanceAtr;
+  breakoutPlan.retestZone = retestZone;
+  breakoutPlan.retestDetected = retestDetected;
+  breakoutPlan.retestConfirmed = retestConfirmed;
+  breakoutPlan.historicalBreakout = historicalBreakout ? {
+    level: historicalBreakout.price,
+    date: candles[historicalBreakout.breakoutIndex]?.date ?? null,
+  } : null;
 
   const ema20 = first(result.indicators?.ema20, result.indicators?.sma20);
   const sma50 = first(result.indicators?.sma50);
