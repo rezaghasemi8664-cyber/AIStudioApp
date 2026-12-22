@@ -210,4 +210,36 @@ describe('deterministic stock entry corrections', () => {
     const result = technical.supportResistance(candles, 60, { includeHistoricalResistance: true });
     expect(result.resistanceZones.some(zone => zone.price === 110)).toBe(true);
   });
+
+  test('does not use a distant already-broken resistance as the current breakout entry', () => {
+    const spy = jest.spyOn(technical, 'supportResistance').mockReturnValue({
+      resistanceZones: [
+        { price: 100, lower: 99, upper: 101, touches: 3, lastIndex: 5, confirmed: true },
+        { price: 120, lower: 119, upper: 121, touches: 2, lastIndex: 15, confirmed: true }
+      ]
+    });
+    try {
+      const candles = Array.from({ length: 30 }, (_, i) => ({
+        open: i < 11 ? 94 : 100,
+        close: i < 11 ? 95 : 101,
+        high: i < 11 ? 97 : 103,
+        low: i < 11 ? 93 : 99,
+        volume: 1000
+      }));
+      candles[10] = { open: 99, close: 101, high: 102, low: 98, volume: 1000 };
+      candles[29] = { open: 114, close: 115, high: 116, low: 113, volume: 1000 };
+      const result = deterministic.buildSignals({
+        currentPrice: 115,
+        trend: 'صعودی',
+        indicators: { atr14: 1, ema20: 110, sma50: 105 },
+        supportResistance: { supportZones: [], resistanceZones: [] }
+      }, candles);
+      const breakout = result.entryScenarios.find(x => x.type === 'breakout_retest');
+      expect(breakout.entryPrice).toBeGreaterThan(120);
+      expect(breakout.entryPrice).toBeGreaterThan(115);
+      expect(breakout.trigger).toBe('wait_for_breakout');
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
