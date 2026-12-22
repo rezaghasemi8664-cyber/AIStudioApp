@@ -106,29 +106,29 @@ function classifyAnnouncement(announcement) {
 }
 
 function aggregateNumericMetrics(documents) {
-  const metrics = {};
-  documents.forEach((document, documentIndex) => {
-    for (const [key, value] of Object.entries(document.metrics || {})) {
-      if (!value || !Number.isFinite(Number(value.value))) continue;
-      // Prefer a value that the document extractor itself considers reliable.
-      // When confidence is equal, prefer the newer document because the
-      // caller sorts Codal filings newest-first.
-      const confidence = Number(value.confidence);
-      const normalizedConfidence = Number.isFinite(confidence) ? confidence : 0;
-      const recencyBonus = Math.max(0, 12 - documentIndex);
-      const candidateRank = normalizedConfidence + recencyBonus;
-      const currentRank = Number(metrics[key]?.selectionRank);
-      if (metrics[key] && Number.isFinite(currentRank) && currentRank >= candidateRank) continue;
-      metrics[key] = {
-        ...value,
-        sourceUrl: document.url,
-        sourceType: document.sourceType,
-        sourceDocumentIndex: documentIndex,
-        selectionRank: candidateRank,
-      };
-    }
-  });
-  return metrics;
+  // Financial statements for the same issuer can be standalone, consolidated,
+  // or cover different reporting periods. Combining individual metrics from
+  // several filings creates a synthetic balance sheet (and can pair EPS from
+  // one period with revenue/profit from another). Select one complete filing.
+  // Documents arrive newest-first; use the first filing with valid scoring
+  // coverage, falling back to the first non-empty eligible filing.
+  const candidates = (Array.isArray(documents) ? documents : [])
+    .map((document, documentIndex) => {
+      const metrics = {};
+      for (const [key, value] of Object.entries(document?.metrics || {})) {
+        if (!value || !Number.isFinite(Number(value.value))) continue;
+        metrics[key] = {
+          ...value,
+          sourceUrl: document.url,
+          sourceType: document.sourceType,
+          sourceDocumentIndex: documentIndex,
+        };
+      }
+      return { metrics, quality: numericDataQuality(metrics) };
+    })
+    .filter(item => Object.keys(item.metrics).length > 0);
+  const selected = candidates.find(item => item.quality.sufficientForScoring) || candidates[0];
+  return selected ? selected.metrics : {};
 }
 
 function numericDataQuality(metrics) {

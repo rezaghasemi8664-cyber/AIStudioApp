@@ -1072,7 +1072,9 @@ function mapHistoryItem(item) {
 function mapAdjustedDailyCandlestickItem(item) {
   item = item || {};
 
-  var close = toNumber(item.close != null ? item.close : item.pc);
+  // In adjusted daily candles, pc is the provider's official closing price.
+  // Prefer it over close when both exist: close may carry the last-traded quote.
+  var close = toNumber(item.pc != null ? item.pc : item.close);
   var last = toNumber(item.last != null ? item.last : (item.pl != null ? item.pl : close));
   var value = toNumber(item.value != null ? item.value : item.tval);
   var count = toInt(item.count != null ? item.count : item.tno);
@@ -2172,5 +2174,6 @@ module.exports = {
   getMarketStatus: getMarketStatus,
   _getLocalMarketWindowStatus: getLocalMarketWindowStatus,
   _parseStoredSelectedIndexFields: parseStoredSelectedIndexFields,
-  _isClosedState: isClosedState
+  _isClosedState: isClosedState,
+  _mapAdjustedDailyCandlestickItem: mapAdjustedDailyCandlestickItem
 };
