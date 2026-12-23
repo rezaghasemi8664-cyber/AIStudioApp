@@ -86,7 +86,7 @@ if (!isPublicLandingPage) {
         const backgroundAt = Number(sessionStorage.getItem(APP_BACKGROUND_AT_KEY) || 0);
         sessionStorage.removeItem(APP_BACKGROUND_AT_KEY);
         if (backgroundAt > 0 && Date.now() - backgroundAt >= APP_INACTIVITY_TIMEOUT_MS) {
-          sessionStorage.setItem(FORCE_REAUTH_KEY, '1');
+          sessionStorage.removeItem(FORCE_REAUTH_KEY);
           window.dispatchEvent(new CustomEvent('auth:unauthorized'));
         }
       });
