@@ -36,3 +36,19 @@ Before store release, create a protected release keystore outside the repository
 
 ## Store-policy checks
 Roniya provides stock-market analysis. Before Google Play submission, complete the Play Console app-content declarations relevant to financial features and verify the current payments policy for any subscription purchase or renewal flow shown inside the Android app. Store acceptance is not guaranteed by the TWA packaging itself.
+
+
+## Signed release workflow (prepared; secrets required)
+
+A separate manual workflow, `.github/workflows/android-twa-release.yml`, creates signed APK and AAB release artifacts. It can run only from the `main` branch and requires all four GitHub Actions repository secrets below:
+
+- `ANDROID_KEYSTORE_BASE64`: Base64-encoded contents of the release keystore file.
+- `ANDROID_KEYSTORE_PASSWORD`: keystore password.
+- `ANDROID_KEY_PASSWORD`: private-key password.
+- `ANDROID_KEY_ALIAS`: alias of the signing key inside the keystore.
+
+Create the release keystore on a trusted device under the owner's control, keep at least two secure offline backups, and never commit or send the keystore or passwords in chat. Configure the four values under GitHub repository Settings → Secrets and variables → Actions → New repository secret. The Base64 value must be generated from the exact keystore file (for example, on PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("roniya-release.jks"))`). Do not paste passwords or the Base64 keystore into workflow files or issue comments.
+
+After secrets are configured, run the **Android TWA signed release** workflow manually from `main`. It validates the secrets, restores the keystore only into the ephemeral GitHub-hosted runner, builds signed APK/AAB files, uploads them as a short-retention artifact, and removes the temporary keystore in an always-run cleanup step. The workflow does not publish to either app store or modify the production server.
+
+The release signing identity must be preserved for every future update. Do not generate a replacement key after publishing. Before publication, obtain the SHA-256 certificate fingerprint from this keystore and prepare the Digital Asset Links association. If Play App Signing is enabled, the Play app-signing certificate fingerprint must also be associated with the domain.
