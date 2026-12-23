@@ -25,4 +25,4 @@ Publish one Android application for Cafe Bazaar and Google Play that opens the p
 5. Produce signed APK for Cafe Bazaar and signed AAB for Google Play, then submit to each store for review.
 
 ## Current status
-The isolated branch has been created and repository compatibility checks are complete. No production files or server processes have been changed. Android project generation is intentionally pending the permanent application ID and signing-key decision.
+The permanent application ID has been approved as `ir.roniya.analyzer`. The initial TWA manifest and an unsigned validation build workflow are now defined. The workflow deliberately does not create or publish a release signature. A production signing key, its SHA-256 fingerprint, the live Digital Asset Links association, and signed release artifacts remain pending. No production files or server processes have been changed.
