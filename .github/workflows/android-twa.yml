@@ -38,7 +38,7 @@ jobs:
 
       - name: Configure Bubblewrap toolchain
         run: |
-          bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
+          printf 'n\n' | bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
 
       - name: Generate Android project from TWA manifest
         run: bubblewrap update --manifest=android-twa/twa-manifest.json --directory=android-twa --skipVersionUpgrade
