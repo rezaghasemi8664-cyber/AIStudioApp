@@ -1,0 +1,17 @@
+# Never commit signing material
+*.keystore
+*.jks
+*.p12
+android.keystore
+
+# Local Android/Gradle state
+local.properties
+.gradle/
+**/.gradle/
+**/build/
+**/.idea/
+
+# Generated release artifacts
+*.apk
+*.aab
+*.apks
