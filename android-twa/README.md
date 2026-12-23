@@ -18,7 +18,7 @@ Publish one Android application for Cafe Bazaar and Google Play that opens the p
 - Do not publish a placeholder Digital Asset Links statement. It must contain the final Android application ID and the SHA-256 fingerprint(s) of the actual signing certificate(s).
 
 ## Remaining inputs before generating a release package
-1. Confirm the permanent Android application ID (suggested, not yet approved: `ir.roniya.analyzer`).
+1. The permanent Android application ID is approved: `ir.roniya.analyzer`.
 2. Generate/confirm the release signing key and define secure custody. The same application ID and signing identity must be maintained for future updates.
 3. Build the TWA project and validate it on Android, including login/session behavior, payments/return URLs, notifications, external links, and offline/error handling.
 4. Publish the exact Digital Asset Links JSON at `https://www.roniya-analyzer.ir/.well-known/assetlinks.json` after the certificate fingerprint is known.
