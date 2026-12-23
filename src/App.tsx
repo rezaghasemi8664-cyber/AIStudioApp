@@ -676,6 +676,26 @@ const App: React.FC = () => {
     };
 
     const restoreSessionUserQuickly = async () => {
+      // A standalone app launch or an expired five-minute background period
+      // must revoke any server cookie session before attempting restoration.
+      let forceReauthentication = false;
+      try {
+        forceReauthentication = sessionStorage.getItem('roniya_force_reauth') === '1';
+        if (forceReauthentication) sessionStorage.removeItem('roniya_force_reauth');
+      } catch {
+        forceReauthentication = false;
+      }
+
+      if (forceReauthentication) {
+        try {
+          if (typeof authService.logout === 'function') await authService.logout();
+        } catch (error) {
+          console.warn('[App] server logout during app reauthentication failed:', error);
+        }
+        setUserState(null);
+        return;
+      }
+
       const storedUser = getCurrentSessionUser();
       const paymentParams = new URLSearchParams(window.location.search);
       const paymentStatus = paymentParams.get('payment');
