@@ -60,8 +60,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/roniya-release.jks"
-          test -s "$RUNNER_TEMP/roniya-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/roniya-release.p12"
+          test -s "$RUNNER_TEMP/roniya-release.p12"
 
       - name: Build signed APK and AAB
         working-directory: android-twa
@@ -71,7 +71,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          bubblewrap build --manifest=twa-manifest.json --signingKeyPath="$RUNNER_TEMP/roniya-release.jks" --signingKeyAlias="$KEY_ALIAS"
+          bubblewrap build --manifest=twa-manifest.json --signingKeyPath="$RUNNER_TEMP/roniya-release.p12" --signingKeyAlias="$KEY_ALIAS"
           test -s app-release-signed.apk
           test -s app-release-bundle.aab
 
@@ -87,4 +87,4 @@ jobs:
 
       - name: Remove temporary keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/roniya-release.jks"
+        run: rm -f "$RUNNER_TEMP/roniya-release.p12"
