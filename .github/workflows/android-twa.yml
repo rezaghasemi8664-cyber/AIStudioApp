@@ -34,23 +34,25 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Configure Bubblewrap toolchain
+        run: |
+          bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
+
       - name: Install Bubblewrap CLI
         run: npm install --global @bubblewrap/cli
 
       - name: Generate Android project from TWA manifest
-        run: bubblewrap update --manifest=android-twa --skipVersionUpgrade
+        run: bubblewrap update --manifest=android-twa/twa-manifest.json --directory=android-twa --skipVersionUpgrade
 
       - name: Build unsigned APK and AAB for validation
-        run: bubblewrap build --skipSigning --manifest=android-twa
+        run: bubblewrap build --skipSigning --manifest=android-twa/twa-manifest.json --directory=android-twa
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
           name: roniya-twa-unsigned-${{ github.run_number }}
           path: |
-            android-twa/app-release-unsigned.apk
-            android-twa/app-release-unsigned.aab
-            android-twa/app-release.apk
-            android-twa/app-release-bundle.aab
+            android-twa/app-release-unsigned-aligned.apk
+            android-twa/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: warn
           retention-days: 14
