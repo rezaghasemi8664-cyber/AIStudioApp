@@ -1,0 +1,29 @@
+{
+  "packageId": "ir.roniya.analyzer",
+  "host": "www.roniya-analyzer.ir",
+  "name": "تحلیلگر هوشمند بورس رونیا",
+  "launcherName": "رونیا",
+  "startUrl": "/",
+  "webManifestUrl": "https://www.roniya-analyzer.ir/manifest.webmanifest",
+  "iconUrl": "https://www.roniya-analyzer.ir/roniya-icon-512.png",
+  "maskableIconUrl": "https://www.roniya-analyzer.ir/roniya-icon-maskable-512.png",
+  "themeColor": "#0891b2",
+  "themeColorDark": "#0891b2",
+  "navigationColor": "#0f172a",
+  "navigationColorDark": "#0f172a",
+  "backgroundColor": "#0f172a",
+  "display": "standalone",
+  "orientation": "any",
+  "minSdkVersion": 24,
+  "appVersion": "1.0.0",
+  "appVersionCode": 1,
+  "enableNotifications": true,
+  "enableSiteSettingsShortcut": true,
+  "fallbackType": "customtabs",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "roniya"
+  },
+  "fingerprints": []
+}
