@@ -48,7 +48,7 @@ jobs:
           mkdir -p "$ANDROID_HOME/bin" "$HOME/.bubblewrap"
           ln -sf "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" "$ANDROID_HOME/bin/sdkmanager"
           test -x "$ANDROID_HOME/bin/sdkmanager"
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
           bubblewrap doctor
 
       - name: Generate Android project
@@ -62,6 +62,25 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/roniya-release.p12"
           test -s "$RUNNER_TEMP/roniya-release.p12"
+
+      - name: Validate PKCS12 alias and private-key entry
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          KEYTOOL_OUTPUT="$(keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/roniya-release.p12" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" 2>&1)" || {
+            echo "ERROR: Java keytool could not read the PKCS12 keystore or find alias '$KEY_ALIAS'."
+            printf '%s\\n' "$KEYTOOL_OUTPUT"
+            exit 1
+          }
+          if ! printf '%s\\n' "$KEYTOOL_OUTPUT" | grep -Fq 'Entry type: PrivateKeyEntry'; then
+            echo "ERROR: Alias '$KEY_ALIAS' exists but is not a PrivateKeyEntry."
+            exit 1
+          fi
+          echo "SUCCESS: PKCS12 is readable by Java and alias '$KEY_ALIAS' contains a private key."
+          unset KEYTOOL_OUTPUT
 
       - name: Build signed APK and AAB
         working-directory: android-twa
