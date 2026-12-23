@@ -56,7 +56,8 @@ jobs:
         run: bubblewrap update --manifest=android-twa/twa-manifest.json --directory=android-twa --skipVersionUpgrade
 
       - name: Build unsigned APK and AAB for validation
-        run: bubblewrap build --skipSigning --manifest=android-twa/twa-manifest.json --directory=android-twa
+        working-directory: android-twa
+        run: bubblewrap build --skipSigning --manifest=twa-manifest.json
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
