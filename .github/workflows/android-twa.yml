@@ -29,17 +29,17 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK packages
-        run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Bubblewrap CLI
+        run: npm install --global @bubblewrap/cli
 
       - name: Configure Bubblewrap toolchain
         run: |
           bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
 
-      - name: Install Bubblewrap CLI
-        run: npm install --global @bubblewrap/cli
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Generate Android project from TWA manifest
         run: bubblewrap update --manifest=android-twa/twa-manifest.json --directory=android-twa --skipVersionUpgrade
