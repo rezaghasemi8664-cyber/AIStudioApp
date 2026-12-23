@@ -2,6 +2,12 @@ name: Android TWA build
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "android-twa/**"
+      - ".github/workflows/android-twa.yml"
   push:
     branches:
       - feature/android-twa
@@ -31,14 +37,18 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
+          packages: platform-tools platforms;android-35
 
       - name: Install Bubblewrap CLI
         run: npm install --global @bubblewrap/cli
 
       - name: Configure Bubblewrap toolchain
         run: |
-          mkdir -p "$HOME/.bubblewrap"
+          # Bubblewrap expects sdkmanager under the SDK root's bin/ directory.
+          # setup-android installs it under cmdline-tools/<version>/bin/.
+          mkdir -p "$ANDROID_HOME/bin" "$HOME/.bubblewrap"
+          ln -sf "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" "$ANDROID_HOME/bin/sdkmanager"
+          test -x "$ANDROID_HOME/bin/sdkmanager"
           printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
           bubblewrap doctor
 
