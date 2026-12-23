@@ -48,7 +48,7 @@ jobs:
           mkdir -p "$ANDROID_HOME/bin" "$HOME/.bubblewrap"
           ln -sf "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" "$ANDROID_HOME/bin/sdkmanager"
           test -x "$ANDROID_HOME/bin/sdkmanager"
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
           bubblewrap doctor
 
       - name: Generate Android project
