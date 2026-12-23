@@ -12,7 +12,7 @@ Publish one Android application for Cafe Bazaar and Google Play that opens the p
 - Existing CI builds the web app. Android tooling is not installed on the production Windows server; Android packaging should run in GitHub Actions.
 
 ## Safety boundaries
-- This work stays on `feature/android-twa`; do not deploy it to the production server or merge into `main` without review.
+- The Android packaging files may be merged into `main`, but they must remain isolated from the production server deployment. Do not deploy the Android project or install Android build tooling on the production server.
 - Do not change backend, database, production web routing, or the live PWA as part of Android packaging.
 - Do not commit signing keys, passwords, Play credentials, or private keystore material. Store release secrets only in GitHub Actions secrets.
 - Do not publish a placeholder Digital Asset Links statement. It must contain the final Android application ID and the SHA-256 fingerprint(s) of the actual signing certificate(s).
