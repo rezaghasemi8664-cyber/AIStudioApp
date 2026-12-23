@@ -26,3 +26,13 @@ Publish one Android application for Cafe Bazaar and Google Play that opens the p
 
 ## Current status
 The permanent application ID has been approved as `ir.roniya.analyzer`. The initial TWA manifest and an unsigned validation build workflow are now defined. The workflow deliberately does not create or publish a release signature. A production signing key, its SHA-256 fingerprint, the live Digital Asset Links association, and signed release artifacts remain pending. No production files or server processes have been changed.
+
+
+## CI validation
+The workflow `.github/workflows/android-twa.yml` generates the Android project with Bubblewrap on GitHub-hosted Ubuntu and builds unsigned APK/AAB artifacts for validation. These are test artifacts only and cannot be submitted to either store. The workflow does not use or create a release signing key.
+
+## Release signing and domain association
+Before store release, create a protected release keystore outside the repository and store its Base64 content and passwords in GitHub Actions secrets. Never upload the keystore to Git. Add the SHA-256 certificate fingerprint to this TWA manifest, generate the Digital Asset Links JSON with Bubblewrap, and publish it at `/.well-known/assetlinks.json` on the canonical HTTPS origin. If Google Play App Signing is enabled, include the Play app-signing certificate fingerprint as well as the upload-key fingerprint where required. Test the deployed association with Google's Digital Asset Links verification tools.
+
+## Store-policy checks
+Roniya provides stock-market analysis. Before Google Play submission, complete the Play Console app-content declarations relevant to financial features and verify the current payments policy for any subscription purchase or renewal flow shown inside the Android app. Store acceptance is not guaranteed by the TWA packaging itself.
