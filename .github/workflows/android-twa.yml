@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/android-twa
+      - main
     paths:
       - "android-twa/**"
       - ".github/workflows/android-twa.yml"
