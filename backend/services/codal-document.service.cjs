@@ -303,7 +303,12 @@ function findMetricValues(sheets){
     return score;
   };
   const identifyScope=(rows,from,to)=>{
-    const context=rows.slice(Math.max(0,from-8),Math.min(rows.length,Math.max(from+8,to))).flat().map(normalizeText).join(' ');
+    // Scope belongs to the statement header, not arbitrary text in the body.
+    // In particular, "شرکت اصلی" may appear in cash-flow notes and must not
+    // relabel an otherwise consolidated statement as standalone.
+    const headerStart=Math.max(0,from-8);
+    const headerEnd=Math.min(to,from+12,rows.length);
+    const context=rows.slice(headerStart,headerEnd).flat().map(normalizeText).join(' ');
     const normalized=normalizeMetricLabel(context);
     const hits=scopeHints.filter(group=>group.patterns.some(p=>normalized.includes(normalizeMetricLabel(p)))).map(x=>x.key);
     return hits.length===1?hits[0]:(hits.length>1?'ambiguous':'unspecified');
