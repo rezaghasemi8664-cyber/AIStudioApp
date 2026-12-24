@@ -2002,7 +2002,7 @@ const fetchMarketSummary = async () => {
       fileName: `stock-analysis-${symbol}.pdf`,
       title: `گزارش تحلیل نماد ${symbol}`,
       subtitle: formattedAnalysisDate ? `تاریخ تحلیل: ${formattedAnalysisDate}` : undefined,
-      logoSrc: undefined,
+      logoSrc: '/roniya-growth-logo-v2.webp',
       paginationMode: 'stock-analysis',
     });
 

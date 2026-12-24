@@ -1056,7 +1056,10 @@ function createPageShell(
   const watermark = document.createElement('img');
   watermark.crossOrigin = 'anonymous';
   watermark.referrerPolicy = 'no-referrer';
-  watermark.src = '/roniya-growth-logo.webp';
+  watermark.src = '/roniya-growth-logo-v2.webp';
+  watermark.dataset.pdfWatermark = 'true';
+  watermark.loading = 'eager';
+  watermark.decoding = 'sync';
   watermark.alt = '';
   watermark.setAttribute('aria-hidden', 'true');
   watermark.style.position = 'absolute';

@@ -1269,7 +1269,7 @@ const App: React.FC = () => {
           <div className="flex flex-col gap-4 sm:gap-5">
             <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-3">
               <div className="brand-lockup flex min-w-0 flex-1 items-center gap-3">
-                <img src="/roniya-growth-logo.webp" alt="لوگوی رونیا" className="brand-logo h-14 w-14 sm:h-16 sm:w-16 object-contain shrink-0" />
+                <img src="/roniya-growth-logo-v2.webp" alt="لوگوی رونیا" className="brand-logo h-14 w-14 sm:h-16 sm:w-16 object-contain shrink-0" />
                 <div className="brand-copy min-w-0">
                   <h1 className="brand-title whitespace-nowrap text-base sm:text-lg lg:text-xl font-extrabold tracking-tight">تحلیلگر هوشمند بورس <span>رونیا</span></h1>
                   <p className="brand-subtitle hidden sm:block text-xs lg:text-sm mt-1">هوشمندی داده‌محور برای تصمیم‌گیری بهتر در بازار سرمایه</p>
