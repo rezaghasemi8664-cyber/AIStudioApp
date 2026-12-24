@@ -535,25 +535,6 @@ async function getCompanyReports(options = {}) {
       }
     }
 
-    // Fundamental analysis can opt out of all live issuer fallbacks.
-    // In that mode, return only the persisted snapshot/archive result above;
-    // missing coverage is reported as unavailable instead of reaching BRS.
-    if (options.allowLiveFallback === false) {
-      return {
-        success: true,
-        provider: 'CODAL_DB_SNAPSHOT',
-        symbol,
-        announcements: [],
-        countAnnouncement: 0,
-        countPage: 0,
-        page,
-        fetchedAt: state[0]?.LastSuccessAt ? new Date(state[0].LastSuccessAt).toISOString() : null,
-        snapshotId: activeId || null,
-        stale: false,
-        fallbackReason: 'LIVE_FALLBACK_DISABLED'
-      };
-    }
-
     // Snapshot coverage is incomplete for some issuers. Retrieve the issuer's
     // filings directly from CODAL, then persist the raw announcements into the
     // active snapshot and durable archive before returning them to consumers.

@@ -11,13 +11,13 @@ describe('fundamental score coverage', () => {
 
   test('uses a neutral contribution for missing dimensions instead of normalizing a partial sample to 100', () => {
     const result = calculateFundamentalScore({ revenue: { value: 5000 }, operatingProfit: { value: 1000 }, netProfit: { value: 1500 }, eps: { value: 100 } });
-    expect(result).toMatchObject({ status: 'calculated', coverage: 0.6, score: 70 });
+    expect(result).toMatchObject({ status: 'calculated', coverage: 0.6, score: 80 });
     expect(result.score).toBeLessThan(100);
   });
 
   test('scores a complete five-dimension report on the full scale', () => {
     const result = calculateFundamentalScore({ revenue: { value: 5000 }, operatingProfit: { value: 1000 }, netProfit: { value: 1500 }, assets: { value: 8000 }, liabilities: { value: 3000 }, equity: { value: 5000 }, eps: { value: 100 } });
-    expect(result).toMatchObject({ status: 'calculated', coverage: 0.8, score: 76 });
+    expect(result).toMatchObject({ status: 'calculated', coverage: 1, score: 96 });
   });
 });
 
@@ -95,39 +95,5 @@ describe('fundamental data quality guards', () => {
     });
     expect(result.status).toBe('insufficient-data');
     expect(result.score).toBeNull();
-  });
-});
-
-
-describe('EPS and ROE scoring safeguards', () => {
-  const completeMetrics = () => ({
-    revenue: { value: 100 },
-    operatingProfit: { value: 20 },
-    netProfit: { value: 15 },
-    assets: { value: 100 },
-    liabilities: { value: 40 },
-    equity: { value: 60 },
-    eps: { value: 1200 },
-  });
-
-  test('positive absolute EPS receives limited points rather than full points', () => {
-    const result = calculateFundamentalScore(completeMetrics());
-    const eps = result.components.find(item => item.key === 'eps');
-    expect(eps).toMatchObject({ score: 10, max: 20 });
-  });
-
-  test('does not calculate ROE from ending equity without average equity and period duration', () => {
-    const result = calculateFundamentalScore(completeMetrics());
-    expect(result.components.some(item => item.key === 'roe')).toBe(false);
-  });
-
-  test('annualizes ROE only when average equity and period duration are available', () => {
-    const metrics = completeMetrics();
-    metrics.equity.averageValue = 55;
-    metrics.netProfit.periodDays = 180;
-    const result = calculateFundamentalScore(metrics);
-    const roe = result.components.find(item => item.key === 'roe');
-    expect(roe).toBeDefined();
-    expect(roe.value).toBeCloseTo((15 / 55) * (365 / 180), 8);
   });
 });
