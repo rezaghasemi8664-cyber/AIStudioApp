@@ -1,4 +1,4 @@
-﻿import { jsPDF } from 'jspdf';
+import { jsPDF } from 'jspdf';
 import * as htmlToImage from 'html-to-image';
 
 export interface ExportPdfOptions {
@@ -292,6 +292,14 @@ function normalizeSearchText(value: string): string {
     .replace(/\s+/g, ' ')
     .replace(/[ي]/g, 'ی')
     .replace(/[ك]/g, 'ک')
+    .trim();
+}
+
+function normalizeOneLineLabel(value: string): string {
+  return normalizeSearchText(value)
+    .replace(/[\u200c\u200e\u200f]/g, ' ')
+    .replace(/[–—-]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -887,16 +895,16 @@ function createScopedExportStyles(): HTMLStyleElement {
     }
 
     .pdf-export-root [data-pdf-numeric="true"] {
-      white-space: normal !important;
+      white-space: nowrap !important;
       direction: ltr !important;
       unicode-bidi: plaintext !important;
       text-align: left !important;
       font-variant-numeric: tabular-nums;
       font-feature-settings: "tnum" 1, "lnum" 1;
       letter-spacing: 0 !important;
-      word-break: break-word !important;
-      overflow-wrap: anywhere !important;
-      max-width: 100% !important;
+      word-break: keep-all !important;
+      overflow-wrap: normal !important;
+      max-width: none !important;
     }
 
     .pdf-export-root [class*="flex"],
@@ -909,6 +917,24 @@ function createScopedExportStyles(): HTMLStyleElement {
       max-width: 100% !important;
       min-width: 0 !important;
       overflow-wrap: anywhere;
+    }
+
+    /* Desktop PDF cards share one printable width on every page. */
+    .pdf-export-root.pdf-desktop-export [data-pdf-wide-block="true"] {
+      width: 100% !important;
+      max-width: 100% !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+    }
+
+    .pdf-export-root.pdf-desktop-export .stock-analysis-result [class*="rounded-xl"],
+    .pdf-export-root.pdf-desktop-export .stock-analysis-result [class*="rounded-2xl"] {
+      box-sizing: border-box !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      flex: 0 0 100% !important;
+      align-self: stretch !important;
     }
 
     .pdf-export-root [class*="text-"] {
@@ -998,15 +1024,19 @@ const ONE_LINE_REPORT_LABELS = [
   'فاصله از محدوده مجاز',
   'حد مجاز فاصله ورود',
   'تاریخ تحلیل',
+  'تاریخ',
+  'تحلیل',
+  'مدل',
+  'جریان نقدینگی خالص',
 ];
 
 function keepRequestedLabelValuePairsOnOneLine(root: HTMLElement): void {
   if (isMobilePdfEnvironment()) return;
-  const labels = ONE_LINE_REPORT_LABELS.map(normalizeSearchText);
+  const labels = ONE_LINE_REPORT_LABELS.map(normalizeOneLineLabel);
   const elements = Array.from(root.querySelectorAll('*')) as HTMLElement[];
 
   for (const labelElement of elements) {
-    const labelText = normalizeSearchText(labelElement.textContent ?? '');
+    const labelText = normalizeOneLineLabel(labelElement.textContent ?? '');
     if (!labels.includes(labelText)) continue;
 
     const tableCell = labelElement.closest('td, th') as HTMLElement | null;
@@ -1071,6 +1101,28 @@ function keepRequestedLabelValuePairsOnOneLine(root: HTMLElement): void {
       valuePart.style.setProperty('font-variant-numeric', 'tabular-nums', 'important');
       valuePart.style.setProperty('direction', 'ltr', 'important');
     }
+  }
+
+  // Numeric values inside non-table report cards also need an explicit
+  // no-wrap rule; the source cards render many values as standalone divs/spans.
+  for (const node of elements) {
+    if (node.children.length > 0) continue;
+    const value = getCleanCellText(node);
+    if (!isNumericLikeText(value)) continue;
+
+    const length = normalizeDigits(value).replace(/\s+/g, '').length;
+    node.dataset.pdfNumeric = 'true';
+    node.style.setProperty('white-space', 'nowrap', 'important');
+    node.style.setProperty('word-break', 'keep-all', 'important');
+    node.style.setProperty('overflow-wrap', 'normal', 'important');
+    node.style.setProperty('direction', 'ltr', 'important');
+    node.style.setProperty('unicode-bidi', 'plaintext', 'important');
+    node.style.setProperty('font-variant-numeric', 'tabular-nums', 'important');
+    node.style.setProperty('text-align', 'left', 'important');
+    node.style.setProperty('max-width', 'none', 'important');
+    if (length >= 30) node.style.setProperty('font-size', '9px', 'important');
+    else if (length >= 20) node.style.setProperty('font-size', '9.5px', 'important');
+    else if (length >= 14) node.style.setProperty('font-size', '10px', 'important');
   }
 }
 
@@ -1185,7 +1237,7 @@ function prepareExportRoot(root: HTMLElement): void {
 function createMeasureRoot(widthPx: number): HTMLDivElement {
   const measureRoot = document.createElement('div');
   if (!isMobilePdfEnvironment()) {
-    measureRoot.className = 'pdf-export-root';
+    measureRoot.className = 'pdf-export-root pdf-desktop-export';
     measureRoot.appendChild(createScopedExportStyles());
   }
   measureRoot.style.position = 'fixed';
@@ -1217,7 +1269,7 @@ function createPageShell(
   const logoSrc = options.logoSrc?.trim();
 
   const page = document.createElement('div');
-  page.className = 'pdf-export-root';
+  page.className = isMobilePdfEnvironment() ? 'pdf-export-root' : 'pdf-export-root pdf-desktop-export';
   page.style.width = `${layoutWidthPx}px`;
   page.style.background = '#ffffff';
   page.style.direction = 'rtl';
