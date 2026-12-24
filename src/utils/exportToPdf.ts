@@ -48,6 +48,15 @@ const PAGE_PADDING_Y = 16;
 const WIDE_BLOCK_NEGATIVE_X = 16;
 const WIDE_SECTION_GAP_PX = 14;
 
+// Preserve the original PDF-generation path on phones and tablets. The
+// typography and one-line layout fixes below target desktop PDF rendering.
+function isMobilePdfEnvironment(): boolean {
+  const userAgent = navigator.userAgent || '';
+  const mobileUserAgent = /Android|iPhone|iPad|iPod|IEMobile|Windows Phone/i.test(userAgent);
+  const touchTablet = navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 1024;
+  return mobileUserAgent || touchTablet;
+}
+
 function normalizeFileName(fileName: string): string {
   const trimmed = typeof fileName === 'string' ? fileName.trim() : '';
   if (!trimmed) return 'analysis-report.pdf';
@@ -529,6 +538,21 @@ function ensureKeyValueColGroup(
 function styleNumericCell(cell: HTMLElement, text: string): void {
   const normalizedLength = normalizeDigits(text).replace(/\s+/g, '').length;
 
+  // Keep the pre-PR549 numeric wrapping behavior on mobile.
+  if (isMobilePdfEnvironment()) {
+    if (normalizedLength >= VERY_LONG_NUMERIC_WRAP_THRESHOLD) {
+      cell.style.whiteSpace = 'normal';
+      cell.style.fontSize = '11px';
+      cell.innerHTML = '';
+      cell.textContent = addSoftBreaksToNumericText(text);
+      return;
+    }
+    if (normalizedLength >= LONG_NUMERIC_WRAP_THRESHOLD) {
+      cell.style.fontSize = '11.5px';
+    }
+    return;
+  }
+
   cell.dataset.pdfNumeric = 'true';
   cell.style.direction = 'ltr';
   cell.style.unicodeBidi = 'plaintext';
@@ -582,7 +606,7 @@ function forceElementToFullRow(el: HTMLElement): void {
   el.style.minWidth = '0';
   el.style.flex = '0 0 100%';
   el.style.alignSelf = 'stretch';
-  el.style.gridColumn = '1 / -1';
+  if (!isMobilePdfEnvironment()) el.style.gridColumn = '1 / -1';
   el.style.clear = 'both';
   el.style.marginLeft = '0';
   el.style.marginRight = '0';
@@ -916,7 +940,27 @@ function applyExportBlockStyles(el: HTMLElement): void {
   el.style.pageBreakInside = 'avoid';
 }
 
+function applyLegacyMobileExportTextSizing(root: HTMLElement): void {
+  const nodes = Array.from(root.querySelectorAll('p, div, span, td, th, li, label, strong, small')) as HTMLElement[];
+
+  nodes.forEach((node) => {
+    if (!(node.textContent ?? '').trim()) return;
+
+    const computedSize = Number.parseFloat(window.getComputedStyle(node).fontSize);
+    const inlineSize = Number.parseFloat(node.style.fontSize);
+    const size = Number.isFinite(computedSize) ? computedSize : inlineSize;
+    if (!Number.isFinite(size)) return;
+
+    if (size < 12) {
+      node.style.fontSize = '12px';
+    } else if (node.style.fontSize && size > 14) {
+      node.style.fontSize = '14px';
+    }
+  });
+}
+
 function applyExportTextSizing(sourceRoot: HTMLElement, exportRoot: HTMLElement): void {
+  if (isMobilePdfEnvironment()) return;
   const selector = 'p, div, span, td, th, li, label, strong, small, h1, h2, h3, h4';
   const sourceNodes = [sourceRoot, ...Array.from(sourceRoot.querySelectorAll(selector))] as HTMLElement[];
   const exportNodes = [exportRoot, ...Array.from(exportRoot.querySelectorAll(selector))] as HTMLElement[];
@@ -957,71 +1001,75 @@ const ONE_LINE_REPORT_LABELS = [
 ];
 
 function keepRequestedLabelValuePairsOnOneLine(root: HTMLElement): void {
+  if (isMobilePdfEnvironment()) return;
   const labels = ONE_LINE_REPORT_LABELS.map(normalizeSearchText);
-  const candidates = Array.from(root.querySelectorAll('*')) as HTMLElement[];
+  const elements = Array.from(root.querySelectorAll('*')) as HTMLElement[];
 
-  for (const labelNode of candidates) {
-    const labelText = normalizeSearchText(labelNode.textContent ?? '');
-    if (!labelText || !labels.some((label) => labelText === label || labelText.startsWith(label + ' '))) {
+  for (const labelElement of elements) {
+    const labelText = normalizeSearchText(labelElement.textContent ?? '');
+    if (!labels.includes(labelText)) continue;
+
+    const tableCell = labelElement.closest('td, th') as HTMLElement | null;
+    if (tableCell) {
+      tableCell.style.setProperty('white-space', 'nowrap', 'important');
+      tableCell.style.setProperty('word-break', 'keep-all', 'important');
+      tableCell.style.setProperty('overflow-wrap', 'normal', 'important');
+      const row = tableCell.closest('tr') as HTMLElement | null;
+      if (row) row.style.setProperty('white-space', 'nowrap', 'important');
+      const siblingCells = row ? Array.from(row.children) as HTMLElement[] : [];
+      siblingCells.forEach((cell) => {
+        cell.style.setProperty('white-space', 'nowrap', 'important');
+        cell.style.setProperty('word-break', 'keep-all', 'important');
+        cell.style.setProperty('overflow-wrap', 'normal', 'important');
+      });
       continue;
     }
 
-    let current = labelNode.parentElement;
-    let matchedRow: HTMLElement | null = null;
-    let labelCell: HTMLElement | null = null;
-    let valueCell: HTMLElement | null = null;
+    let row: HTMLElement | null = labelElement.parentElement;
+    let labelPart: HTMLElement | null = null;
+    let valuePart: HTMLElement | null = null;
     let depth = 0;
 
-    // Find the nearest two-part wrapper where the label and its value are
-    // separate siblings. This covers table-like cards and flex/grid metrics.
-    while (current && current !== root && depth < 6) {
-      const children = Array.from(current.children) as HTMLElement[];
-      if (children.length >= 2) {
-        const labelChild = children.find((child) => child === labelNode || child.contains(labelNode));
-        const otherChildren = children.filter((child) => child !== labelChild && (child.textContent ?? '').trim());
-        if (labelChild && otherChildren.length === 1) {
-          matchedRow = current;
-          labelCell = labelChild;
-          valueCell = otherChildren[0];
-          break;
-        }
+    while (row && row !== root && depth < 5) {
+      const children = Array.from(row.children) as HTMLElement[];
+      const labelChild = children.find((child) => child === labelElement || child.contains(labelElement));
+      const values = children.filter((child) => child !== labelChild && normalizeSearchText(child.textContent ?? '') !== '');
+      if (labelChild && values.length === 1) {
+        labelPart = labelChild;
+        valuePart = values[0];
+        break;
       }
-      current = current.parentElement;
+      row = row.parentElement;
       depth += 1;
     }
 
-    if (!matchedRow || !labelCell || !valueCell) continue;
+    if (!row || !labelPart || !valuePart) continue;
 
-    matchedRow.style.setProperty('display', 'flex', 'important');
-    matchedRow.style.setProperty('flex-direction', 'row', 'important');
-    matchedRow.style.setProperty('flex-wrap', 'nowrap', 'important');
-    matchedRow.style.setProperty('align-items', 'center', 'important');
-    matchedRow.style.setProperty('justify-content', 'space-between', 'important');
-    matchedRow.style.setProperty('gap', '8px', 'important');
-    matchedRow.style.setProperty('width', '100%', 'important');
-    matchedRow.style.setProperty('min-width', '0', 'important');
+    row.style.setProperty('display', 'grid', 'important');
+    row.style.setProperty('grid-template-columns', 'minmax(0, 1fr) max-content', 'important');
+    row.style.setProperty('grid-auto-flow', 'column', 'important');
+    row.style.setProperty('align-items', 'center', 'important');
+    row.style.setProperty('column-gap', '8px', 'important');
+    row.style.setProperty('width', '100%', 'important');
+    row.style.setProperty('min-width', '0', 'important');
+    row.style.setProperty('flex-wrap', 'nowrap', 'important');
 
-    labelCell.style.setProperty('flex', '1 1 auto', 'important');
-    labelCell.style.setProperty('min-width', '0', 'important');
-    labelCell.style.setProperty('white-space', 'nowrap', 'important');
-    labelCell.style.setProperty('word-break', 'keep-all', 'important');
-    labelCell.style.setProperty('overflow-wrap', 'normal', 'important');
+    for (const part of [labelPart, valuePart]) {
+      part.style.setProperty('min-width', '0', 'important');
+      part.style.setProperty('white-space', 'nowrap', 'important');
+      part.style.setProperty('word-break', 'keep-all', 'important');
+      part.style.setProperty('overflow-wrap', 'normal', 'important');
+      part.style.setProperty('max-width', 'none', 'important');
+    }
 
-    valueCell.style.setProperty('flex', '0 1 auto', 'important');
-    valueCell.style.setProperty('min-width', '0', 'important');
-    valueCell.style.setProperty('max-width', '72%', 'important');
-    valueCell.style.setProperty('white-space', 'nowrap', 'important');
-    valueCell.style.setProperty('word-break', 'keep-all', 'important');
-    valueCell.style.setProperty('overflow-wrap', 'normal', 'important');
-    valueCell.style.setProperty('text-align', 'left', 'important');
-
-    const valueText = (valueCell.textContent ?? '').trim();
+    valuePart.style.setProperty('text-align', 'left', 'important');
+    const valueText = (valuePart.textContent ?? '').trim();
     if (isNumericLikeText(valueText)) {
-      const length = normalizeDigits(valueText).replace(/\\s+/g, '').length;
-      const fontSize = length >= 30 ? '9.5px' : length >= 20 ? '10px' : length >= 14 ? '10.5px' : '12px';
-      valueCell.style.setProperty('font-size', fontSize, 'important');
-      valueCell.style.setProperty('font-variant-numeric', 'tabular-nums', 'important');
-      valueCell.style.setProperty('direction', 'ltr', 'important');
+      const length = normalizeDigits(valueText).replace(/\s+/g, '').length;
+      const fontSize = length >= 30 ? '9px' : length >= 20 ? '9.5px' : length >= 14 ? '10px' : '12px';
+      valuePart.style.setProperty('font-size', fontSize, 'important');
+      valuePart.style.setProperty('font-variant-numeric', 'tabular-nums', 'important');
+      valuePart.style.setProperty('direction', 'ltr', 'important');
     }
   }
 }
@@ -1131,13 +1179,15 @@ function prepareExportRoot(root: HTMLElement): void {
   });
 
   stackWideTableSections(root);
-  // Text sizing is applied with live source styles in cloneNodeForExport().
+  if (isMobilePdfEnvironment()) applyLegacyMobileExportTextSizing(root);
 }
 
 function createMeasureRoot(widthPx: number): HTMLDivElement {
   const measureRoot = document.createElement('div');
-  measureRoot.className = 'pdf-export-root';
-  measureRoot.appendChild(createScopedExportStyles());
+  if (!isMobilePdfEnvironment()) {
+    measureRoot.className = 'pdf-export-root';
+    measureRoot.appendChild(createScopedExportStyles());
+  }
   measureRoot.style.position = 'fixed';
   measureRoot.style.left = '0';
   measureRoot.style.top = '0';
@@ -1636,7 +1686,7 @@ function paginateContentBlocks(
     const element = node as HTMLElement;
     // Every top-level report block must occupy the same printable width on
     // every page, including blocks that fit without being fragmented.
-    forceElementToFullRow(element);
+    if (!isMobilePdfEnvironment()) forceElementToFullRow(element);
     const pieces = paginateElementNode(
       element,
       measureRoot,
@@ -1845,6 +1895,9 @@ export async function exportElementToPdf(options: ExportPdfOptions): Promise<voi
       document.body.appendChild(page);
 
       try {
+        // Re-apply one-line metric rules after pagination/cloning, since those
+        // operations create fresh DOM fragments and may otherwise lose row styles.
+        keepRequestedLabelValuePairsOnOneLine(page);
         await waitForFonts();
         await waitForImages(page);
         await waitForLayout();
@@ -1861,7 +1914,7 @@ export async function exportElementToPdf(options: ExportPdfOptions): Promise<voi
       }
     }
 
-    downloadPdfBlob(pdf, fileName);
+    await downloadPdfBlob(pdf, fileName);
   } catch (error) {
     console.error('PDF export failed:', error);
 
