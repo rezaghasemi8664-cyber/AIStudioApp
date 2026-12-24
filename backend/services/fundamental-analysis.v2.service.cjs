@@ -131,8 +131,8 @@ function extractFilingPeriod(announcement) {
 
 function inferFilingScope(announcement) {
   const title = normalizeText(announcement?.title || announcement?.Title || '');
-  const consolidated = /تلفیقی|consolidated|\\bgroup\\b|مجموعه/.test(title);
-  const standalone = /جداگانه|مستقل|standalone|parent\\s*only/.test(title);
+  const consolidated = /تلفیقی|consolidated|\bgroup\b|مجموعه/.test(title);
+  const standalone = /جداگانه|مستقل|standalone|parent\s*only/.test(title);
   if (consolidated && standalone) return 'ambiguous';
   if (consolidated) return 'consolidated';
   if (standalone) return 'standalone';
