@@ -48,6 +48,15 @@ const PAGE_PADDING_Y = 16;
 const WIDE_BLOCK_NEGATIVE_X = 16;
 const WIDE_SECTION_GAP_PX = 14;
 
+// Preserve the original PDF-generation path on phones and tablets. The
+// typography and one-line layout fixes below target desktop PDF rendering.
+function isMobilePdfEnvironment(): boolean {
+  const userAgent = navigator.userAgent || '';
+  const mobileUserAgent = /Android|iPhone|iPad|iPod|IEMobile|Windows Phone/i.test(userAgent);
+  const touchTablet = navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 1024;
+  return mobileUserAgent || touchTablet;
+}
+
 function normalizeFileName(fileName: string): string {
   const trimmed = typeof fileName === 'string' ? fileName.trim() : '';
   if (!trimmed) return 'analysis-report.pdf';
@@ -529,6 +538,21 @@ function ensureKeyValueColGroup(
 function styleNumericCell(cell: HTMLElement, text: string): void {
   const normalizedLength = normalizeDigits(text).replace(/\s+/g, '').length;
 
+  // Keep the pre-PR549 numeric wrapping behavior on mobile.
+  if (isMobilePdfEnvironment()) {
+    if (normalizedLength >= VERY_LONG_NUMERIC_WRAP_THRESHOLD) {
+      cell.style.whiteSpace = 'normal';
+      cell.style.fontSize = '11px';
+      cell.innerHTML = '';
+      cell.textContent = addSoftBreaksToNumericText(text);
+      return;
+    }
+    if (normalizedLength >= LONG_NUMERIC_WRAP_THRESHOLD) {
+      cell.style.fontSize = '11.5px';
+    }
+    return;
+  }
+
   cell.dataset.pdfNumeric = 'true';
   cell.style.direction = 'ltr';
   cell.style.unicodeBidi = 'plaintext';
@@ -582,7 +606,7 @@ function forceElementToFullRow(el: HTMLElement): void {
   el.style.minWidth = '0';
   el.style.flex = '0 0 100%';
   el.style.alignSelf = 'stretch';
-  el.style.gridColumn = '1 / -1';
+  if (!isMobilePdfEnvironment()) el.style.gridColumn = '1 / -1';
   el.style.clear = 'both';
   el.style.marginLeft = '0';
   el.style.marginRight = '0';
@@ -917,6 +941,7 @@ function applyExportBlockStyles(el: HTMLElement): void {
 }
 
 function applyExportTextSizing(sourceRoot: HTMLElement, exportRoot: HTMLElement): void {
+  if (isMobilePdfEnvironment()) return;
   const selector = 'p, div, span, td, th, li, label, strong, small, h1, h2, h3, h4';
   const sourceNodes = [sourceRoot, ...Array.from(sourceRoot.querySelectorAll(selector))] as HTMLElement[];
   const exportNodes = [exportRoot, ...Array.from(exportRoot.querySelectorAll(selector))] as HTMLElement[];
@@ -957,6 +982,7 @@ const ONE_LINE_REPORT_LABELS = [
 ];
 
 function keepRequestedLabelValuePairsOnOneLine(root: HTMLElement): void {
+  if (isMobilePdfEnvironment()) return;
   const labels = ONE_LINE_REPORT_LABELS.map(normalizeSearchText);
   const elements = Array.from(root.querySelectorAll('*')) as HTMLElement[];
 
@@ -1139,8 +1165,10 @@ function prepareExportRoot(root: HTMLElement): void {
 
 function createMeasureRoot(widthPx: number): HTMLDivElement {
   const measureRoot = document.createElement('div');
-  measureRoot.className = 'pdf-export-root';
-  measureRoot.appendChild(createScopedExportStyles());
+  if (!isMobilePdfEnvironment()) {
+    measureRoot.className = 'pdf-export-root';
+    measureRoot.appendChild(createScopedExportStyles());
+  }
   measureRoot.style.position = 'fixed';
   measureRoot.style.left = '0';
   measureRoot.style.top = '0';
@@ -1639,7 +1667,7 @@ function paginateContentBlocks(
     const element = node as HTMLElement;
     // Every top-level report block must occupy the same printable width on
     // every page, including blocks that fit without being fragmented.
-    forceElementToFullRow(element);
+    if (!isMobilePdfEnvironment()) forceElementToFullRow(element);
     const pieces = paginateElementNode(
       element,
       measureRoot,
@@ -1767,7 +1795,7 @@ function addPageCanvasToPdf(pdf: jsPDF, canvas: HTMLCanvasElement, addNewPage: b
   );
 }
 
-async function downloadPdfBlob(pdf: jsPDF, fileName: string): Promise<void> {
+function downloadPdfBlob(pdf: jsPDF, fileName: string): void {
   const finalFileName = normalizeFileName(fileName);
   const blob = pdf.output('blob');
 
@@ -1775,47 +1803,25 @@ async function downloadPdfBlob(pdf: jsPDF, fileName: string): Promise<void> {
     throw new Error('فایل PDF تولیدشده خالی است.');
   }
 
-  const pdfBlob = blob.type === 'application/pdf'
-    ? blob
-    : new Blob([blob], { type: 'application/pdf' });
+  const pdfBlob =
+    blob.type === 'application/pdf'
+      ? blob
+      : new Blob([blob], { type: 'application/pdf' });
+
   const url = URL.createObjectURL(pdfBlob);
-
-  // Mobile browsers often ignore the anchor download attribute for Blob URLs.
-  // Prefer the native share sheet so the user can save the PDF to Files/Drive.
-  try {
-    const file = new File([pdfBlob], finalFileName, { type: 'application/pdf' });
-    const nav = navigator as Navigator & {
-      canShare?: (data: ShareData) => boolean;
-      share?: (data: ShareData) => Promise<void>;
-    };
-    if (typeof nav.share === 'function' && typeof nav.canShare === 'function' &&
-        nav.canShare({ files: [file] })) {
-      await nav.share({ files: [file], title: finalFileName });
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-      return;
-    }
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-      return;
-    }
-    console.warn('Native PDF share unavailable; falling back to browser download.', error);
-  }
-
   const link = document.createElement('a');
+
   link.href = url;
   link.download = finalFileName;
   link.type = 'application/pdf';
   link.rel = 'noopener noreferrer';
-  link.target = '_blank';
-  link.style.position = 'fixed';
-  link.style.left = '-10000px';
+  link.style.display = 'none';
+
   document.body.appendChild(link);
   link.click();
   link.remove();
 
-  // Keep the Blob URL alive long enough for mobile browsers to open/save it.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function exportElementToPdf(options: ExportPdfOptions): Promise<void> {
