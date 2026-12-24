@@ -31,6 +31,27 @@ describe('fundamental analysis excludes monthly activity from scoring document s
     expect(result).toMatchObject({ financialAnnouncementCount: 0, monthlyActivityAnnouncementCount: 1 });
   });
 
+  test('records the filing period end and duration from the statement title', async () => {
+    documentService.extractFinancialDataFromAnnouncement.mockResolvedValue({
+      available: true,
+      metrics: {
+        netProfit: { value: 100, scope: 'standalone' },
+        equity: { value: 1000, scope: 'standalone' }
+      }
+    });
+    const title = statementTitle + ' شش ماهه منتهی به 1405/06/31 (جداگانه)';
+    const result = await fundamentalAnalysis.analyzeAnnouncements({ announcements: [{
+      title, date_publish: '1405/07/20', link_excel: 'https://excel.codal.ir/period.xlsx'
+    }] });
+    expect(result.numericData.metrics.netProfit).toMatchObject({
+      filingDate: '1405/07/20',
+      filingTitle: title,
+      periodEnd: '1405/06/31',
+      periodMonths: 6,
+      periodDays: 183
+    });
+  });
+
   test('does not combine metrics from separate CODAL filings into a synthetic financial statement', async () => {
     documentService.extractFinancialDataFromAnnouncement.mockImplementation(async announcement => ({
       available: true,
