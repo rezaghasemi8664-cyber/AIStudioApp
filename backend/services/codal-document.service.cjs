@@ -7,6 +7,7 @@ const prisma = require('../config/prisma.cjs');
 const codalSnapshot = require('./codalSnapshot.service.cjs');
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
+const EXTRACTOR_VERSION = '2026-12-24-scope2';
 function envNumber(name,fallback,min,max){const v=Number(process.env[name]);return Number.isFinite(v)?Math.min(max,Math.max(min,v)):fallback;}
 function normalizeDigits(v){return String(v??'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));}
 function normalizeText(v){return normalizeDigits(v).replace(/[\u200c\u200f\u200e]/g,' ').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/ة/g,'ه').replace(/\s+/g,' ').trim();}
@@ -483,7 +484,7 @@ const financialDocumentFallbacks = new Map();
 
 async function persistFinancialDocumentResult(key, result) {
   const status = result.available && Object.keys(result.metrics || {}).length ? 'AVAILABLE' : 'UNAVAILABLE';
-  const metricsJson = JSON.stringify(result.metrics || {});
+  const metricsJson = JSON.stringify({ ...(result.metrics || {}), _extractorVersion: EXTRACTOR_VERSION });
   const sourceType = result.sourceType || null;
   const sourceUrl = result.url || null;
   const byteCount = Number(result.bytes || 0);
@@ -496,13 +497,18 @@ async function extractFinancialDataFromAnnouncement(announcement, { allowLiveFal
   const rows = await prisma.$queryRaw`SELECT Status, SourceType, SourceUrl, MetricsJson, ByteCount, ExtractedAt, LastError FROM dbo.CodalFinancialDocumentCache WHERE AnnouncementKey = ${key}`;
   const row = rows[0] || null;
   let metrics = {};
-  try { metrics = row && row.MetricsJson ? JSON.parse(row.MetricsJson) : {}; } catch (_) {}
+  let cachedExtractorVersion = null;
+  try {
+    metrics = row && row.MetricsJson ? JSON.parse(row.MetricsJson) : {};
+    cachedExtractorVersion = metrics && metrics._extractorVersion || null;
+    if (metrics && Object.prototype.hasOwnProperty.call(metrics, '_extractorVersion')) delete metrics._extractorVersion;
+  } catch (_) { metrics = {}; }
   // PDF text extraction can scramble CODAL table columns and produce plausible-looking but incorrect values.
   // When the announcement exposes its original Excel workbook, a PDF-derived cache entry is stale
   // and must be replaced from that structured source instead of being treated as complete.
   const hasExcelDocument = Boolean(announcement && String(announcement.link_excel || announcement.linkExcel || '').trim());
   const cachedPdfNeedsExcelRefresh = Boolean(row && String(row.SourceType || '').toLowerCase() === 'pdf-text' && hasExcelDocument);
-  const cachedAvailable = row && String(row.Status) === 'AVAILABLE' && hasUsableFinancialMetrics(metrics) && !cachedPdfNeedsExcelRefresh;
+  const cachedAvailable = row && String(row.Status) === 'AVAILABLE' && cachedExtractorVersion === EXTRACTOR_VERSION && hasUsableFinancialMetrics(metrics) && !cachedPdfNeedsExcelRefresh;
   if (cachedAvailable) {
     return {
       available: true, cached: true, pending: false,
@@ -520,7 +526,7 @@ async function extractFinancialDataFromAnnouncement(announcement, { allowLiveFal
   // CODAL when the same document is temporarily unavailable.
   const extractedAt = row && row.ExtractedAt ? new Date(row.ExtractedAt).getTime() : 0;
   const retryAfterMs = Math.max(5, Number(process.env.CODAL_DOCUMENT_FALLBACK_RETRY_MINUTES) || 30) * 60 * 1000;
-  const cachedMetricsInvalid = Boolean(row && String(row.Status) === 'AVAILABLE' && !hasUsableFinancialMetrics(metrics));
+  const cachedMetricsInvalid = Boolean(row && String(row.Status) === 'AVAILABLE' && (cachedExtractorVersion !== EXTRACTOR_VERSION || !hasUsableFinancialMetrics(metrics)));
   if (!cachedPdfNeedsExcelRefresh && !cachedMetricsInvalid && row && extractedAt && Date.now() - extractedAt < retryAfterMs) {
     return {
       available: false, cached: true, pending: false,
@@ -583,7 +589,7 @@ async function refreshFinancialDocumentCache({ limit = 25, reason = 'manual' } =
   try {
   const max = Math.max(1, Math.min(50, Number(limit) || 25));
   const rows = await prisma.$queryRawUnsafe(
-    "SELECT TOP (" + max + ") a.AnnouncementKey, a.PayloadJson FROM dbo.CodalSnapshotAnnouncement a INNER JOIN dbo.CodalSnapshotState s ON s.StateId = 1 AND s.ActiveSnapshotId = a.SnapshotId LEFT JOIN dbo.CodalFinancialDocumentCache c ON c.AnnouncementKey = a.AnnouncementKey WHERE (a.Category = '1' OR JSON_VALUE(a.PayloadJson, '$.category') = '1' OR a.Title LIKE N'%صورت%' OR a.Title LIKE N'%ترازنامه%' OR a.Title LIKE N'%سود و زیان%' OR a.Title LIKE N'%فعالیت ماهانه%' OR a.Title LIKE N'%گزارش مالی%' OR a.Title LIKE N'%پیش‌بینی سود%' OR a.Title LIKE N'%پیش بینی سود%') AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkAttachment'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkPdf'), '') IS NOT NULL) AND (c.AnnouncementKey IS NULL OR (c.Status = 'UNAVAILABLE' AND c.ExtractedAt < DATEADD(day, -7, SYSUTCDATETIME())) OR (c.SourceType = 'pdf-text' AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link_excel'), '') IS NOT NULL))) ORDER BY CASE WHEN NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL THEN 0 ELSE 1 END, a.PublishedAt DESC"
+    "SELECT TOP (" + max + ") a.AnnouncementKey, a.PayloadJson FROM dbo.CodalSnapshotAnnouncement a INNER JOIN dbo.CodalSnapshotState s ON s.StateId = 1 AND s.ActiveSnapshotId = a.SnapshotId LEFT JOIN dbo.CodalFinancialDocumentCache c ON c.AnnouncementKey = a.AnnouncementKey WHERE (a.Category = '1' OR JSON_VALUE(a.PayloadJson, '$.category') = '1' OR a.Title LIKE N'%صورت%' OR a.Title LIKE N'%ترازنامه%' OR a.Title LIKE N'%سود و زیان%' OR a.Title LIKE N'%فعالیت ماهانه%' OR a.Title LIKE N'%گزارش مالی%' OR a.Title LIKE N'%پیش‌بینی سود%' OR a.Title LIKE N'%پیش بینی سود%') AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkAttachment'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.linkPdf'), '') IS NOT NULL) AND (c.AnnouncementKey IS NULL OR (c.Status = 'UNAVAILABLE' AND c.ExtractedAt < DATEADD(day, -7, SYSUTCDATETIME())) OR (c.SourceType = 'pdf-text' AND (NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL OR NULLIF(JSON_VALUE(a.PayloadJson, '$.link_excel'), '') IS NOT NULL)) OR (c.Status = 'AVAILABLE' AND ISNULL(JSON_VALUE(c.MetricsJson, '$._extractorVersion'), '') <> '2026-12-24-scope2')) ORDER BY CASE WHEN NULLIF(JSON_VALUE(a.PayloadJson, '$.linkExcel'), '') IS NOT NULL THEN 0 ELSE 1 END, a.PublishedAt DESC"
   );
   let processed = 0, available = 0, unavailable = 0;
   for (const row of rows) {
