@@ -1,0 +1,151 @@
+/* Roniya premium equity-analysis presentation layer.
+   Intentionally presentation-only: no data, scoring, API, cache or analysis logic. */
+.stock-analysis-page {
+  --sap-emerald: #19b889;
+  --sap-emerald-soft: rgba(25,184,137,.13);
+  --sap-gold: #d7ad62;
+  --sap-ink: #071713;
+  --sap-panel: #0c211b;
+  --sap-border: rgba(141,190,169,.2);
+  position: relative;
+  isolation: isolate;
+  color: var(--color-text-primary);
+}
+.stock-analysis-page > .flex.flex-wrap.gap-2 {
+  padding: 7px;
+  border: 1px solid var(--sap-border);
+  border-radius: 18px;
+  background: linear-gradient(110deg,rgba(8,28,22,.96),rgba(15,38,31,.91));
+  box-shadow: 0 14px 36px -28px rgba(0,0,0,.7), inset 0 1px rgba(255,255,255,.06);
+}
+.stock-analysis-page > .flex.flex-wrap.gap-2 > button {
+  border-color: transparent !important;
+  color: #b9d1c7 !important;
+  transition: background .22s ease, color .22s ease, box-shadow .22s ease, transform .22s ease;
+}
+.stock-analysis-page > .flex.flex-wrap.gap-2 > button:hover {
+  color: #fff !important;
+  background: rgba(34,184,137,.12) !important;
+  transform: translateY(-1px);
+}
+.stock-analysis-page > .flex.flex-wrap.gap-2 > button[class*="bg-blue-50"],
+.stock-analysis-page > .flex.flex-wrap.gap-2 > button[class*="bg-blue-600"] {
+  color: #f5fff9 !important;
+  border-color: rgba(215,173,98,.45) !important;
+  background: linear-gradient(135deg,#145b43,#12382d) !important;
+  box-shadow: 0 5px 18px rgba(13,111,76,.22), inset 0 1px rgba(255,255,255,.1);
+}
+.stock-analysis-page .stock-analysis-result {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(12px,2vw,24px);
+  border: 1px solid rgba(126,177,153,.22);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 92% 0%,rgba(28,153,111,.13),transparent 34%),
+    radial-gradient(ellipse at 0% 38%,rgba(215,173,98,.07),transparent 30%),
+    linear-gradient(145deg,#091a15 0%,#0d211a 52%,#0a1915 100%);
+  box-shadow: 0 24px 65px -42px rgba(0,0,0,.8), inset 0 1px rgba(255,255,255,.055);
+  color: #e7f2ec;
+}
+.stock-analysis-page .stock-analysis-result::before {
+  content: "RONIYA  /  EQUITY INTELLIGENCE";
+  display: block;
+  margin: 0 0 16px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid rgba(215,173,98,.23);
+  color: #d8b979;
+  font: 800 10px/1.5 ui-sans-serif,system-ui,sans-serif;
+  letter-spacing: .19em;
+  text-align: left;
+}
+.stock-analysis-page .stock-analysis-result::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  right: 12%;
+  width: 34%;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,#d7ad62,transparent);
+  opacity: .8;
+  animation: sap-signal 5s ease-in-out infinite;
+  pointer-events: none;
+}
+.stock-analysis-page .stock-analysis-result > * { position: relative; z-index: 1; }
+.stock-analysis-page .stock-analysis-result > .grid:first-of-type > * {
+  min-width: 0;
+  border: 1px solid rgba(143,190,168,.2) !important;
+  border-radius: 17px !important;
+  background: linear-gradient(145deg,rgba(24,58,45,.94),rgba(12,34,27,.96)) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.055), 0 12px 28px -24px #000;
+  transition: transform .24s ease,border-color .24s ease,box-shadow .24s ease;
+}
+.stock-analysis-page .stock-analysis-result > .grid:first-of-type > *:hover {
+  transform: translateY(-3px);
+  border-color: rgba(215,173,98,.48) !important;
+  box-shadow: 0 14px 30px -23px rgba(25,184,137,.55), inset 0 1px rgba(255,255,255,.08);
+}
+.stock-analysis-page .stock-analysis-result .rounded-2xl,
+.stock-analysis-page .stock-analysis-result .rounded-xl {
+  border-color: rgba(139,181,160,.2) !important;
+}
+.stock-analysis-page .stock-analysis-result .bg-white,
+.stock-analysis-page .stock-analysis-result .bg-slate-50,
+.stock-analysis-page .stock-analysis-result .bg-amber-50,
+.stock-analysis-page .stock-analysis-result .bg-rose-50,
+.stock-analysis-page .stock-analysis-result .bg-emerald-50,
+.stock-analysis-page .stock-analysis-result .bg-violet-50,
+.stock-analysis-page .stock-analysis-result .bg-blue-50 {
+  background: linear-gradient(145deg,rgba(20,48,38,.96),rgba(12,31,25,.96)) !important;
+}
+.stock-analysis-page .stock-analysis-result [class*="text-slate-900"],
+.stock-analysis-page .stock-analysis-result [class*="text-slate-800"],
+.stock-analysis-page .stock-analysis-result [class*="text-slate-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-gray-900"] { color: #e2eee7 !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-slate-600"],
+.stock-analysis-page .stock-analysis-result [class*="text-slate-500"],
+.stock-analysis-page .stock-analysis-result [class*="text-gray-500"] { color: #a7beb2 !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-blue-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-blue-800"],
+.stock-analysis-page .stock-analysis-result [class*="text-indigo-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-indigo-800"],
+.stock-analysis-page .stock-analysis-result [class*="text-violet-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-violet-800"] { color: #a8c9ff !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-cyan-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-cyan-800"] { color: #83e4e6 !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-emerald-800"],
+.stock-analysis-page .stock-analysis-result [class*="text-emerald-900"] { color: #72dfb3 !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-rose-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-rose-800"] { color: #ff9a9a !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-amber-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-amber-800"] { color: #e9c47f !important; }
+.stock-analysis-page .stock-analysis-result svg { max-width: 100%; }
+.stock-analysis-page .stock-analysis-result .overflow-x-auto {
+  scrollbar-color: rgba(25,184,137,.55) rgba(255,255,255,.06);
+}
+.stock-analysis-page .stock-analysis-result button {
+  transition: border-color .2s ease,background .2s ease,transform .2s ease;
+}
+.stock-analysis-page .stock-analysis-result button:hover { border-color: rgba(215,173,98,.48) !important; }
+.stock-analysis-page .stock-analysis-result .shadow-sm,
+.stock-analysis-page .stock-analysis-result .shadow-md {
+  box-shadow: 0 12px 30px -25px rgba(0,0,0,.85),inset 0 1px rgba(255,255,255,.035) !important;
+}
+.stock-analysis-page .stock-analysis-result .border-dashed { border-style: dashed !important; }
+.stock-analysis-page .stock-analysis-result .stock-analysis-report { min-width: 0; }
+@keyframes sap-signal {
+  0%,100% { transform: translateX(18%); opacity: .25; }
+  50% { transform: translateX(-85%); opacity: .9; }
+}
+@media (max-width: 640px) {
+  .stock-analysis-page .stock-analysis-result { padding: 11px; border-radius: 19px; }
+  .stock-analysis-page .stock-analysis-result::before { margin-bottom: 11px; font-size: 9px; }
+  .stock-analysis-page > .flex.flex-wrap.gap-2 { border-radius: 14px; }
+  .stock-analysis-page .stock-analysis-result > .grid:first-of-type > *:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stock-analysis-page .stock-analysis-result::after { animation: none; }
+  .stock-analysis-page .stock-analysis-result *,
+  .stock-analysis-page > .flex.flex-wrap.gap-2 > button { transition: none !important; }
+}
