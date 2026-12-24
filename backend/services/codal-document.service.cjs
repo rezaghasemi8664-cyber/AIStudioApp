@@ -289,7 +289,7 @@ function findMetricValues(sheets){
   const comparisonPeriodHints=['دوره مشابه','سال مالی مشابه','دوره قبل','سال قبل','سال مالی قبل','comparative','prior period','previous year'];
   const scopeHints=[
     {key:'consolidated',patterns:['تلفیقی','صورتهای مالی تلفیقی','صورت مالی تلفیقی','consolidated']},
-    {key:'standalone',patterns:['شرکت اصلی','جداگانه','صورتهای مالی جداگانه','صورت مالی جداگانه','parent only','standalone']}
+    {key:'standalone',patterns:['صورتهای مالی جداگانه','صورت مالی جداگانه','جداگانه','parent only','standalone']}
   ];
   const columnHintScore=(rows,rowIndex,columnIndex)=>{
     let score=0;
