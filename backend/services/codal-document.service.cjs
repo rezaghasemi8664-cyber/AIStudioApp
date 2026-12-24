@@ -355,7 +355,8 @@ function findMetricValues(sheets){
       blocks.push(parseBlock(sheet,rows.slice(from,to),(sheet.name||'sheet')+':'+(from+1)+'-'+to,identifyScope(rows,from,to)));
     }
     blocks.sort((a,b)=>b.coverage-a.coverage||b.confidence-a.confidence);
-    if(blocks.length>1&&blocks[0].coverage===blocks[1].coverage&&Math.abs(blocks[0].confidence-blocks[1].confidence)<8)sheetSelections.push({ambiguous:true,blocks:blocks.slice(0,2)});
+    const topTwoHaveConflictingExplicitScopes=blocks.length>1&&['standalone','consolidated'].includes(blocks[0].scope)&&['standalone','consolidated'].includes(blocks[1].scope)&&blocks[0].scope!==blocks[1].scope;
+    if(topTwoHaveConflictingExplicitScopes&&blocks[0].coverage===blocks[1].coverage&&Math.abs(blocks[0].confidence-blocks[1].confidence)<8)sheetSelections.push({ambiguous:true,blocks:blocks.slice(0,2)});
     else sheetSelections.push({ambiguous:false,selected:blocks[0]});
   }
   const selectedSheets=sheetSelections.filter(x=>x.selected),scopeCounts={};
