@@ -258,7 +258,7 @@ function numericCandidates(cells,start,direction){
     const value=parseNumber(raw);
     if(value===null)continue;
     const compact=normalizeDigits(raw).replace(/[٬،,\s]/g,'');
-    const isYear=/^[-+]?(?:1[0-5]\d{2}|19\d{2}|20\d{2}|21\d{2})$/.test(compact);
+    const isYear=/(?:سال|year)/i.test(raw)||/^\d{4}[/-]\d{1,2}(?:[/-]\d{1,2})?$/.test(compact);
     const isSmallPeriod=/^[-+]?\d{1,2}$/.test(compact)&&Math.abs(value)<=12;
     let score=100-distance*8;
     if(isYear)score-=80;
