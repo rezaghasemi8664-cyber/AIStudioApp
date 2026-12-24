@@ -107,19 +107,19 @@ function classifyAnnouncement(announcement) {
 
 function extractFilingPeriod(announcement) {
   const title = normalizeText(announcement?.title || announcement?.Title || '');
-  const durationMatch = title.match(/(\\d{1,2})\\s*ماهه/);
+  const durationMatch = title.match(/(\d{1,2})\s*ماهه/);
   const wordDurations = [
-    { pattern: /دوازده\\s*ماهه|یک\\s*ساله|سالانه/, months: 12 },
-    { pattern: /نه\\s*ماهه/, months: 9 },
-    { pattern: /شش\\s*ماهه/, months: 6 },
-    { pattern: /سه\\s*ماهه/, months: 3 },
+    { pattern: /دوازده\s*ماهه|یک\s*ساله|سالانه/, months: 12 },
+    { pattern: /نه\s*ماهه/, months: 9 },
+    { pattern: /شش\s*ماهه/, months: 6 },
+    { pattern: /سه\s*ماهه/, months: 3 },
   ];
   let periodMonths = durationMatch ? Number(durationMatch[1]) : null;
   if (!periodMonths) {
     const matched = wordDurations.find(item => item.pattern.test(title));
     periodMonths = matched ? matched.months : null;
   }
-  const endMatch = title.match(/(?:منتهی\\s*به|پایان\\s*دوره)\\s*(\\d{4}[/-]\\d{1,2}[/-]\\d{1,2})/);
+  const endMatch = title.match(/(?:منتهی\s*به|پایان\s*دوره)\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2})/);
   return {
     periodMonths: periodMonths && periodMonths >= 1 && periodMonths <= 12 ? periodMonths : null,
     periodDays: periodMonths && periodMonths >= 1 && periodMonths <= 12
