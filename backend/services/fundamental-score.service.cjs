@@ -152,6 +152,8 @@ function calculateFundamentalScore(metrics) {
   const assets = numberOrNull(metrics?.assets?.value);
   const liabilities = numberOrNull(metrics?.liabilities?.value);
   const equity = numberOrNull(metrics?.equity?.value);
+  const averageEquity = numberOrNull(metrics?.equity?.averageValue);
+  const periodDays = numberOrNull(metrics?.netProfit?.periodDays);
   const eps = numberOrNull(metrics?.eps?.value);
   const dataQuality = assessFundamentalDataQuality(metrics);
   const components = [];
@@ -207,13 +209,15 @@ function calculateFundamentalScore(metrics) {
     ]), 20, ratio, 'به‌عنوان معیار جایگزین اهرم مالی.');
   }
 
-  if (equity > 0 && netProfit != null) {
-    const roe = netProfit / equity;
-    add('roe', 'بازده حقوق مالکانه', bandScore(roe, [
+  // A defensible annualized ROE needs average equity and the reporting
+  // period duration. End-of-period equity alone is not a valid substitute.
+  if (averageEquity > 0 && netProfit != null && periodDays > 0) {
+    const roe = (netProfit / averageEquity) * (365 / periodDays);
+    add('roe', 'بازده سالانه حقوق مالکانه', bandScore(roe, [
       { when: v => v >= 0.30, score: 20 }, { when: v => v >= 0.20, score: 16 },
       { when: v => v >= 0.10, score: 12 }, { when: v => v >= 0, score: 7 },
       { when: v => v >= -0.10, score: 3 }, { when: () => true, score: 0 },
-    ]), 20, roe, 'بر اساس سود خالص و حقوق مالکانه واقعی.');
+    ]), 20, roe, 'بر اساس سود سالانه‌شده و میانگین حقوق مالکانه دوره.');
   }
 
   if (eps != null) {
