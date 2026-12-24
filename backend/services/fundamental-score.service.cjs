@@ -1,46 +1,3 @@
-'use strict';
-
-function numberOrNull(value) {
-  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-function bandScore(value, bands) {
-  if (value == null) return null;
-  for (const band of bands) {
-    if (band.when(value)) return band.score;
-  }
-  return null;
-}
-
-function buildFundamentalReason(components, score) {
-  const details = components.map(item => {
-    if (item.key === 'eps') {
-      const sourceText = item.source ? ` منبع داده Codal: ${item.source}.` : '';
-      return `${item.label}: ${item.value} ریال، امتیاز ${item.score} از ${item.max}. ${item.reason}${sourceText}`;
-    }
-
-    const percent = Number(item.value);
-    const valueText = Number.isFinite(percent)
-      ? `${(percent * 100).toFixed(2)}٪`
-      : 'نامشخص';
-
-    return `${item.label}: ${valueText}، امتیاز ${item.score} از ${item.max}. ${item.reason}`;
-  });
-
-  return `امتیاز بنیادی ${score} از ۱۰۰ محاسبه شد. ${details.join(' ')}`;
-}
-
-const MIN_FUNDAMENTAL_SCORE_COVERAGE = 0.6;
-const EXPECTED_SCORE_COMPONENTS = 5;
-const NEUTRAL_MISSING_COMPONENT_SCORE = 10;
-
-// Conservative plausibility bounds are used as extraction/data-quality guards,
-// not as claims that every company must operate inside these profitability bands.
-const MAX_ABSOLUTE_PROFIT_MARGIN = 1;
-const MAX_ABSOLUTE_ROE = 2;
-
 function assessFundamentalDataQuality(metrics) {
   const revenue = numberOrNull(metrics?.revenue?.value);
   const operatingProfit = numberOrNull(metrics?.operatingProfit?.value);
@@ -48,6 +5,8 @@ function assessFundamentalDataQuality(metrics) {
   const assets = numberOrNull(metrics?.assets?.value);
   const liabilities = numberOrNull(metrics?.liabilities?.value);
   const equity = numberOrNull(metrics?.equity?.value);
+  const averageEquity = numberOrNull(metrics?.equity?.averageValue);
+  const periodDays = numberOrNull(metrics?.netProfit?.periodDays);
   const errors = [];
   const warnings = [];
 
@@ -126,8 +85,8 @@ function assessFundamentalDataQuality(metrics) {
     });
   }
 
-  if (equity > 0 && netProfit != null) {
-    const roe = netProfit / equity;
+  if (averageEquity > 0 && netProfit != null && periodDays > 0) {
+    const roe = (netProfit / averageEquity) * (365 / periodDays);
     if (!Number.isFinite(roe) || Math.abs(roe) > MAX_ABSOLUTE_ROE) {
       errors.push({
         code: 'ROE_OUT_OF_RANGE',
