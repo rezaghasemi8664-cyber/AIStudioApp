@@ -677,3 +677,49 @@
     display: none;
   }
 }
+
+
+/* Light-theme readability for radar freshness and independent opportunity groups. */
+html:not(.dark) .hidden-opportunities-radar .hor-section-heading p {
+  color: #334155 !important;
+  opacity: 1 !important;
+  font-weight: 650;
+}
+html:not(.dark) .hidden-opportunities-radar .hor-section-heading__badge {
+  color: #334155 !important;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+html:not(.dark) .hidden-opportunities-radar .hor-hero__meta,
+html:not(.dark) .hidden-opportunities-radar .hor-hero__principle small {
+  color: #e2e8f0 !important;
+  opacity: 1 !important;
+}
+html:not(.dark) .hidden-opportunities-radar .hor-panel__eyebrow,
+html:not(.dark) .hidden-opportunities-radar .hor-panel__state,
+html:not(.dark) .hidden-opportunities-radar .hor-panel__heading p,
+html:not(.dark) .hidden-opportunities-radar .hor-panel__footer,
+html:not(.dark) .hidden-opportunities-radar .hor-empty__copy span,
+html:not(.dark) .hidden-opportunities-radar .hor-opportunity-card__identity span,
+html:not(.dark) .hidden-opportunities-radar .hor-opportunity-card__metrics small,
+html:not(.dark) .hidden-opportunities-radar .hor-opportunity-card__detail-grid ul,
+html:not(.dark) .hidden-opportunities-radar .hor-opportunity-card__detail-grid p,
+html:not(.dark) .hidden-opportunities-radar .hor-invalidation,
+html:not(.dark) .hidden-opportunities-radar .hor-card-timestamp,
+html:not(.dark) .hidden-opportunities-radar .hor-coverage small,
+html:not(.dark) .hidden-opportunities-radar .hor-status span,
+html:not(.dark) .hidden-opportunities-radar .hor-note p {
+  color: #d5e0d9 !important;
+  opacity: 1 !important;
+}
+html:not(.dark) .hidden-opportunities-radar .hor-panel__count {
+  color: #f0d9a6 !important;
+  opacity: 1 !important;
+}
+html:not(.dark) .hidden-opportunities-radar .hor-status--warning span {
+  color: #f1e4c5 !important;
+  opacity: 1 !important;
+}
+html:not(.dark) .hidden-opportunities-radar .hor-live {
+  color: #b7f3d4 !important;
+}
