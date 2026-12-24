@@ -1105,7 +1105,10 @@ async function analyzeStock(params = {}) {
     scoreCoverage: 0,
     reason: 'برای محاسبه امتیاز بنیادی، داده عددی معتبر از صورت‌های مالی CODAL در دسترس نیست.'
   };
-  const fundamentalScore = num(fundamental.score);
+  // Preserve an unavailable score as null; Number(null) would incorrectly become 0.
+  const fundamentalScore = fundamental.score === null || fundamental.score === undefined
+    ? null
+    : num(fundamental.score);
   const fundamentalReason = String(
     fundamental.reason ||
     'برای محاسبه امتیاز بنیادی، داده عددی معتبر از صورت‌های مالی CODAL در دسترس نیست.'
