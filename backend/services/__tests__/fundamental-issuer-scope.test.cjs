@@ -9,10 +9,10 @@ jest.mock('../codal-document.service.cjs', () => ({
       sourceType: 'test',
       url: announcement.link_excel,
       metrics: {
-        eps: { value: eps, confidence: 1, label: 'EPS' },
-        netProfit: { value: 100, confidence: 1, label: 'Net profit' },
-        revenue: { value: 500, confidence: 1, label: 'Revenue' },
-        assets: { value: 900, confidence: 1, label: 'Assets' }
+        eps: { value: eps, confidence: 1, label: 'EPS', scope: 'standalone' },
+        netProfit: { value: 100, confidence: 1, label: 'Net profit', scope: 'standalone' },
+        revenue: { value: 500, confidence: 1, label: 'Revenue', scope: 'standalone' },
+        assets: { value: 900, confidence: 1, label: 'Assets', scope: 'standalone' }
       }
     };
   })
