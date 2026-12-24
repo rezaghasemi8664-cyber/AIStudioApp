@@ -154,6 +154,8 @@ function calculateFundamentalScore(metrics) {
   const equity = numberOrNull(metrics?.equity?.value);
   const averageEquity = numberOrNull(metrics?.equity?.averageValue);
   const periodDays = numberOrNull(metrics?.netProfit?.periodDays);
+  const averageEquity = numberOrNull(metrics?.equity?.averageValue);
+  const periodDays = numberOrNull(metrics?.netProfit?.periodDays);
   const eps = numberOrNull(metrics?.eps?.value);
   const dataQuality = assessFundamentalDataQuality(metrics);
   const components = [];
