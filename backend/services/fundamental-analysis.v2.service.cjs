@@ -115,6 +115,14 @@ function aggregateNumericMetrics(documents) {
   const candidates = (Array.isArray(documents) ? documents : [])
     .map((document, documentIndex) => {
       const metrics = {};
+      const filingDate = document?.announcement?.datePublish ||
+        document?.announcement?.date_publish ||
+        document?.announcement?.dateSend ||
+        document?.announcement?.date_send ||
+        document?.announcement?.dateTitle ||
+        document?.announcement?.date_title || null;
+      const filingTitle = document?.announcement?.title ||
+        document?.announcement?.Title || null;
       for (const [key, value] of Object.entries(document?.metrics || {})) {
         if (!value || !Number.isFinite(Number(value.value))) continue;
         metrics[key] = {
@@ -122,11 +130,19 @@ function aggregateNumericMetrics(documents) {
           sourceUrl: document.url,
           sourceType: document.sourceType,
           sourceDocumentIndex: documentIndex,
+          filingDate,
+          filingTitle,
         };
       }
-      return { metrics, quality: numericDataQuality(metrics) };
+      // Never score a filing whose metrics have mixed, ambiguous, or missing
+      // standalone/consolidated scope. A plausible-looking mixed dataset is
+      // more dangerous than an explicit "insufficient data" result.
+      const scopes = new Set(Object.values(metrics).map(metric => metric.scope));
+      const explicitScope = scopes.size === 1 &&
+        ['standalone', 'consolidated'].includes([...scopes][0]);
+      return { metrics, explicitScope, quality: numericDataQuality(metrics) };
     })
-    .filter(item => Object.keys(item.metrics).length > 0);
+    .filter(item => Object.keys(item.metrics).length > 0 && item.explicitScope);
   const selected = candidates.find(item => item.quality.sufficientForScoring) || candidates[0];
   return selected ? selected.metrics : {};
 }
