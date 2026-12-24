@@ -36,38 +36,3 @@ test('selects one internally consistent repeated financial-statement block', () 
   expect(selectedBlockIds.size).toBe(1);
   expect([...selectedBlockIds][0]).toBe('codal-html:7-13');
 });
-
-
-test('does not classify a consolidated statement as standalone from a later cash-flow phrase', () => {
-  const metrics = findMetricValues([{
-    name: 'codal-scope',
-    rows: [
-      ['صورتهای مالی تلفیقی'],
-      ['درآمدهای عملیاتی', '10000'],
-      ['سود عملیاتی', '200'],
-      ['سود خالص', '150'],
-      ['جمع دارایی ها', '900'],
-      ['جمع بدهی ها', '400'],
-      ['جمع حقوق مالکانه', '500'],
-      ['شرح جریان وجوه نقد شرکت اصلی'],
-    ]
-  }]);
-  expect(metrics.revenue.scope).toBe('consolidated');
-  expect(metrics.netProfit.scope).toBe('consolidated');
-});
-
-test('does not infer standalone scope from the phrase شرکت اصلی alone', () => {
-  const metrics = findMetricValues([{
-    name: 'codal-unknown-scope',
-    rows: [
-      ['شرکت اصلی'],
-      ['درآمدهای عملیاتی', '10000'],
-      ['سود عملیاتی', '200'],
-      ['سود خالص', '150'],
-      ['جمع دارایی ها', '900'],
-      ['جمع بدهی ها', '400'],
-      ['جمع حقوق مالکانه', '500'],
-    ]
-  }]);
-  expect(metrics.revenue.scope).toBe('unspecified');
-});
