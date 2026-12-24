@@ -105,90 +105,32 @@ function classifyAnnouncement(announcement) {
   };
 }
 
-function extractFilingPeriod(announcement) {
-  const title = normalizeText(announcement?.title || announcement?.Title || '');
-  const durationMatch = title.match(/(\d{1,2})\s*ماهه/);
-  const wordDurations = [
-    { pattern: /دوازده\s*ماهه|یک\s*ساله|سالانه/, months: 12 },
-    { pattern: /نه\s*ماهه/, months: 9 },
-    { pattern: /شش\s*ماهه/, months: 6 },
-    { pattern: /سه\s*ماهه/, months: 3 },
-  ];
-  let periodMonths = durationMatch ? Number(durationMatch[1]) : null;
-  if (!periodMonths) {
-    const matched = wordDurations.find(item => item.pattern.test(title));
-    periodMonths = matched ? matched.months : null;
-  }
-  const endMatch = title.match(/(?:منتهی\s*به|پایان\s*دوره)\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2})/);
-  return {
-    periodMonths: periodMonths && periodMonths >= 1 && periodMonths <= 12 ? periodMonths : null,
-    periodDays: periodMonths && periodMonths >= 1 && periodMonths <= 12
-      ? Math.round(periodMonths * 365 / 12)
-      : null,
-    periodEnd: endMatch ? endMatch[1] : null,
-  };
-}
-
-function inferFilingScope(announcement) {
-  const title = normalizeText(announcement?.title || announcement?.Title || '');
-  const consolidated = /تلفیقی|consolidated|\bgroup\b|مجموعه/.test(title);
-  const standalone = /جداگانه|مستقل|standalone|parent\s*only/.test(title);
-  if (consolidated && standalone) return 'ambiguous';
-  if (consolidated) return 'consolidated';
-  if (standalone) return 'standalone';
-  return 'unspecified';
-}
-
 function aggregateNumericMetrics(documents) {
-  // Select one filing and preserve its reporting period and statement scope.
+  // Financial statements for the same issuer can be standalone, consolidated,
+  // or cover different reporting periods. Combining individual metrics from
+  // several filings creates a synthetic balance sheet (and can pair EPS from
+  // one period with revenue/profit from another). Select one complete filing.
+  // Documents arrive newest-first; use the first filing with valid scoring
+  // coverage, falling back to the first non-empty eligible filing.
   const candidates = (Array.isArray(documents) ? documents : [])
     .map((document, documentIndex) => {
       const metrics = {};
-      const filingDate = document?.announcement?.datePublish ||
-        document?.announcement?.date_publish ||
-        document?.announcement?.dateSend ||
-        document?.announcement?.date_send ||
-        document?.announcement?.dateTitle ||
-        document?.announcement?.date_title || null;
-      const filingTitle = document?.announcement?.title ||
-        document?.announcement?.Title || null;
-      const filingPeriod = extractFilingPeriod(document?.announcement);
-      const titleScope = inferFilingScope(document?.announcement);
       for (const [key, value] of Object.entries(document?.metrics || {})) {
         if (!value || !Number.isFinite(Number(value.value))) continue;
-        const extractedScope = value.scope || 'unspecified';
-        // Use the announcement title only if the statement parser did not
-        // identify scope. Never overwrite an explicit or ambiguous header.
-        const resolvedScope = extractedScope === 'unspecified' && titleScope !== 'unspecified'
-          ? titleScope
-          : extractedScope;
         metrics[key] = {
           ...value,
-          scope: resolvedScope,
-          scopeSource: extractedScope === 'unspecified' && titleScope !== 'unspecified'
-            ? 'filing-title'
-            : (value.scopeSource || 'statement-header'),
           sourceUrl: document.url,
           sourceType: document.sourceType,
           sourceDocumentIndex: documentIndex,
-          filingDate,
-          filingTitle,
-          periodEnd: filingPeriod.periodEnd,
-          periodMonths: filingPeriod.periodMonths,
-          ...(key === 'netProfit' && filingPeriod.periodDays
-            ? { periodDays: filingPeriod.periodDays }
-            : {}),
         };
       }
-      const scopes = new Set(Object.values(metrics).map(metric => metric.scope));
-      const explicitScope = scopes.size === 1 &&
-        ['standalone', 'consolidated'].includes([...scopes][0]);
-      return { metrics, explicitScope, quality: numericDataQuality(metrics) };
+      return { metrics, quality: numericDataQuality(metrics) };
     })
-    .filter(item => Object.keys(item.metrics).length > 0 && item.explicitScope);
+    .filter(item => Object.keys(item.metrics).length > 0);
   const selected = candidates.find(item => item.quality.sufficientForScoring) || candidates[0];
   return selected ? selected.metrics : {};
 }
+
 function numericDataQuality(metrics) {
   const core = ['revenue', 'operatingProfit', 'netProfit', 'assets', 'liabilities', 'equity', 'eps'];
   const coreMetricCount = core.filter((key) => {
@@ -201,8 +143,8 @@ function numericDataQuality(metrics) {
     extractedMetricCount: Object.keys(metrics).length,
     coreMetricCount,
     sufficientForScoring: coreMetricCount >= 4 && validation.valid,
-    valid: validation.valid && Object.keys(metrics || {}).length > 0,
-    errors: Object.keys(metrics || {}).length > 0 ? validation.errors : [{ code: 'NO_FINANCIAL_METRICS', message: 'هیچ شاخص مالی قابل استفاده‌ای از صورت مالی تأیید نشد.' }],
+    valid: validation.valid,
+    errors: validation.errors,
     warnings: validation.warnings,
   };
 }
@@ -309,7 +251,7 @@ async function analyzeAnnouncements(input) {
     scoreStatus: scoreReady ? 'calculated' : calculatedScore.status,
     scoreCoverage: calculatedScore.coverage,
     scoreComponents: calculatedScore.components,
-    dataQuality: { ...(calculatedScore.dataQuality || {}), valid: quality.valid, errors: quality.errors, warnings: quality.warnings },
+    dataQuality: calculatedScore.dataQuality || { valid: quality.valid, errors: quality.errors, warnings: quality.warnings },
     reason: scoreReady
       ? `تحلیل بنیادی بر اساس اطلاعات واقعی Codal: از ${announcements.length} اطلاعیه Codal، ${documents.filter((item) => item.available).length} فایل مالی قابل استخراج استفاده شد و ${quality.extractedMetricCount} شاخص عددی استخراج شد. ${calculatedScore.reason}`
       : quality.sufficientForScoring
@@ -320,4 +262,4 @@ async function analyzeAnnouncements(input) {
   };
 }
 
-module.exports = { classifyAnnouncement, analyzeAnnouncements, isScoringFinancialStatement, isIssuerScopeValid, aggregateNumericMetrics, inferFilingScope };
+module.exports = { classifyAnnouncement, analyzeAnnouncements, isScoringFinancialStatement, isIssuerScopeValid };
