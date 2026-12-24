@@ -230,6 +230,7 @@ function cloneNodeForExport(node: HTMLElement): HTMLElement {
   syncFormValues(node, clone);
   syncCanvasContents(node, clone);
   applyExportTextSizing(node, clone);
+  keepRequestedLabelValuePairsOnOneLine(clone);
   return clone;
 }
 
@@ -545,16 +546,17 @@ function styleNumericCell(cell: HTMLElement, text: string): void {
   cell.style.maxHeight = 'none';
   cell.style.minWidth = '0';
 
-  if (normalizedLength >= VERY_LONG_NUMERIC_WRAP_THRESHOLD) {
-    cell.style.whiteSpace = 'normal';
-    cell.style.fontSize = '11px';
-    cell.innerHTML = '';
-    cell.textContent = addSoftBreaksToNumericText(text);
-    return;
-  }
-
-  if (normalizedLength >= LONG_NUMERIC_WRAP_THRESHOLD) {
-    cell.style.fontSize = '11.5px';
+  // Numeric values in compact report cards must remain on one line.
+  // Reduce the font slightly for long values instead of inserting line breaks.
+  cell.style.whiteSpace = 'nowrap';
+  cell.style.wordBreak = 'keep-all';
+  cell.style.overflowWrap = 'normal';
+  if (normalizedLength >= 30) {
+    cell.style.fontSize = '9.5px';
+  } else if (normalizedLength >= VERY_LONG_NUMERIC_WRAP_THRESHOLD) {
+    cell.style.fontSize = '10px';
+  } else if (normalizedLength >= LONG_NUMERIC_WRAP_THRESHOLD) {
+    cell.style.fontSize = '10.5px';
   }
 }
 
@@ -936,6 +938,91 @@ function applyExportTextSizing(sourceRoot: HTMLElement, exportRoot: HTMLElement)
     const readableSize = Math.max(13, Math.min(14, originalSize));
     target.style.setProperty('font-size', readableSize + 'px', 'important');
     target.style.setProperty('line-height', '1.55', 'important');
+  }
+}
+
+const ONE_LINE_REPORT_LABELS = [
+  'خالص',
+  'روند کوتاه مدت',
+  'روند میان مدت',
+  'احساس بازار',
+  'بازه تحلیل',
+  'قیمت ورود',
+  'حد ضرر',
+  'هدف اول',
+  'نسبت سود به زیان',
+  'فاصله از محدوده مجاز',
+  'حد مجاز فاصله ورود',
+  'تاریخ تحلیل',
+];
+
+function keepRequestedLabelValuePairsOnOneLine(root: HTMLElement): void {
+  const labels = ONE_LINE_REPORT_LABELS.map(normalizeSearchText);
+  const candidates = Array.from(root.querySelectorAll('*')) as HTMLElement[];
+
+  for (const labelNode of candidates) {
+    const labelText = normalizeSearchText(labelNode.textContent ?? '');
+    if (!labelText || !labels.some((label) => labelText === label || labelText.startsWith(label + ' '))) {
+      continue;
+    }
+
+    let current = labelNode.parentElement;
+    let matchedRow: HTMLElement | null = null;
+    let labelCell: HTMLElement | null = null;
+    let valueCell: HTMLElement | null = null;
+    let depth = 0;
+
+    // Find the nearest two-part wrapper where the label and its value are
+    // separate siblings. This covers table-like cards and flex/grid metrics.
+    while (current && current !== root && depth < 6) {
+      const children = Array.from(current.children) as HTMLElement[];
+      if (children.length >= 2) {
+        const labelChild = children.find((child) => child === labelNode || child.contains(labelNode));
+        const otherChildren = children.filter((child) => child !== labelChild && (child.textContent ?? '').trim());
+        if (labelChild && otherChildren.length === 1) {
+          matchedRow = current;
+          labelCell = labelChild;
+          valueCell = otherChildren[0];
+          break;
+        }
+      }
+      current = current.parentElement;
+      depth += 1;
+    }
+
+    if (!matchedRow || !labelCell || !valueCell) continue;
+
+    matchedRow.style.setProperty('display', 'flex', 'important');
+    matchedRow.style.setProperty('flex-direction', 'row', 'important');
+    matchedRow.style.setProperty('flex-wrap', 'nowrap', 'important');
+    matchedRow.style.setProperty('align-items', 'center', 'important');
+    matchedRow.style.setProperty('justify-content', 'space-between', 'important');
+    matchedRow.style.setProperty('gap', '8px', 'important');
+    matchedRow.style.setProperty('width', '100%', 'important');
+    matchedRow.style.setProperty('min-width', '0', 'important');
+
+    labelCell.style.setProperty('flex', '1 1 auto', 'important');
+    labelCell.style.setProperty('min-width', '0', 'important');
+    labelCell.style.setProperty('white-space', 'nowrap', 'important');
+    labelCell.style.setProperty('word-break', 'keep-all', 'important');
+    labelCell.style.setProperty('overflow-wrap', 'normal', 'important');
+
+    valueCell.style.setProperty('flex', '0 1 auto', 'important');
+    valueCell.style.setProperty('min-width', '0', 'important');
+    valueCell.style.setProperty('max-width', '72%', 'important');
+    valueCell.style.setProperty('white-space', 'nowrap', 'important');
+    valueCell.style.setProperty('word-break', 'keep-all', 'important');
+    valueCell.style.setProperty('overflow-wrap', 'normal', 'important');
+    valueCell.style.setProperty('text-align', 'left', 'important');
+
+    const valueText = (valueCell.textContent ?? '').trim();
+    if (isNumericLikeText(valueText)) {
+      const length = normalizeDigits(valueText).replace(/\\s+/g, '').length;
+      const fontSize = length >= 30 ? '9.5px' : length >= 20 ? '10px' : length >= 14 ? '10.5px' : '12px';
+      valueCell.style.setProperty('font-size', fontSize, 'important');
+      valueCell.style.setProperty('font-variant-numeric', 'tabular-nums', 'important');
+      valueCell.style.setProperty('direction', 'ltr', 'important');
+    }
   }
 }
 
