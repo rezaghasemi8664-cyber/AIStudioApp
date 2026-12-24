@@ -28,9 +28,15 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [otpCountdown, setOtpCountdown] = useState(0);
   const [signupForm, setSignupForm] = useState({ firstName: '', lastName: '', mobile: '', email: '', referralCode: '' });
   const [signupSuccess, setSignupSuccess] = useState(false);
+  const [publicUserCount, setPublicUserCount] = useState<number | null>(null);
 
   useEffect(() => {
     void trackMarketingEvent('login_page_view');
+    let mounted = true;
+    void authService.getPublicUserCount().then((count) => {
+      if (mounted && count > 0) setPublicUserCount(count);
+    }).catch(() => undefined);
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
@@ -216,6 +222,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
           <div className="relative z-10 mt-8 lg:mt-0">
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-[1.7]">هوشمندانه‌تر تحلیل کنید،<br/>آگاهانه‌تر معامله کنید.</h1>
             <p className="mt-4 max-w-md text-sm sm:text-base leading-8 text-emerald-50/85">ابزارهای تحلیلی و اطلاعات بازار را در یک فضای یکپارچه و حرفه‌ای در اختیار داشته باشید.</p>
+            {publicUserCount !== null && <div className="mt-6 inline-flex items-center gap-4 rounded-2xl border border-emerald-100/20 bg-white/10 px-5 py-3 shadow-lg shadow-emerald-950/10 backdrop-blur-sm" dir="rtl"><div className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-200/30 bg-amber-300/10 text-amber-200"><UserPlusIcon /></div><div className="text-right"><div className="text-2xl sm:text-3xl font-black tracking-tight text-white tabular-nums">{publicUserCount.toLocaleString('fa-IR')}</div><div className="mt-0.5 text-xs sm:text-sm font-medium text-emerald-50/80">کاربر ثبت‌نام‌شده در رونیا</div></div></div>}
             <div className="mt-8 hidden sm:flex items-end gap-2 h-24 opacity-80" aria-hidden="true">
               {[28,42,35,58,48,72,62,88,70,96,78,100,84,108].map((height,index)=><span key={index} className="flex-1 rounded-t-md bg-gradient-to-t from-emerald-300/20 to-emerald-100/90" style={{height:height+'%'}} />)}
             </div>
