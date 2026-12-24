@@ -309,7 +309,7 @@ async function getPublicUserCount(req,res){
     const setting = await prisma.globalSetting.findUnique({ where: { key: 'roniya.public-user-count' }, select: { category: true, value: true } });
     const parsed = setting && setting.category === 'marketing' ? Number(setting.value) : 0;
     const userCount = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
-    return res.json({ success: true, data: { userCount } });
+    return res.json({ success: true, data: { userCount, configured: Boolean(setting && setting.category === 'marketing') } });
   } catch (error) {
     console.error('[AUTH] public user count read failed', error?.message || 'UNKNOWN');
     return res.status(500).json({ success: false, message: 'دریافت تعداد کاربران ناموفق بود.' });
