@@ -189,16 +189,17 @@ async function getFundamentalData(symbolClean) {
     // title/document links in fundamental-analysis.v2.service.
     const financialPages = Math.max(
       1,
-      Math.min(5, Number(process.env.CODAL_FINANCIAL_PAGES) || 1)
+      Math.min(5, Number(process.env.CODAL_FINANCIAL_PAGES) || 5)
     );
     const pageResults = await Promise.all(
       Array.from({ length: financialPages }, (_, index) =>
-        codal.getCompanyReports({ symbol: symbolClean, page: index + 1 })
+        codal.getCompanyReports({ symbol: symbolClean, page: index + 1, allowLiveFallback: false })
       )
     );
     const generalResult = pageResults[0] || await codal.getCompanyReports({
       symbol: symbolClean,
-      page: 1
+      page: 1,
+      allowLiveFallback: false
     });
 
     const mergedAnnouncements = [];

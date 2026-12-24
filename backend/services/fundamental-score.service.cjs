@@ -48,6 +48,8 @@ function assessFundamentalDataQuality(metrics) {
   const assets = numberOrNull(metrics?.assets?.value);
   const liabilities = numberOrNull(metrics?.liabilities?.value);
   const equity = numberOrNull(metrics?.equity?.value);
+  const averageEquity = numberOrNull(metrics?.equity?.averageValue);
+  const periodDays = numberOrNull(metrics?.netProfit?.periodDays);
   const errors = [];
   const warnings = [];
 
@@ -126,8 +128,8 @@ function assessFundamentalDataQuality(metrics) {
     });
   }
 
-  if (equity > 0 && netProfit != null) {
-    const roe = netProfit / equity;
+  if (averageEquity > 0 && netProfit != null && periodDays > 0) {
+    const roe = (netProfit / averageEquity) * (365 / periodDays);
     if (!Number.isFinite(roe) || Math.abs(roe) > MAX_ABSOLUTE_ROE) {
       errors.push({
         code: 'ROE_OUT_OF_RANGE',
@@ -152,6 +154,8 @@ function calculateFundamentalScore(metrics) {
   const assets = numberOrNull(metrics?.assets?.value);
   const liabilities = numberOrNull(metrics?.liabilities?.value);
   const equity = numberOrNull(metrics?.equity?.value);
+  const averageEquity = numberOrNull(metrics?.equity?.averageValue);
+  const periodDays = numberOrNull(metrics?.netProfit?.periodDays);
   const eps = numberOrNull(metrics?.eps?.value);
   const dataQuality = assessFundamentalDataQuality(metrics);
   const components = [];
@@ -207,17 +211,24 @@ function calculateFundamentalScore(metrics) {
     ]), 20, ratio, 'به‌عنوان معیار جایگزین اهرم مالی.');
   }
 
-  if (equity > 0 && netProfit != null) {
-    const roe = netProfit / equity;
-    add('roe', 'بازده حقوق مالکانه', bandScore(roe, [
+  // Annualized ROE requires average equity and the reporting period duration.
+  // Never substitute ending equity or assume a 12-month period.
+  if (averageEquity > 0 && netProfit != null && periodDays > 0) {
+    const roe = (netProfit / averageEquity) * (365 / periodDays);
+    add('roe', 'بازده سالانه حقوق مالکانه', bandScore(roe, [
       { when: v => v >= 0.30, score: 20 }, { when: v => v >= 0.20, score: 16 },
       { when: v => v >= 0.10, score: 12 }, { when: v => v >= 0, score: 7 },
       { when: v => v >= -0.10, score: 3 }, { when: () => true, score: 0 },
-    ]), 20, roe, 'بر اساس سود خالص و حقوق مالکانه واقعی.');
+    ]), 20, roe, 'بر اساس سود سالانه‌شده و میانگین حقوق مالکانه دوره.');
   }
 
   if (eps != null) {
-    add('eps', 'سود هر سهم', eps > 0 ? 20 : 0, 20, eps, eps > 0 ? 'EPS مثبت است.' : 'EPS غیرمثبت است.');
+    // Absolute EPS is not comparable across issuers with different share
+    // counts/capital structures. Without a verified comparable series, cap it.
+    add('eps', 'سود هر سهم', eps > 0 ? 10 : 0, 20, eps,
+      eps > 0
+        ? 'EPS مثبت است؛ مقدار مطلق آن بدون مقایسه هم‌دوره و هم‌دامنه معیار امتیاز کامل نیست.'
+        : 'EPS غیرمثبت است.');
   }
 
   const metricByComponent = {
