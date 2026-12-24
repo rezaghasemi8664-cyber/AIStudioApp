@@ -36,14 +36,14 @@ describe('fundamental analysis excludes monthly activity from scoring document s
       available: true,
       metrics: announcement.link_excel.includes('newer')
         ? {
-            revenue: { value: 1000, confidence: 90 },
-            netProfit: { value: 100, confidence: 90 },
-            eps: { value: 200, confidence: 90 }
+            revenue: { value: 1000, confidence: 90, scope: 'standalone' },
+            netProfit: { value: 100, confidence: 90, scope: 'standalone' },
+            eps: { value: 200, confidence: 90, scope: 'standalone' }
           }
         : {
-            assets: { value: 2000, confidence: 90 },
-            liabilities: { value: 1000, confidence: 90 },
-            equity: { value: 1000, confidence: 90 }
+            assets: { value: 2000, confidence: 90, scope: 'standalone' },
+            liabilities: { value: 1000, confidence: 90, scope: 'standalone' },
+            equity: { value: 1000, confidence: 90, scope: 'standalone' }
           }
     }));
     const result = await fundamentalAnalysis.analyzeAnnouncements({ announcements: [
