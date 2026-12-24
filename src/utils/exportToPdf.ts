@@ -940,6 +940,25 @@ function applyExportBlockStyles(el: HTMLElement): void {
   el.style.pageBreakInside = 'avoid';
 }
 
+function applyLegacyMobileExportTextSizing(root: HTMLElement): void {
+  const nodes = Array.from(root.querySelectorAll('p, div, span, td, th, li, label, strong, small')) as HTMLElement[];
+
+  nodes.forEach((node) => {
+    if (!(node.textContent ?? '').trim()) return;
+
+    const computedSize = Number.parseFloat(window.getComputedStyle(node).fontSize);
+    const inlineSize = Number.parseFloat(node.style.fontSize);
+    const size = Number.isFinite(computedSize) ? computedSize : inlineSize;
+    if (!Number.isFinite(size)) return;
+
+    if (size < 12) {
+      node.style.fontSize = '12px';
+    } else if (node.style.fontSize && size > 14) {
+      node.style.fontSize = '14px';
+    }
+  });
+}
+
 function applyExportTextSizing(sourceRoot: HTMLElement, exportRoot: HTMLElement): void {
   if (isMobilePdfEnvironment()) return;
   const selector = 'p, div, span, td, th, li, label, strong, small, h1, h2, h3, h4';
@@ -1160,7 +1179,7 @@ function prepareExportRoot(root: HTMLElement): void {
   });
 
   stackWideTableSections(root);
-  // Text sizing is applied with live source styles in cloneNodeForExport().
+  if (isMobilePdfEnvironment()) applyLegacyMobileExportTextSizing(root);
 }
 
 function createMeasureRoot(widthPx: number): HTMLDivElement {
