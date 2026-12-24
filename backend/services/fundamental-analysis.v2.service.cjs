@@ -129,13 +129,18 @@ function extractFilingPeriod(announcement) {
   };
 }
 
+function inferFilingScope(announcement) {
+  const title = normalizeText(announcement?.title || announcement?.Title || '');
+  const consolidated = /تلفیقی|consolidated|\\bgroup\\b|مجموعه/.test(title);
+  const standalone = /جداگانه|مستقل|standalone|parent\\s*only/.test(title);
+  if (consolidated && standalone) return 'ambiguous';
+  if (consolidated) return 'consolidated';
+  if (standalone) return 'standalone';
+  return 'unspecified';
+}
+
 function aggregateNumericMetrics(documents) {
-  // Financial statements for the same issuer can be standalone, consolidated,
-  // or cover different reporting periods. Combining individual metrics from
-  // several filings creates a synthetic balance sheet (and can pair EPS from
-  // one period with revenue/profit from another). Select one complete filing.
-  // Documents arrive newest-first; use the first filing with valid scoring
-  // coverage, falling back to the first non-empty eligible filing.
+  // Select one filing and preserve its reporting period and statement scope.
   const candidates = (Array.isArray(documents) ? documents : [])
     .map((document, documentIndex) => {
       const metrics = {};
@@ -148,10 +153,21 @@ function aggregateNumericMetrics(documents) {
       const filingTitle = document?.announcement?.title ||
         document?.announcement?.Title || null;
       const filingPeriod = extractFilingPeriod(document?.announcement);
+      const titleScope = inferFilingScope(document?.announcement);
       for (const [key, value] of Object.entries(document?.metrics || {})) {
         if (!value || !Number.isFinite(Number(value.value))) continue;
+        const extractedScope = value.scope || 'unspecified';
+        // Use the announcement title only if the statement parser did not
+        // identify scope. Never overwrite an explicit or ambiguous header.
+        const resolvedScope = extractedScope === 'unspecified' && titleScope !== 'unspecified'
+          ? titleScope
+          : extractedScope;
         metrics[key] = {
           ...value,
+          scope: resolvedScope,
+          scopeSource: extractedScope === 'unspecified' && titleScope !== 'unspecified'
+            ? 'filing-title'
+            : (value.scopeSource || 'statement-header'),
           sourceUrl: document.url,
           sourceType: document.sourceType,
           sourceDocumentIndex: documentIndex,
@@ -164,9 +180,6 @@ function aggregateNumericMetrics(documents) {
             : {}),
         };
       }
-      // Never score a filing whose metrics have mixed, ambiguous, or missing
-      // standalone/consolidated scope. A plausible-looking mixed dataset is
-      // more dangerous than an explicit "insufficient data" result.
       const scopes = new Set(Object.values(metrics).map(metric => metric.scope));
       const explicitScope = scopes.size === 1 &&
         ['standalone', 'consolidated'].includes([...scopes][0]);
@@ -176,7 +189,6 @@ function aggregateNumericMetrics(documents) {
   const selected = candidates.find(item => item.quality.sufficientForScoring) || candidates[0];
   return selected ? selected.metrics : {};
 }
-
 function numericDataQuality(metrics) {
   const core = ['revenue', 'operatingProfit', 'netProfit', 'assets', 'liabilities', 'equity', 'eps'];
   const coreMetricCount = core.filter((key) => {
@@ -189,8 +201,8 @@ function numericDataQuality(metrics) {
     extractedMetricCount: Object.keys(metrics).length,
     coreMetricCount,
     sufficientForScoring: coreMetricCount >= 4 && validation.valid,
-    valid: validation.valid,
-    errors: validation.errors,
+    valid: validation.valid && Object.keys(metrics || {}).length > 0,
+    errors: Object.keys(metrics || {}).length > 0 ? validation.errors : [{ code: 'NO_FINANCIAL_METRICS', message: 'هیچ شاخص مالی قابل استفاده‌ای از صورت مالی تأیید نشد.' }],
     warnings: validation.warnings,
   };
 }
@@ -297,7 +309,7 @@ async function analyzeAnnouncements(input) {
     scoreStatus: scoreReady ? 'calculated' : calculatedScore.status,
     scoreCoverage: calculatedScore.coverage,
     scoreComponents: calculatedScore.components,
-    dataQuality: calculatedScore.dataQuality || { valid: quality.valid, errors: quality.errors, warnings: quality.warnings },
+    dataQuality: { ...(calculatedScore.dataQuality || {}), valid: quality.valid, errors: quality.errors, warnings: quality.warnings },
     reason: scoreReady
       ? `تحلیل بنیادی بر اساس اطلاعات واقعی Codal: از ${announcements.length} اطلاعیه Codal، ${documents.filter((item) => item.available).length} فایل مالی قابل استخراج استفاده شد و ${quality.extractedMetricCount} شاخص عددی استخراج شد. ${calculatedScore.reason}`
       : quality.sufficientForScoring
@@ -308,4 +320,4 @@ async function analyzeAnnouncements(input) {
   };
 }
 
-module.exports = { classifyAnnouncement, analyzeAnnouncements, isScoringFinancialStatement, isIssuerScopeValid };
+module.exports = { classifyAnnouncement, analyzeAnnouncements, isScoringFinancialStatement, isIssuerScopeValid, aggregateNumericMetrics, inferFilingScope };
