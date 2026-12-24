@@ -278,6 +278,19 @@ async function register(req,res){
     try { marketingAttribution.recordRegistration({ userId: createdId, input: marketingAttribution.normalizeAttribution(req.body?.attribution) || getMarketingAttributionFromRequest(req) }); }
     catch (attributionError) { console.error('[MARKETING_ATTRIBUTION] registration tracking failed', attributionError.message); }
 
+    // Increment the admin-configured public registration baseline atomically.
+    // Missing configuration is intentionally a no-op; registration must never fail because of this counter.
+    try {
+      await prisma.$executeRaw`UPDATE [dbo].[GlobalSetting]
+        SET [value] = CONVERT(NVARCHAR(MAX), TRY_CONVERT(BIGINT, [value]) + 1),
+            [updatedAt] = SYSDATETIME(),
+            [version] = [version] + 1
+        WHERE [key] = N'roniya.public-user-count'
+          AND TRY_CONVERT(BIGINT, [value]) IS NOT NULL`;
+    } catch (counterError) {
+      console.error('[AUTH] public registration counter increment failed', counterError?.message || 'UNKNOWN');
+    }
+
     return res.status(201).json({
       success: true,
       message: referralInvite ? 'ثبت‌نام با موفقیت انجام شد و هدیه کد معرف ثبت گردید. رمز اولیه پیامک شد' : 'ثبت‌نام با موفقیت انجام شد. رمز اولیه از طریق پیامک ارسال گردید',
@@ -287,6 +300,19 @@ async function register(req,res){
     console.error('[AUTH] register', e);
     if (e.code === 'P2002') return res.status(409).json({ success: false, message: 'ایمیل، شماره موبایل یا کد معرف قبلا ثبت شده است' });
     return res.status(500).json({ success: false, message: 'خطای سرور در ثبت نام' });
+  }
+}
+async function getPublicUserCount(req,res){
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const setting = await prisma.globalSetting.findUnique({ where: { key: 'roniya.public-user-count' }, select: { category: true, value: true } });
+    const parsed = setting && setting.category === 'marketing' ? Number(setting.value) : 0;
+    const userCount = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+    return res.json({ success: true, data: { userCount } });
+  } catch (error) {
+    console.error('[AUTH] public user count read failed', error?.message || 'UNKNOWN');
+    return res.status(500).json({ success: false, message: 'دریافت تعداد کاربران ناموفق بود.' });
   }
 }
 async function verify(req,res){try{const auth=req.headers.authorization||'',tok=auth.startsWith('Bearer ')?auth.slice(7):req.cookies?.accessToken||req.cookies?.token;if(!tok)return res.status(401).json({success:false,valid:false,message:'توکن ارائه نشده'});const d=jwt.verify(tok,secret('access')),u=await prisma.user.findUnique({where:{id:parseId(d.userId||d.sub)},select:PUBLIC_SELECT});if(!u||!u.isActive||u.isDeleted)return res.status(401).json({success:false,valid:false,message:'کاربر یافت نشد یا غیرفعال است'});const effective=await getEffectiveSubscription(u.id);return res.json({success:true,valid:true,data:{user:formatUser(mergeEffectiveSubscription(u,effective))}});}catch(e){return res.status(401).json({success:false,valid:false,message:'توکن نامعتبر'});}}
@@ -372,4 +398,4 @@ async function passkeyAuthenticationVerify(req,res){try{
   return res.json({success:true,message:'ورود موفق',data:{user:formatUser({...effectiveUser,lastLoginAt:new Date()}),token:t.accessToken,accessToken:t.accessToken,refreshToken:t.refreshToken}});
 }catch(error){console.error('[AUTH] passkey login failed',error?.code||error?.name||'ERROR');return res.status(error.status||500).json({success:false,message:error.message||'ورود بیومتریک ناموفق بود.'});}}
 async function logout(req,res){try{siteAnalytics.removePresence({sessionId:req.cookies?.roniyaLoginSessionId,userId:req.user?.userId||req.user?.id});}catch(error){console.error('[SITE_ANALYTICS] logout presence cleanup failed:',error?.message||'UNKNOWN');}clearCookies(req,res);return res.json({success:true,message:'خروج موفق'});}
-module.exports={login,register,verify,refreshToken,logout,me,updateProfile,changePassword,getSubscription,recoverPassword,resetPassword,passkeyRegistrationOptions,passkeyRegistrationVerify,passkeyListDevices,passkeyEnable,passkeyDisable,passkeyRemoveDevice,passkeyRemoveAllDevices,passkeyAuthenticationOptions,passkeyAuthenticationVerify,refresh:refreshToken,getMe:me,getProfile:me};
+module.exports={login,register,getPublicUserCount,verify,refreshToken,logout,me,updateProfile,changePassword,getSubscription,recoverPassword,resetPassword,passkeyRegistrationOptions,passkeyRegistrationVerify,passkeyListDevices,passkeyEnable,passkeyDisable,passkeyRemoveDevice,passkeyRemoveAllDevices,passkeyAuthenticationOptions,passkeyAuthenticationVerify,refresh:refreshToken,getMe:me,getProfile:me};
