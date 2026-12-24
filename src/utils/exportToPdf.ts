@@ -826,6 +826,38 @@ function createScopedExportStyles(): HTMLStyleElement {
       min-width: 0 !important;
     }
 
+    /* Keep every stock-analysis PDF page in a single-column mobile-like flow,
+       independent of the desktop browser viewport and responsive breakpoints. */
+    .pdf-export-root .stock-analysis-result [class*="grid"] {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-auto-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: row !important;
+      width: 100% !important;
+    }
+
+    .pdf-export-root .stock-analysis-result [class*="text-[9px]"],
+    .pdf-export-root .stock-analysis-result [class*="text-[10px]"],
+    .pdf-export-root .stock-analysis-result [class*="text-[11px]"] {
+      font-size: 12px !important;
+      line-height: 1.55 !important;
+    }
+
+    .pdf-export-root .stock-analysis-result [class*="flex-row"] {
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+
+    .pdf-export-root .stock-analysis-result [class*="rounded-xl"],
+    .pdf-export-root .stock-analysis-result [class*="rounded-2xl"] {
+      box-sizing: border-box !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      flex: 0 0 100% !important;
+      align-self: stretch !important;
+    }
+
     .pdf-export-root [data-pdf-numeric="true"] {
       white-space: normal !important;
       direction: ltr !important;
@@ -881,13 +913,20 @@ function applyExportBlockStyles(el: HTMLElement): void {
 }
 
 function applyExportTextSizing(root: HTMLElement): void {
-  const nodes = Array.from(root.querySelectorAll('p, div, span, td, th, li, label')) as HTMLElement[];
+  const nodes = Array.from(root.querySelectorAll('p, div, span, td, th, li, label, strong, small')) as HTMLElement[];
 
   nodes.forEach((node) => {
-    if (!node.style.fontSize) return;
+    if (!(node.textContent ?? '').trim()) return;
 
-    const size = parseFloat(node.style.fontSize);
-    if (Number.isFinite(size) && size > 14) {
+    const computedSize = Number.parseFloat(window.getComputedStyle(node).fontSize);
+    const inlineSize = Number.parseFloat(node.style.fontSize);
+    const size = Number.isFinite(computedSize) ? computedSize : inlineSize;
+    if (!Number.isFinite(size)) return;
+
+    // Apply readable sizing only to the detached PDF clone, not the live UI.
+    if (size < 12) {
+      node.style.fontSize = '12px';
+    } else if (node.style.fontSize && size > 14) {
       node.style.fontSize = '14px';
     }
   });
