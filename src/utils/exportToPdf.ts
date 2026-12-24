@@ -1870,6 +1870,9 @@ export async function exportElementToPdf(options: ExportPdfOptions): Promise<voi
       document.body.appendChild(page);
 
       try {
+        // Re-apply one-line metric rules after pagination/cloning, since those
+        // operations create fresh DOM fragments and may otherwise lose row styles.
+        keepRequestedLabelValuePairsOnOneLine(page);
         await waitForFonts();
         await waitForImages(page);
         await waitForLayout();
