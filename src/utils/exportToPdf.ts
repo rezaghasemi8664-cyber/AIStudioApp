@@ -229,6 +229,7 @@ function cloneNodeForExport(node: HTMLElement): HTMLElement {
   const clone = node.cloneNode(true) as HTMLElement;
   syncFormValues(node, clone);
   syncCanvasContents(node, clone);
+  applyExportTextSizing(node, clone);
   return clone;
 }
 
@@ -579,6 +580,7 @@ function forceElementToFullRow(el: HTMLElement): void {
   el.style.minWidth = '0';
   el.style.flex = '0 0 100%';
   el.style.alignSelf = 'stretch';
+  el.style.gridColumn = '1 / -1';
   el.style.clear = 'both';
   el.style.marginLeft = '0';
   el.style.marginRight = '0';
@@ -912,24 +914,29 @@ function applyExportBlockStyles(el: HTMLElement): void {
   el.style.pageBreakInside = 'avoid';
 }
 
-function applyExportTextSizing(root: HTMLElement): void {
-  const nodes = Array.from(root.querySelectorAll('p, div, span, td, th, li, label, strong, small')) as HTMLElement[];
+function applyExportTextSizing(sourceRoot: HTMLElement, exportRoot: HTMLElement): void {
+  const selector = 'p, div, span, td, th, li, label, strong, small, h1, h2, h3, h4';
+  const sourceNodes = [sourceRoot, ...Array.from(sourceRoot.querySelectorAll(selector))] as HTMLElement[];
+  const exportNodes = [exportRoot, ...Array.from(exportRoot.querySelectorAll(selector))] as HTMLElement[];
 
-  nodes.forEach((node) => {
-    if (!(node.textContent ?? '').trim()) return;
+  // Read computed styles from the live report before cloning detaches it from
+  // the document. getComputedStyle() on a detached clone reports fallback
+  // values and was leaving the dense cards on page 5 almost unreadable.
+  const count = Math.min(sourceNodes.length, exportNodes.length);
+  for (let i = 0; i < count; i += 1) {
+    const source = sourceNodes[i];
+    const target = exportNodes[i];
+    if (!source || !target || !(source.textContent ?? '').trim()) continue;
 
-    const computedSize = Number.parseFloat(window.getComputedStyle(node).fontSize);
-    const inlineSize = Number.parseFloat(node.style.fontSize);
-    const size = Number.isFinite(computedSize) ? computedSize : inlineSize;
-    if (!Number.isFinite(size)) return;
+    const sourceSize = Number.parseFloat(window.getComputedStyle(source).fontSize);
+    const inlineSize = Number.parseFloat(target.style.fontSize);
+    const originalSize = Number.isFinite(sourceSize) ? sourceSize : inlineSize;
+    if (!Number.isFinite(originalSize)) continue;
 
-    // Apply readable sizing only to the detached PDF clone, not the live UI.
-    if (size < 12) {
-      node.style.fontSize = '12px';
-    } else if (node.style.fontSize && size > 14) {
-      node.style.fontSize = '14px';
-    }
-  });
+    const readableSize = Math.max(13, Math.min(14, originalSize));
+    target.style.setProperty('font-size', readableSize + 'px', 'important');
+    target.style.setProperty('line-height', '1.55', 'important');
+  }
 }
 
 function createWideSectionsWrapper(): HTMLDivElement {
@@ -1037,11 +1044,13 @@ function prepareExportRoot(root: HTMLElement): void {
   });
 
   stackWideTableSections(root);
-  applyExportTextSizing(root);
+  // Text sizing is applied with live source styles in cloneNodeForExport().
 }
 
 function createMeasureRoot(widthPx: number): HTMLDivElement {
   const measureRoot = document.createElement('div');
+  measureRoot.className = 'pdf-export-root';
+  measureRoot.appendChild(createScopedExportStyles());
   measureRoot.style.position = 'fixed';
   measureRoot.style.left = '0';
   measureRoot.style.top = '0';
@@ -1538,6 +1547,9 @@ function paginateContentBlocks(
     }
 
     const element = node as HTMLElement;
+    // Every top-level report block must occupy the same printable width on
+    // every page, including blocks that fit without being fragmented.
+    forceElementToFullRow(element);
     const pieces = paginateElementNode(
       element,
       measureRoot,
