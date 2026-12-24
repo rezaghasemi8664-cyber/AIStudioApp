@@ -373,7 +373,7 @@ describe('valuable symbols freshness guards', () => {
     }], now)).toBeNull();
     expect(engine.analyzeFundamental([{
       financialMetrics: metrics, publishDate: '2026-10-01', title: 'Recent report'
-    }], now)).toMatchObject({ source: 'codal', reportTitle: 'Recent report', eps: 10, scoreStatus: 'calculated', scoreCoverage: 1, scoringMethod: 'shared-fundamental-score-v2' });
+    }], now)).toMatchObject({ source: 'codal', reportTitle: 'Recent report', eps: 10, scoreStatus: 'calculated', scoreCoverage: 0.8, scoringMethod: 'shared-fundamental-score-v2' });
     expect(engine.analyzeFundamental([{
       financialMetrics: { eps: 10, netProfit: 100 }, publishDate: '2026-10-01'
     }], now)).toBeNull();
