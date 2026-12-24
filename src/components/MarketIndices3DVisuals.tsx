@@ -22,12 +22,13 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
   const equal = indices.find(item => /هم.?وزن/.test(item.name));
   const breadth = data?.breadth;
   const flow = breadth?.realFlow;
-  const sectors = useMemo(() => [...(breadth?.sectors.rows ?? [])]
-    .sort((a, b) => {
-      if (a.realMoneyFlow != null && b.realMoneyFlow != null) return b.realMoneyFlow - a.realMoneyFlow;
-      return (b.changePercent || 0) - (a.changePercent || 0);
-    }).slice(0, 8), [breadth?.sectors.rows]);
-  const maxSectorValue = Math.max(1, ...sectors.map(item => Math.abs(item.realMoneyFlow ?? item.changePercent ?? 0)));
+  const sectorRows = breadth?.sectors.rows ?? [];
+  const hasSectorMoneyFlow = sectorRows.some(item => item.realMoneyFlow != null);
+  const sectors = useMemo(() => [...sectorRows]
+    .filter(item => !hasSectorMoneyFlow || item.realMoneyFlow != null)
+    .sort((a, b) => hasSectorMoneyFlow ? (b.realMoneyFlow ?? 0) - (a.realMoneyFlow ?? 0) : (b.changePercent || 0) - (a.changePercent || 0))
+    .slice(0, 8), [sectorRows, hasSectorMoneyFlow]);
+  const maxSectorValue = Math.max(1, ...sectors.map(item => Math.abs(hasSectorMoneyFlow ? item.realMoneyFlow ?? 0 : item.changePercent ?? 0)));
   const buy = flow?.available ? flow.totalRealBuyVolume : null;
   const sell = flow?.available ? flow.totalRealSellVolume : null;
   const maxFlow = Math.max(1, buy ?? 0, sell ?? 0);
@@ -78,9 +79,9 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
       </Panel>
       <Panel eyebrow="04 / SECTOR ROTATION" title="چرخش و عملکرد صنایع" note={sectors.some(item => item.realMoneyFlow != null) ? 'ترتیب بر اساس خالص جریان پول صنایع در موارد دارای داده؛ صنایع فاقد آن با تغییر قیمت قابل مقایسه‌اند.' : 'جریان پول تفکیک‌شده صنایع در داده فعلی موجود نیست؛ این نما فقط عملکرد درصدی و ارزش معاملات صنایع را نشان می‌دهد، نه ورود و خروج نقدینگی.'} className="mi3d-sector-panel">
         {sectors.length ? <div className="mi3d-sector-list">{sectors.map((sector: MarketRadarSector) => {
-          const metric = sector.realMoneyFlow ?? sector.changePercent;
+          const metric = hasSectorMoneyFlow ? sector.realMoneyFlow : sector.changePercent;
           const width = metric == null ? 0 : clamp(Math.abs(metric) / maxSectorValue * 100, 4, 100);
-          const hasFlow = sector.realMoneyFlow != null;
+          const hasFlow = hasSectorMoneyFlow && sector.realMoneyFlow != null;
           return <div className="mi3d-sector-row" key={sector.name}>
             <span className="mi3d-sector-name" title={sector.name}>{sector.name}</span>
             <div className="mi3d-sector-track"><div className={'mi3d-sector-fill ' + signedTone(metric)} style={{ width: width + '%' }} /></div>
