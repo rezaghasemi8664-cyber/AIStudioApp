@@ -28,9 +28,15 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [otpCountdown, setOtpCountdown] = useState(0);
   const [signupForm, setSignupForm] = useState({ firstName: '', lastName: '', mobile: '', email: '', referralCode: '' });
   const [signupSuccess, setSignupSuccess] = useState(false);
+  const [publicUserCount, setPublicUserCount] = useState<number | null>(null);
 
   useEffect(() => {
     void trackMarketingEvent('login_page_view');
+    let mounted = true;
+    void authService.getPublicUserCount().then((count) => {
+      if (mounted) setPublicUserCount(count);
+    }).catch(() => undefined);
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
@@ -147,6 +153,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
           </div>
           <h2 className="login-brand-title text-2xl sm:text-3xl font-extrabold" style={{ color: 'var(--login-title-color, inherit)' }}>نرم‌افزار تحلیلگر هوشمند بورس رونیا</h2>
           <p className="mt-2 text-sm leading-7 text-slate-500">برای ورود به حساب کاربری خود، اطلاعات زیر را وارد کنید.</p>
+          {publicUserCount !== null && <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-700/15 bg-emerald-50/80 px-4 py-3 dark:border-emerald-400/20 dark:bg-emerald-950/30" dir="rtl"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-emerald-800 dark:bg-amber-300/10 dark:text-amber-200"><UserPlusIcon /></div><div className="min-w-0"><div className="text-xl font-black tabular-nums text-emerald-800 dark:text-emerald-200">{publicUserCount.toLocaleString('fa-IR')}</div><div className="text-xs font-medium text-slate-600 dark:text-slate-300">کاربر ثبت‌نام‌شده در رونیا</div></div></div>}
         </div>
         <div>
           <label htmlFor="username" className="block text-sm font-semibold mb-2" style={{ color: 'var(--login-label-color)' }}>نام کاربری (ایمیل)</label>
@@ -216,6 +223,7 @@ setForgotStep('mobile'); setForgotMobile(''); setForgotOtp(''); setResetToken(''
           <div className="relative z-10 mt-8 lg:mt-0">
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-[1.7]">هوشمندانه‌تر تحلیل کنید،<br/>آگاهانه‌تر معامله کنید.</h1>
             <p className="mt-4 max-w-md text-sm sm:text-base leading-8 text-emerald-50/85">ابزارهای تحلیلی و اطلاعات بازار را در یک فضای یکپارچه و حرفه‌ای در اختیار داشته باشید.</p>
+            
             <div className="mt-8 hidden sm:flex items-end gap-2 h-24 opacity-80" aria-hidden="true">
               {[28,42,35,58,48,72,62,88,70,96,78,100,84,108].map((height,index)=><span key={index} className="flex-1 rounded-t-md bg-gradient-to-t from-emerald-300/20 to-emerald-100/90" style={{height:height+'%'}} />)}
             </div>

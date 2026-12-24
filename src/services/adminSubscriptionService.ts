@@ -96,6 +96,20 @@ export async function updateTrialConfig(durationDays: number): Promise<AdminTria
   return { durationDays: Number(response.data.durationDays) || value };
 }
 
+export async function getDisplayUserCount(): Promise<number> {
+  const response = await apiClient.get<{ userCount: number }>('/admin/subscriptions/display-user-count');
+  if (!response?.success || !response.data) throw new Error(response?.message || 'دریافت تعداد کاربران ناموفق بود.');
+  return Number(response.data.userCount) || 0;
+}
+
+export async function updateDisplayUserCount(userCount: number): Promise<number> {
+  const value = Number(userCount);
+  if (!Number.isSafeInteger(value) || value < 0 || value > 9000000000000000) throw new Error('تعداد کاربران باید یک عدد صحیح و غیرمنفی باشد.');
+  const response = await apiClient.put<{ userCount: number }>('/admin/subscriptions/display-user-count', { userCount: value });
+  if (!response?.success || !response.data) throw new Error(response?.message || 'ذخیره تعداد کاربران ناموفق بود.');
+  return Number(response.data.userCount) || value;
+}
+
 export async function applyGiftSubscription(days: number): Promise<{ days: number; affectedUsers: number }> {
   const value = Number(days);
   if (!Number.isInteger(value) || value <= 0) {
@@ -120,5 +134,5 @@ export async function applyGiftSubscriptionToUser(userId: number, days: number):
   return response.data;
 }
 
-export default { getSummary, getPlans, createPlan, updatePlan, deletePlan, getTrialConfig, updateTrialConfig, applyGiftSubscription, applyGiftSubscriptionToUser };
+export default { getSummary, getPlans, createPlan, updatePlan, deletePlan, getTrialConfig, updateTrialConfig, getDisplayUserCount, updateDisplayUserCount, applyGiftSubscription, applyGiftSubscriptionToUser };
 

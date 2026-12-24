@@ -45,6 +45,35 @@ function requireAdmin(req,res,next){var uid=req.user&&(req.user.id||req.user.use
 router.get('/dashboard',authMiddleware,requireAdmin,function(req,res){Promise.all([prisma.user.count({where:{isDeleted:false}}),prisma.user.count({where:{isActive:true,isDeleted:false}}),prisma.notification.count(),prisma.conversation.count(),prisma.analysisHistory.count(),prisma.apiKey.count({where:{isRevoked:false}})]).then(function(r){return prisma.user.findMany({where:{isDeleted:false},select:{subscriptionStart:true,subscriptionEnd:true,subscriptionMonths:true}}).then(function(all){var active=0;for(var i=0;i<all.length;i++)if(calcSubscription(all[i]).isSubscriptionActive)active++;return prisma.user.findMany({where:{isDeleted:false},select:USER_SELECT,orderBy:{createdAt:'desc'},take:5}).then(function(users){return attachEffectiveSubscriptions(users).then(function(usersWithSubs){users=usersWithSubs;return res.json({success:true,data:{stats:{totalUsers:r[0],activeUsers:r[1],inactiveUsers:r[0]-r[1],activeSubscriptions:active,totalNotifications:r[2],totalConversations:r[3],totalAnalysis:r[4],totalApiKeys:r[5]},recentUsers:users.map(formatAdminUser)}});});});}).catch(function(e){console.error('[Admin] Dashboard error:',e.message);res.status(500).json({success:false,message:'Error fetching dashboard data',error:e.message});});});
 router.get('/users',authMiddleware,requireAdmin,function(req,res){var page=Math.max(1,toInt(req.query.page,1)),limit=Math.min(100,Math.max(1,toInt(req.query.limit,20))),search=req.query.search||'',isActive=req.query.isActive,roleId=req.query.roleId,subscriptionStatus=String(req.query.subscriptionStatus||'').toLowerCase(),skip=(page-1)*limit,where={isDeleted:false};if(search&&String(search).trim()!==''){var q=String(search).trim();where.OR=[{username:{contains:q}},{name:{contains:q}},{firstName:{contains:q}},{lastName:{contains:q}},{email:{contains:q}},{phone:{contains:q}},{mobile:{contains:q}},{nationalId:{contains:q}}];}if(isActive!==undefined&&isActive!=='')where.isActive=String(isActive)==='true';if(roleId!==undefined&&roleId!=='')where.roleId=toInt(roleId,undefined);if(subscriptionStatus&&['all','active','expiring','expired'].indexOf(subscriptionStatus)===-1)return res.status(400).json({success:false,message:'Invalid subscriptionStatus'});if(subscriptionStatus&&subscriptionStatus!=='all'){return prisma.user.findMany({where:where,select:USER_SELECT,orderBy:{createdAt:'desc'}}).then(function(all){return attachEffectiveSubscriptions(all).then(function(all){var filtered=all.filter(function(u){return subscriptionStatus(u)===subscriptionStatus;});var total=filtered.length,items=filtered.slice(skip,skip+limit);res.json({success:true,data:items.map(formatAdminUser),pagination:{page:page,limit:limit,total:total,totalPages:Math.ceil(total/limit)}});});}).catch(function(e){console.error('[Admin] Users subscription filter error:',e.message);res.status(500).json({success:false,message:'Error filtering users by subscription',error:e.message});});}Promise.all([prisma.user.findMany({where:where,select:USER_SELECT,skip:skip,take:limit,orderBy:{createdAt:'desc'}}),prisma.user.count({where:where})]).then(function(r){return attachEffectiveSubscriptions(r[0]).then(function(users){res.json({success:true,data:users.map(formatAdminUser),pagination:{page:page,limit:limit,total:r[1],totalPages:Math.ceil(r[1]/limit)}});});}).catch(function(e){console.error('[Admin] Users list error:',e.message);res.status(500).json({success:false,message:'Error fetching users list',error:e.message});});});
 router.get('/subscriptions/summary',authMiddleware,requireAdmin,function(req,res){prisma.user.findMany({where:{isDeleted:false},select:{subscriptionStart:true,subscriptionEnd:true,subscriptionMonths:true}}).then(function(users){var summary={total:users.length,active:0,expiring:0,expired:0};for(var i=0;i<users.length;i++)summary[subscriptionStatus(users[i])]++;res.json({success:true,data:summary});}).catch(function(e){console.error('[Admin] Subscription summary error:',e.message);res.status(500).json({success:false,message:'Error fetching subscription summary',error:e.message});});});
+router.get('/subscriptions/display-user-count',authMiddleware,requireAdmin,async function(req,res){
+  try {
+    var setting = await prisma.globalSetting.findUnique({ where: { key: 'roniya.public-user-count' }, select: { category: true, value: true } });
+    var parsed = setting && setting.category === 'marketing' ? Number(setting.value) : 0;
+    var userCount = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+    return res.json({ success: true, data: { userCount: userCount } });
+  } catch (error) {
+    console.error('[Admin] Display user count read error:', error.message);
+    return res.status(500).json({ success: false, message: 'دریافت تعداد کاربران صفحه ورود ناموفق بود.' });
+  }
+});
+router.put('/subscriptions/display-user-count',authMiddleware,requireAdmin,async function(req,res){
+  var userCount = Number(req.body && req.body.userCount);
+  if (!Number.isSafeInteger(userCount) || userCount < 0 || userCount > 9000000000000000) {
+    return res.status(400).json({ success: false, message: 'تعداد کاربران باید یک عدد صحیح و غیرمنفی باشد.' });
+  }
+  try {
+    var adminId = req.user && (req.user.id || req.user.userId);
+    var setting = await prisma.globalSetting.upsert({
+      where: { key: 'roniya.public-user-count' },
+      update: { category: 'marketing', value: String(userCount), updatedBy: adminId != null ? String(adminId) : null, updatedAt: new Date(), version: { increment: 1 }, isPublic: true },
+      create: { category: 'marketing', key: 'roniya.public-user-count', value: String(userCount), updatedBy: adminId != null ? String(adminId) : null, isPublic: true }
+    });
+    return res.json({ success: true, message: 'تعداد کاربران صفحه ورود ذخیره شد.', data: { userCount: Number(setting.value) } });
+  } catch (error) {
+    console.error('[Admin] Display user count save error:', error.message);
+    return res.status(500).json({ success: false, message: 'ذخیره تعداد کاربران صفحه ورود ناموفق بود.' });
+  }
+});
 router.post('/subscriptions/gift',authMiddleware,requireAdmin,async function(req,res){
   var b=req.body||{};
   var days=toInt(b.days,0);

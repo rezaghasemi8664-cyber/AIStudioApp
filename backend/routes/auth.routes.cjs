@@ -23,6 +23,7 @@ requiredMethods.forEach(method=>{
   if(typeof authController[method]!=='function') authController[method]=(_req,res)=>res.status(501).json({success:false,message:`متد ${method} هنوز پیاده‌سازی نشده`});
 });
 
+router.get('/public-user-count', authController.getPublicUserCount);
 router.post('/login', loginSecurity, authController.login);
 router.post('/register', authController.register);
 router.post('/signup', authController.register);
