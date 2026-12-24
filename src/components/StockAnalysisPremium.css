@@ -214,3 +214,9 @@ html:not(.dark) .stock-analysis-page > section [class*="text-slate-600"] { color
 html:not(.dark) .stock-analysis-page > section [class*="text-slate-500"] { color: #64748b !important; }
 html:not(.dark) .stock-analysis-page > section input { color: #0f172a !important; background: #ffffff !important; }
 html:not(.dark) .stock-analysis-page > section input::placeholder { color: #64748b !important; opacity: 1; }
+
+html:not(.dark) .stock-analysis-page .stock-analysis-result > .grid:first-of-type > * {
+  background: #ffffff !important;
+  border-color: #d7e5dd !important;
+  box-shadow: 0 8px 22px -18px rgba(15,55,39,.28), inset 0 1px #ffffff !important;
+}
