@@ -34,7 +34,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     void trackMarketingEvent('login_page_view');
     let mounted = true;
     void authService.getPublicUserCount().then((count) => {
-      if (mounted && count > 0) setPublicUserCount(count);
+      if (mounted) setPublicUserCount(count);
     }).catch(() => undefined);
     return () => { mounted = false; };
   }, []);
