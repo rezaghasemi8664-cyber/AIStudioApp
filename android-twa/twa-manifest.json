@@ -25,5 +25,7 @@
     "path": "./android.keystore",
     "alias": "roniya"
   },
-  "fingerprints": []
+  "fingerprints": [
+    "7E:B7:75:AD:8D:61:C4:6C:C5:BE:2A:01:7F:BE:AD:74:49:80:C1:38:5D:A6:8F:8E:1E:3D:0D:5A:2B:41:66:14"
+  ]
 }
