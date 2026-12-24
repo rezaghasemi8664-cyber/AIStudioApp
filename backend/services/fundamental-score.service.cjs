@@ -217,7 +217,14 @@ function calculateFundamentalScore(metrics) {
   }
 
   if (eps != null) {
-    add('eps', 'سود هر سهم', eps > 0 ? 20 : 0, 20, eps, eps > 0 ? 'EPS مثبت است.' : 'EPS غیرمثبت است.');
+    // Absolute EPS is not comparable across issuers with different share
+    // counts/capital structures. Until a verified same-scope, same-duration
+    // prior-period EPS series is available, use it only as a limited
+    // profitability-direction indicator rather than awarding full points.
+    add('eps', 'سود هر سهم', eps > 0 ? 10 : 0, 20, eps,
+      eps > 0
+        ? 'EPS مثبت است؛ مقدار مطلق آن بدون مقایسه هم‌دوره و هم‌دامنه معیار کافی برای امتیاز کامل نیست.'
+        : 'EPS غیرمثبت است.'); 
   }
 
   const metricByComponent = {
