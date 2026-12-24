@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './MarketIndicesDashboard.motion.css';
+import MarketIndices3DVisuals from './MarketIndices3DVisuals';
+import './MarketIndices3DVisuals.css';
 import { getMarketRadarSnapshot, getMarketRadarSymbols, readMarketRadarCache, writeMarketRadarCache } from '../services/marketRadarService';
 import { getSocket } from '../services/socketService';
 import type { MarketRadarSnapshot, MarketRadarSymbol } from '../types/marketRadar';
@@ -214,6 +216,8 @@ const MarketIndicesDashboard: React.FC = () => {
       <Metric label="صف خرید" value={breadth?.queues?.available ? fa(breadth.queues.buy) : 'در دسترس نیست'} sub={breadth?.queues?.available ? `از ${fa(breadth.queues.classifiedSymbols)} نماد دارای داده معتبر سفارش` : 'داده کافی برای تشخیص صف وجود ندارد'} />
       <Metric label="صف فروش" value={breadth?.queues?.available ? fa(breadth.queues.sell) : 'در دسترس نیست'} sub={breadth?.queues?.available ? `از ${fa(breadth.queues.classifiedSymbols)} نماد دارای داده معتبر سفارش` : 'داده کافی برای تشخیص صف وجود ندارد'} />
     </div>
+
+    <MarketIndices3DVisuals data={data} score={score.value} />
 
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
       <article className={`${card} xl:col-span-2`}>
