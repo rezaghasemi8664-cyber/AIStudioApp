@@ -247,6 +247,13 @@ function historySummaryText(value: unknown): string {
 
 function extractFundamentalScore(source: Record<string, any>, scores: Record<string, any>): number | null {
   const fundamentalAnalysis = source?.fundamentalAnalysis;
+  const hasCanonicalStatus = fundamentalAnalysis &&
+    typeof fundamentalAnalysis === 'object' &&
+    typeof fundamentalAnalysis.scoreStatus === 'string';
+
+  // An explicit non-calculated canonical status must never fall back to a legacy 0.
+  if (hasCanonicalStatus && fundamentalAnalysis.scoreStatus !== 'calculated') return null;
+
   const analysisScore =
     fundamentalAnalysis && typeof fundamentalAnalysis === 'object'
       ? fundamentalAnalysis.score ?? fundamentalAnalysis.fundamentalScore
