@@ -414,3 +414,147 @@
   .hidden-opportunities-radar .hor-opportunity-card__metrics { gap: .35rem; }
   .hidden-opportunities-radar .hor-opportunity-card__metrics > div { padding: .5rem .35rem; }
 }
+
+
+/* Premium motion-graphics layer: data atmosphere, radar scan and tactile cards */
+.hidden-opportunities-radar {
+  --hor-cyan: #c9a96e;
+  --hor-green: #55c99b;
+  --hor-blue: #83bda4;
+  --hor-violet: #b89a68;
+}
+.hidden-opportunities-radar .hor-hero {
+  isolation: isolate;
+  border-color: rgba(201,169,110,.34);
+  background:
+    radial-gradient(ellipse at 18% 52%, rgba(85,201,155,.13), transparent 34%),
+    radial-gradient(ellipse at 82% 18%, rgba(201,169,110,.12), transparent 38%),
+    linear-gradient(128deg,#101a15 0%,#14231b 48%,#0b120e 100%);
+}
+.hidden-opportunities-radar .hor-hero::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: -35% auto -35% -45%;
+  width: 42%;
+  pointer-events: none;
+  opacity: .24;
+  transform: skewX(-18deg);
+  background: linear-gradient(90deg,transparent,rgba(201,169,110,.16),rgba(85,201,155,.1),transparent);
+  animation: hor-data-scan 11s ease-in-out infinite;
+}
+.hidden-opportunities-radar .hor-hero::before {
+  opacity: .23;
+  background-size: 30px 30px;
+  mask-image: radial-gradient(ellipse at 20% 50%,black,transparent 76%);
+}
+.hidden-opportunities-radar .hor-hero h1 em {
+  color: #d7bd88;
+  background: linear-gradient(100deg,#f0d9a6 5%,#c9a96e 48%,#8bc9a9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+}
+.hidden-opportunities-radar .hor-kicker,
+.hidden-opportunities-radar .hor-section-heading__overline,
+.hidden-opportunities-radar .hor-opportunity-card__details summary { color: #d7bd88; }
+.hidden-opportunities-radar .hor-radar-art {
+  filter: drop-shadow(0 0 24px rgba(85,201,155,.12));
+  opacity: .96;
+}
+.hidden-opportunities-radar .hor-radar-art__halo {
+  background: radial-gradient(circle,rgba(85,201,155,.2),rgba(201,169,110,.06) 42%,transparent 70%);
+}
+.hidden-opportunities-radar .hor-radar-art__grid {
+  background:
+    repeating-linear-gradient(0deg,transparent 0 24px,rgba(85,201,155,.12) 25px),
+    repeating-linear-gradient(90deg,transparent 0 24px,rgba(85,201,155,.12) 25px);
+}
+.hidden-opportunities-radar .hor-radar-art__circle { border-color: rgba(201,169,110,.42); }
+.hidden-opportunities-radar .hor-radar-art__circle--middle { border-color: rgba(85,201,155,.38); }
+.hidden-opportunities-radar .hor-radar-art__circle--inner { border-color: rgba(201,169,110,.34); }
+.hidden-opportunities-radar .hor-radar-art__cross { background: rgba(201,169,110,.25); }
+.hidden-opportunities-radar .hor-radar-art__sweep {
+  background: conic-gradient(from 0deg,transparent 0deg 282deg,rgba(85,201,155,.025) 300deg,rgba(85,201,155,.28) 344deg,rgba(201,169,110,.18) 354deg,transparent 360deg);
+  animation-duration: 9s;
+}
+.hidden-opportunities-radar .hor-radar-art__blip {
+  box-shadow: 0 0 0 5px rgba(85,201,155,.14),0 0 22px rgba(85,201,155,.8);
+}
+.hidden-opportunities-radar .hor-radar-art__blip--two {
+  background: #d8b979;
+  box-shadow: 0 0 0 5px rgba(201,169,110,.14),0 0 22px rgba(201,169,110,.8);
+}
+.hidden-opportunities-radar .hor-radar-art__center {
+  color: #e4c98f;
+  border-color: rgba(201,169,110,.78);
+  box-shadow: 0 0 28px rgba(85,201,155,.2),inset 0 0 18px rgba(85,201,155,.08);
+  animation: hor-core-pulse 4s ease-in-out infinite;
+}
+.hidden-opportunities-radar .hor-panel,
+.hidden-opportunities-radar .hor-opportunity-card,
+.hidden-opportunities-radar .hor-coverage > div {
+  transition: transform .28s ease,border-color .28s ease,box-shadow .28s ease,background-color .28s ease;
+}
+.hidden-opportunities-radar .hor-panel:hover {
+  transform: translateY(-3px);
+  border-color: rgba(201,169,110,.48);
+  box-shadow: 0 22px 48px -34px rgba(0,0,0,.95),0 0 28px rgba(85,201,155,.07),inset 0 1px 0 rgba(255,255,255,.05);
+}
+.hidden-opportunities-radar .hor-opportunity-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(201,169,110,.46);
+  box-shadow: 0 14px 28px -24px rgba(201,169,110,.45),inset 0 1px 0 rgba(255,255,255,.05);
+}
+.hidden-opportunities-radar .hor-score {
+  position: relative;
+  box-shadow: 0 0 0 4px rgba(201,169,110,.045),0 0 22px rgba(201,169,110,.12),inset 0 0 12px rgba(201,169,110,.07);
+  animation: hor-score-breathe 3.8s ease-in-out infinite;
+}
+.hidden-opportunities-radar .hor-panel--confirmed .hor-score {
+  box-shadow: 0 0 0 4px rgba(85,201,155,.045),0 0 22px rgba(85,201,155,.13),inset 0 0 12px rgba(85,201,155,.07);
+}
+.hidden-opportunities-radar .hor-coverage > div:hover {
+  transform: translateY(-2px);
+  border-color: rgba(201,169,110,.4);
+}
+.hidden-opportunities-radar .hor-live i,
+.hidden-opportunities-radar .hor-kicker__pulse {
+  animation: hor-live-pulse 2.2s ease-out infinite;
+}
+@keyframes hor-data-scan {
+  0%,12% { left: -48%; opacity: 0; }
+  24% { opacity: .32; }
+  56% { left: 112%; opacity: .2; }
+  64%,100% { left: 112%; opacity: 0; }
+}
+@keyframes hor-core-pulse {
+  0%,100% { box-shadow: 0 0 18px rgba(85,201,155,.14),inset 0 0 10px rgba(85,201,155,.05); }
+  50% { box-shadow: 0 0 32px rgba(85,201,155,.28),0 0 48px rgba(201,169,110,.1),inset 0 0 16px rgba(85,201,155,.1); }
+}
+@keyframes hor-score-breathe {
+  0%,100% { filter: brightness(1); }
+  50% { filter: brightness(1.16); }
+}
+@keyframes hor-live-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(85,201,155,.34),0 0 12px rgba(85,201,155,.65); }
+  70%,100% { box-shadow: 0 0 0 7px rgba(85,201,155,0),0 0 12px rgba(85,201,155,.5); }
+}
+@media (max-width: 680px) {
+  .hidden-opportunities-radar .hor-hero::after { opacity: .12; animation-duration: 16s; }
+  .hidden-opportunities-radar .hor-radar-art { filter: none; }
+  .hidden-opportunities-radar .hor-panel:hover,
+  .hidden-opportunities-radar .hor-opportunity-card:hover,
+  .hidden-opportunities-radar .hor-coverage > div:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hidden-opportunities-radar .hor-hero::after,
+  .hidden-opportunities-radar .hor-radar-art__center,
+  .hidden-opportunities-radar .hor-score,
+  .hidden-opportunities-radar .hor-live i,
+  .hidden-opportunities-radar .hor-kicker__pulse { animation: none !important; }
+  .hidden-opportunities-radar .hor-panel,
+  .hidden-opportunities-radar .hor-opportunity-card,
+  .hidden-opportunities-radar .hor-coverage > div { transition: none !important; }
+}
