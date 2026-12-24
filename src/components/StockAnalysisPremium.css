@@ -149,3 +149,74 @@
   .stock-analysis-page .stock-analysis-result *,
   .stock-analysis-page > .flex.flex-wrap.gap-2 > button { transition: none !important; }
 }
+
+
+/* Light-theme contrast correction for analysis, market summary and symbol search.
+   Keep the premium dark treatment in dark mode; use readable ink on light surfaces. */
+html:not(.dark) .stock-analysis-page .stock-analysis-result {
+  color: #17251f;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(16,185,129,.08), transparent 34%),
+    radial-gradient(ellipse at 0% 38%, rgba(214,182,107,.07), transparent 30%),
+    linear-gradient(145deg,#f8fbf9 0%,#ffffff 52%,#f4f8f6 100%);
+  border-color: #cbded4;
+  box-shadow: 0 18px 48px -36px rgba(15,55,39,.28), inset 0 1px rgba(255,255,255,.9);
+}
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-white,
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-slate-50,
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-amber-50,
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-rose-50,
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-emerald-50,
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-violet-50,
+html:not(.dark) .stock-analysis-page .stock-analysis-result .bg-blue-50 { background: #ffffff !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-slate-900"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-gray-900"] { color: #0f172a !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-slate-800"] { color: #1e293b !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-slate-700"] { color: #334155 !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-slate-600"] { color: #475569 !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-slate-500"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-gray-500"] { color: #64748b !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-blue-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-blue-800"] { color: #1d4ed8 !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-indigo-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-indigo-800"] { color: #4338ca !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-violet-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-violet-800"] { color: #6d28d9 !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-cyan-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-cyan-800"] { color: #0e7490 !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-emerald-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-emerald-800"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-emerald-900"] { color: #047857 !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-rose-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-rose-800"] { color: #be123c !important; }
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-amber-700"],
+html:not(.dark) .stock-analysis-page .stock-analysis-result [class*="text-amber-800"] { color: #b45309 !important; }
+
+/* Market-summary rich text and metadata. */
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] { color: #1e293b; }
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-slate-900"],
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-gray-900"] { color: #0f172a !important; }
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-slate-800"],
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-gray-800"] { color: #1e293b !important; }
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-slate-700"],
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-gray-700"] { color: #334155 !important; }
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-slate-600"],
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-gray-600"] { color: #475569 !important; }
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-slate-500"],
+html:not(.dark) .stock-analysis-page > div[dir="rtl"] [class*="text-gray-500"] { color: #64748b !important; }
+
+/* Symbol-search snapshot: readable labels, values, and input text. */
+html:not(.dark) .stock-analysis-page > section { color: #1e293b; }
+html:not(.dark) .stock-analysis-page > section [class*="text-slate-900"] { color: #0f172a !important; }
+html:not(.dark) .stock-analysis-page > section [class*="text-slate-800"] { color: #1e293b !important; }
+html:not(.dark) .stock-analysis-page > section [class*="text-slate-700"] { color: #334155 !important; }
+html:not(.dark) .stock-analysis-page > section [class*="text-slate-600"] { color: #475569 !important; }
+html:not(.dark) .stock-analysis-page > section [class*="text-slate-500"] { color: #64748b !important; }
+html:not(.dark) .stock-analysis-page > section input { color: #0f172a !important; background: #ffffff !important; }
+html:not(.dark) .stock-analysis-page > section input::placeholder { color: #64748b !important; opacity: 1; }
+
+html:not(.dark) .stock-analysis-page .stock-analysis-result > .grid:first-of-type > * {
+  background: #ffffff !important;
+  border-color: #d7e5dd !important;
+  box-shadow: 0 8px 22px -18px rgba(15,55,39,.28), inset 0 1px #ffffff !important;
+}
