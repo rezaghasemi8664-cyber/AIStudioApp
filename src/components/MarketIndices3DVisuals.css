@@ -113,3 +113,64 @@
   .market-indices-motion button.group:hover { transform:translateY(-2px); }
   .market-indices-motion article:has(svg):hover { transform:none; }
 }
+
+
+/* Historical market chart: restore strong contrast on the light theme only. */
+html:not(.dark) .market-radar-history {
+  color: #1e293b;
+}
+html:not(.dark) .market-radar-history svg text {
+  fill: #334155;
+}
+html:not(.dark) .market-radar-history .text-slate-700,
+html:not(.dark) .market-radar-history .text-slate-600,
+html:not(.dark) .market-radar-history .text-slate-500,
+html:not(.dark) .market-radar-history .text-slate-400 {
+  color: #334155 !important;
+}
+html:not(.dark) .market-radar-history .text-slate-200 {
+  color: #1e293b !important;
+}
+html:not(.dark) .market-radar-history .text-sky-300,
+html:not(.dark) .market-radar-history .text-violet-300 {
+  color: #075985 !important;
+}
+html:not(.dark) .market-radar-history .text-emerald-400 {
+  color: #047857 !important;
+}
+html:not(.dark) .market-radar-history .text-rose-400 {
+  color: #be123c !important;
+}
+html:not(.dark) .market-radar-history .text-pink-400 {
+  color: #be185d !important;
+}
+html:not(.dark) .market-radar-history .text-emerald-400\/80 {
+  color: #047857 !important;
+}
+html:not(.dark) .market-radar-history .text-rose-400\/80 {
+  color: #be123c !important;
+}
+html:not(.dark) .market-radar-history button {
+  border-color: rgba(51, 65, 85, .2);
+}
+html:not(.dark) .market-radar-history button.text-slate-400,
+html:not(.dark) .market-radar-history button.text-slate-500 {
+  color: #475569 !important;
+}
+html:not(.dark) .market-radar-history button.text-sky-300,
+html:not(.dark) .market-radar-history button.text-violet-300 {
+  color: #075985 !important;
+}
+html:not(.dark) .market-radar-history label {
+  color: #334155 !important;
+}
+html:not(.dark) .market-radar-history .border-white\/5,
+html:not(.dark) .market-radar-history .border-white\/10 {
+  border-color: rgba(51, 65, 85, .18);
+}
+html:not(.dark) .market-radar-history .bg-white\/\[0\.03\],
+html:not(.dark) .market-radar-history .bg-white\/\[0\.02\],
+html:not(.dark) .market-radar-history .bg-white\/\[0\.06\],
+html:not(.dark) .market-radar-history .bg-black\/5 {
+  background-color: rgba(241, 245, 249, .88);
+}
