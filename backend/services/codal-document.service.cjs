@@ -361,6 +361,7 @@ function findMetricValues(sheets){
   }
   const selectedSheets=sheetSelections.filter(x=>x.selected),scopeCounts={};
   for(const item of selectedSheets){const s=item.selected.scope;if(s==='standalone'||s==='consolidated')scopeCounts[s]=(scopeCounts[s]||0)+1;}
+  if(scopeCounts.standalone&&scopeCounts.consolidated&&scopeCounts.standalone===scopeCounts.consolidated)return {};
   const dominantScope=Object.entries(scopeCounts).sort((a,b)=>b[1]-a[1])[0]?.[0]||null,best={};
   for(const selection of selectedSheets){
     const block=selection.selected;
@@ -371,7 +372,7 @@ function findMetricValues(sheets){
       if(!current||rank>current._rank)best[metric]={...candidate,_rank:rank};
     }
   }
-  const ambiguous=sheetSelections.some(x=>x.ambiguous);
+  const ambiguous=sheetSelections.some(x=>x.ambiguous)||selectedSheets.some(x=>x.selected.scope==='ambiguous');
   const result=Object.fromEntries(Object.entries(best).map(([k,v])=>[k,{value:v.value,sheet:v.sheet,label:v.label,confidence:v.confidence,priority:v.priority,distance:v.distance,blockId:v.blockId,scope:v.scope,rawValue:v.rawValue,rowIndex:v.rowIndex,cellIndex:v.cellIndex}]));
   // Ambiguous parallel blocks must not produce a seemingly complete financial dataset.
   if(ambiguous)return {};
