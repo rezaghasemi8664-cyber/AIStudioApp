@@ -372,7 +372,8 @@ function findMetricValues(sheets){
   }
   const ambiguous=sheetSelections.some(x=>x.ambiguous);
   const result=Object.fromEntries(Object.entries(best).map(([k,v])=>[k,{value:v.value,sheet:v.sheet,label:v.label,confidence:v.confidence,priority:v.priority,distance:v.distance,blockId:v.blockId,scope:v.scope,rawValue:v.rawValue,rowIndex:v.rowIndex,cellIndex:v.cellIndex}]));
-  if(ambiguous)Object.defineProperty(result,'_ambiguousBlocks',{value:true,enumerable:false});
+  // Ambiguous parallel blocks must not produce a seemingly complete financial dataset.
+  if(ambiguous)return {};
   return result;
 }
 async function extractFinancialDataFromExcel(rawUrl){const downloaded=await downloadDocument(rawUrl);if(!looksLikeExcel(downloaded.contentType,downloaded.finalUrl,downloaded.buffer))throw new Error('CODAL attachment is not recognized as an Excel document');const sheets=extractExcelRows(downloaded.buffer);return{sourceType:'excel',url:downloaded.finalUrl,bytes:downloaded.bytes,sheetCount:sheets.length,metrics:findMetricValues(sheets)};}
