@@ -1052,7 +1052,26 @@ function createPageShell(
   const styleNode = createScopedExportStyles();
   page.appendChild(styleNode);
 
+  // Full-page, low-opacity watermark is recreated for every paginated page.
+  const watermark = document.createElement('img');
+  watermark.crossOrigin = 'anonymous';
+  watermark.referrerPolicy = 'no-referrer';
+  watermark.src = '/roniya-growth-logo.webp';
+  watermark.alt = '';
+  watermark.setAttribute('aria-hidden', 'true');
+  watermark.style.position = 'absolute';
+  watermark.style.inset = '0';
+  watermark.style.width = '100%';
+  watermark.style.height = '100%';
+  watermark.style.objectFit = 'contain';
+  watermark.style.opacity = '0.045';
+  watermark.style.pointerEvents = 'none';
+  watermark.style.zIndex = '0';
+  page.appendChild(watermark);
+
   const header = document.createElement('div');
+  header.style.position = 'relative';
+  header.style.zIndex = '1';
   header.style.display = 'flex';
   header.style.alignItems = 'center';
   header.style.justifyContent = 'space-between';
@@ -1107,6 +1126,8 @@ function createPageShell(
   }
 
   const body = document.createElement('div');
+  body.style.position = 'relative';
+  body.style.zIndex = '1';
   body.style.width = '100%';
   body.style.boxSizing = 'border-box';
   body.style.overflow = 'visible';
