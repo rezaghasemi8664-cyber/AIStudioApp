@@ -106,6 +106,14 @@
 .stock-analysis-page .stock-analysis-result [class*="text-slate-600"],
 .stock-analysis-page .stock-analysis-result [class*="text-slate-500"],
 .stock-analysis-page .stock-analysis-result [class*="text-gray-500"] { color: #a7beb2 !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-blue-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-blue-800"],
+.stock-analysis-page .stock-analysis-result [class*="text-indigo-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-indigo-800"],
+.stock-analysis-page .stock-analysis-result [class*="text-violet-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-violet-800"] { color: #a8c9ff !important; }
+.stock-analysis-page .stock-analysis-result [class*="text-cyan-700"],
+.stock-analysis-page .stock-analysis-result [class*="text-cyan-800"] { color: #83e4e6 !important; }
 .stock-analysis-page .stock-analysis-result [class*="text-emerald-800"],
 .stock-analysis-page .stock-analysis-result [class*="text-emerald-900"] { color: #72dfb3 !important; }
 .stock-analysis-page .stock-analysis-result [class*="text-rose-700"],
