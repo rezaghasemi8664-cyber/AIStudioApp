@@ -285,18 +285,16 @@ function hasUsableFinancialMetrics(metrics) {
   return core.filter(key => metrics[key] && isPlausibleMetricValue(key, metrics[key].value)).length >= 2;
 }
 function findMetricValues(sheets){
-  const best={};
   const currentPeriodHints=['دوره جاری','سال مالی جاری','جاری','current period','current year'];
   const comparisonPeriodHints=['دوره مشابه','سال مالی مشابه','دوره قبل','سال قبل','سال مالی قبل','comparative','prior period','previous year'];
-
+  const scopeHints=[
+    {key:'consolidated',patterns:['تلفیقی','صورتهای مالی تلفیقی','صورت مالی تلفیقی','consolidated']},
+    {key:'standalone',patterns:['شرکت اصلی','جداگانه','صورتهای مالی جداگانه','صورت مالی جداگانه','parent only','standalone']}
+  ];
   const columnHintScore=(rows,rowIndex,columnIndex)=>{
     let score=0;
-    // Inspect the same column as the candidate, not the whole header row.
-    // This prevents a "current period" label in one column from boosting
-    // every numeric value in the row equally.
     for(let r=Math.max(0,rowIndex-6);r<rowIndex;r++){
-      const row=rows[r]||[];
-      const text=normalizeText(row[columnIndex]||'');
+      const text=normalizeText((rows[r]||[])[columnIndex]||'');
       if(!text)continue;
       const normalized=normalizeMetricLabel(text);
       if(currentPeriodHints.some(h=>normalized.includes(normalizeMetricLabel(h))))score+=32;
@@ -304,13 +302,16 @@ function findMetricValues(sheets){
     }
     return score;
   };
-
-  for(const sheet of sheets){
-    const rows=sheet.rows||[];
+  const identifyScope=(rows,from,to)=>{
+    const context=rows.slice(Math.max(0,from-8),Math.min(rows.length,Math.max(from+8,to))).flat().map(normalizeText).join(' ');
+    const normalized=normalizeMetricLabel(context);
+    const hits=scopeHints.filter(group=>group.patterns.some(p=>normalized.includes(normalizeMetricLabel(p)))).map(x=>x.key);
+    return hits.length===1?hits[0]:(hits.length>1?'ambiguous':'unspecified');
+  };
+  const parseBlock=(sheet,rows,blockId,scope)=>{
+    const best={};
     for(let rowIndex=0;rowIndex<rows.length;rowIndex++){
-      const rawRow=rows[rowIndex];
-      const cells=(rawRow||[]).map(normalizeText);
-      const normalizedCells=cells.map(normalizeMetricLabel);
+      const cells=(rows[rowIndex]||[]).map(normalizeText),normalizedCells=cells.map(normalizeMetricLabel);
       for(let i=0;i<cells.length;i++){
         const label=cells[i],normalizedLabel=normalizedCells[i];
         if(!normalizedLabel)continue;
@@ -318,30 +319,61 @@ function findMetricValues(sheets){
           if(!patterns.some(p=>{const pNorm=normalizeMetricLabel(p);return normalizedLabel===pNorm||normalizedLabel.includes(pNorm);}))continue;
           let candidates=numericCandidates(cells,i,1);
           if(!candidates.length)candidates=numericCandidates(cells,i,-1);
-          // A standalone year/date is never itself a financial value. Small period
-          // numbers are strongly penalized, while header-aware scoring below
-          // selects the intended current-period column when several numeric
-          // periods are present.
-          candidates=candidates.filter(candidate=>!candidate.isYear&&isPlausibleMetricValue(metric,candidate.value));
-          candidates=candidates.map(candidate=>({
-            ...candidate,
-            score:candidate.score+columnHintScore(rows,rowIndex,candidate.index)
-          })).sort((a,b)=>b.score-a.score);
+          // EPS is a monetary per-share value: ۱۴۷۰ ریال is not a year.
+          candidates=candidates.filter(candidate=>(metric==='eps'||!candidate.isYear)&&isPlausibleMetricValue(metric,candidate.value));
+          candidates=candidates.map(candidate=>({...candidate,score:candidate.score+columnHintScore(rows,rowIndex,candidate.index)})).sort((a,b)=>b.score-a.score);
           if(!candidates.length){
             const embedded=embeddedNumber(label);
-            if(embedded!==null&&isPlausibleMetricValue(metric,embedded))candidates=[{value:embedded,distance:0,score:72,isYear:false,isSmallPeriod:false,index:i}];
+            if(embedded!==null&&isPlausibleMetricValue(metric,embedded))candidates=[{value:embedded,distance:0,score:72,isYear:false,isSmallPeriod:false,index:i,raw:label}];
           }
           if(!candidates.length)continue;
-          const chosen=candidates[0];
-          const priority=metricPriority(metric,label);
+          const chosen=candidates[0],priority=metricPriority(metric,label);
           const confidence=Math.max(0,Math.min(100,chosen.score+(priority-50)*0.35));
-          const candidate={value:chosen.value,sheet:sheet.name,label,priority,distance:chosen.distance,confidence,isYear:Boolean(chosen.isYear),isSmallPeriod:Boolean(chosen.isSmallPeriod)};
+          const candidate={value:chosen.value,sheet:sheet.name,label,priority,distance:chosen.distance,confidence,blockId,scope,rawValue:chosen.raw||String(chosen.value),rowIndex,cellIndex:chosen.index};
           if(!best[metric]||candidate.confidence>best[metric].confidence)best[metric]=candidate;
         }
       }
     }
+    const core=['revenue','operatingProfit','netProfit','assets','liabilities','equity','eps'];
+    return {metrics:best,coverage:core.filter(k=>best[k]).length,confidence:Object.values(best).reduce((sum,item)=>sum+item.confidence,0),scope,blockId};
+  };
+  const sheetSelections=[];
+  for(const sheet of sheets){
+    const rows=sheet.rows||[];
+    if(!rows.length)continue;
+    const anchors=[];
+    for(let i=0;i<rows.length;i++){
+      const hasRevenue=(rows[i]||[]).map(normalizeText).some(cell=>{
+        const normalized=normalizeMetricLabel(cell);
+        return (METRIC_PATTERNS.revenue||[]).some(p=>normalized===normalizeMetricLabel(p));
+      });
+      if(hasRevenue)anchors.push(i);
+    }
+    const boundaries=anchors.length>1?anchors:[0],blocks=[];
+    for(let b=0;b<boundaries.length;b++){
+      const from=boundaries[b],to=anchors.length>1?(boundaries[b+1]??rows.length):rows.length;
+      blocks.push(parseBlock(sheet,rows.slice(from,to),(sheet.name||'sheet')+':'+(from+1)+'-'+to,identifyScope(rows,from,to)));
+    }
+    blocks.sort((a,b)=>b.coverage-a.coverage||b.confidence-a.confidence);
+    if(blocks.length>1&&blocks[0].coverage===blocks[1].coverage&&Math.abs(blocks[0].confidence-blocks[1].confidence)<8)sheetSelections.push({ambiguous:true,blocks:blocks.slice(0,2)});
+    else sheetSelections.push({ambiguous:false,selected:blocks[0]});
   }
-  return Object.fromEntries(Object.entries(best).map(([k,v])=>[k,{value:v.value,sheet:v.sheet,label:v.label,confidence:v.confidence,priority:v.priority,distance:v.distance}]));
+  const selectedSheets=sheetSelections.filter(x=>x.selected),scopeCounts={};
+  for(const item of selectedSheets){const s=item.selected.scope;if(s==='standalone'||s==='consolidated')scopeCounts[s]=(scopeCounts[s]||0)+1;}
+  const dominantScope=Object.entries(scopeCounts).sort((a,b)=>b[1]-a[1])[0]?.[0]||null,best={};
+  for(const selection of selectedSheets){
+    const block=selection.selected;
+    if(dominantScope&&['standalone','consolidated'].includes(block.scope)&&block.scope!==dominantScope)continue;
+    for(const [metric,candidate] of Object.entries(block.metrics)){
+      const current=best[metric],scopePenalty=dominantScope&&candidate.scope!==dominantScope?20:0;
+      const rank=candidate.confidence-scopePenalty+(candidate.scope===dominantScope?12:0);
+      if(!current||rank>current._rank)best[metric]={...candidate,_rank:rank};
+    }
+  }
+  const ambiguous=sheetSelections.some(x=>x.ambiguous);
+  const result=Object.fromEntries(Object.entries(best).map(([k,v])=>[k,{value:v.value,sheet:v.sheet,label:v.label,confidence:v.confidence,priority:v.priority,distance:v.distance,blockId:v.blockId,scope:v.scope,rawValue:v.rawValue,rowIndex:v.rowIndex,cellIndex:v.cellIndex}]));
+  if(ambiguous)Object.defineProperty(result,'_ambiguousBlocks',{value:true,enumerable:false});
+  return result;
 }
 async function extractFinancialDataFromExcel(rawUrl){const downloaded=await downloadDocument(rawUrl);if(!looksLikeExcel(downloaded.contentType,downloaded.finalUrl,downloaded.buffer))throw new Error('CODAL attachment is not recognized as an Excel document');const sheets=extractExcelRows(downloaded.buffer);return{sourceType:'excel',url:downloaded.finalUrl,bytes:downloaded.bytes,sheetCount:sheets.length,metrics:findMetricValues(sheets)};}
 async function extractFinancialDataFromAnnouncementLive(announcement){
