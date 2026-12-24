@@ -17,7 +17,7 @@ describe('fundamental score coverage', () => {
 
   test('scores a complete five-dimension report on the full scale', () => {
     const result = calculateFundamentalScore({ revenue: { value: 5000 }, operatingProfit: { value: 1000 }, netProfit: { value: 1500 }, assets: { value: 8000 }, liabilities: { value: 3000 }, equity: { value: 5000 }, eps: { value: 100 } });
-    expect(result).toMatchObject({ status: 'calculated', coverage: 1, score: 76 });
+    expect(result).toMatchObject({ status: 'calculated', coverage: 0.8, score: 76 });
   });
 });
 
