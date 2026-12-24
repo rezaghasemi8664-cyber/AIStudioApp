@@ -105,6 +105,30 @@ function classifyAnnouncement(announcement) {
   };
 }
 
+function extractFilingPeriod(announcement) {
+  const title = normalizeText(announcement?.title || announcement?.Title || '');
+  const durationMatch = title.match(/(\\d{1,2})\\s*ماهه/);
+  const wordDurations = [
+    { pattern: /دوازده\\s*ماهه|یک\\s*ساله|سالانه/, months: 12 },
+    { pattern: /نه\\s*ماهه/, months: 9 },
+    { pattern: /شش\\s*ماهه/, months: 6 },
+    { pattern: /سه\\s*ماهه/, months: 3 },
+  ];
+  let periodMonths = durationMatch ? Number(durationMatch[1]) : null;
+  if (!periodMonths) {
+    const matched = wordDurations.find(item => item.pattern.test(title));
+    periodMonths = matched ? matched.months : null;
+  }
+  const endMatch = title.match(/(?:منتهی\\s*به|پایان\\s*دوره)\\s*(\\d{4}[/-]\\d{1,2}[/-]\\d{1,2})/);
+  return {
+    periodMonths: periodMonths && periodMonths >= 1 && periodMonths <= 12 ? periodMonths : null,
+    periodDays: periodMonths && periodMonths >= 1 && periodMonths <= 12
+      ? Math.round(periodMonths * 365 / 12)
+      : null,
+    periodEnd: endMatch ? endMatch[1] : null,
+  };
+}
+
 function aggregateNumericMetrics(documents) {
   // Financial statements for the same issuer can be standalone, consolidated,
   // or cover different reporting periods. Combining individual metrics from
@@ -123,6 +147,7 @@ function aggregateNumericMetrics(documents) {
         document?.announcement?.date_title || null;
       const filingTitle = document?.announcement?.title ||
         document?.announcement?.Title || null;
+      const filingPeriod = extractFilingPeriod(document?.announcement);
       for (const [key, value] of Object.entries(document?.metrics || {})) {
         if (!value || !Number.isFinite(Number(value.value))) continue;
         metrics[key] = {
@@ -132,6 +157,11 @@ function aggregateNumericMetrics(documents) {
           sourceDocumentIndex: documentIndex,
           filingDate,
           filingTitle,
+          periodEnd: filingPeriod.periodEnd,
+          periodMonths: filingPeriod.periodMonths,
+          ...(key === 'netProfit' && filingPeriod.periodDays
+            ? { periodDays: filingPeriod.periodDays }
+            : {}),
         };
       }
       // Never score a filing whose metrics have mixed, ambiguous, or missing
