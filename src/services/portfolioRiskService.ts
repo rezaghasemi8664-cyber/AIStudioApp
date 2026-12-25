@@ -34,7 +34,7 @@ const maxDrawdown = (returns: number[]): number | null => {
 export async function getPortfolioRisk(): Promise<PortfolioRiskResult> {
   const analytics = await getPortfolioAnalytics();
   const series = buildSynchronizedPortfolioSeries(analytics);
-  const returns = series.portfolioReturns;
+  const returns = series.valuationComplete ? series.portfolioReturns : [];
   const points = series.alignedDates.map((date, index) => ({
     date, dailyReturnPercent: returns[index] * 100,
   }));
