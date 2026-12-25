@@ -188,7 +188,7 @@ async function getPortfolioQuotes(userId, items, snapshotOverride = undefined) {
     currentValue,
     costBasis,
     unrealizedPnl: currentValue - costBasis,
-    dataStatus: quotedItems.some(item => item.dataStatus === 'LIVE') ? 'LIVE' : (quotedItems.some(item => item.dataStatus === 'CACHED') ? 'CACHED' : 'UNAVAILABLE'),
+    dataStatus: quotedItems.some(item => item.valuationStatus === 'LIVE') ? 'LIVE' : (quotedItems.some(item => Number(item.lastKnownPrice) > 0) ? 'CACHED' : 'UNAVAILABLE'),
     snapshotId: snapshot?.snapshotId ?? null,
     snapshotUpdatedAt: snapshot?.snapshotUpdatedAt ?? null
   };
@@ -408,7 +408,7 @@ router.get('/summary', authMiddleware, async (req, res) => {
     const quotedCostBasis = quoted.reduce((sum, item) => sum + item.quantity * item.buyPrice, 0);
     const unrealizedPnl = currentValue - quotedCostBasis;
     const realizedPnl = state.portfolio.soldTrades.reduce((sum, trade) => sum + trade.realizedPnl, 0);
-    const dataStatus = items.some(item => item.dataStatus === 'LIVE') ? 'LIVE' : (items.some(item => item.dataStatus === 'CACHED') ? 'CACHED' : 'UNAVAILABLE');
+    const dataStatus = items.some(item => item.valuationStatus === 'LIVE') ? 'LIVE' : (items.some(item => Number(item.lastKnownPrice) > 0) ? 'CACHED' : 'UNAVAILABLE');
     return res.json({ success: true, data: { totalItems: items.length, totalInvested, currentValue, unrealizedPnl, realizedPnl, dataStatus, soldTrades: state.portfolio.soldTrades, items } });
   } catch (error) {
     console.error('[PORTFOLIO] SUMMARY failed:', error);
