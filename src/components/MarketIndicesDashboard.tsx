@@ -198,12 +198,12 @@ const MarketIndicesDashboard: React.FC = () => {
   if (loading && !data) return <section dir="rtl" className={`${card} animate-pulse text-slate-500`}>در حال دریافت داده‌های معتبر بازار…</section>;
   if (error && !data) return <section dir="rtl" className={`${card} text-center`}><p className="text-rose-500">{error}</p></section>;
 
-  return <section dir="rtl" className="page-shell market-indices-motion space-y-5">
-    <header className={`${card} flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between`}>
-      <div><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-black text-[var(--color-text-primary)]">شاخص‌های بازار</h1><span className={`rounded-full px-3 py-1 text-xs font-bold ${data?.marketOpen ? 'bg-emerald-500/10 text-emerald-500' : 'bg-slate-500/10 text-slate-500'}`}>{data?.marketOpen ? 'بازار باز' : 'بازار بسته / خارج از جلسه'}</span><span className={`rounded-full px-3 py-1 text-xs font-bold ${stale ? 'bg-amber-500/10 text-amber-500' : 'bg-sky-500/10 text-sky-500'}`}>{stale ? 'داده ذخیره‌شده یا قدیمی' : 'داده خوانده‌شده از دیتابیس مشترک'}</span></div><p className="mt-2 text-xs text-slate-500">تاریخ و زمان ثبت داده در منبع: {lastUpdated}</p></div>
+  return <section dir="rtl" className="page-shell market-indices-motion mi-dashboard space-y-5">
+    <header className={`${card} mi-dashboard-hero flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between`}>
+      <div><div className="mi-dashboard-kicker">RONIYA · MARKET INTELLIGENCE</div><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-black text-[var(--color-text-primary)]">شاخص‌های بازار</h1><span className={`rounded-full px-3 py-1 text-xs font-bold ${data?.marketOpen ? 'bg-emerald-500/10 text-emerald-500' : 'bg-slate-500/10 text-slate-500'}`}>{data?.marketOpen ? 'بازار باز' : 'بازار بسته / خارج از جلسه'}</span><span className={`rounded-full px-3 py-1 text-xs font-bold ${stale ? 'bg-amber-500/10 text-amber-500' : 'bg-sky-500/10 text-sky-500'}`}>{stale ? 'داده ذخیره‌شده یا قدیمی' : 'داده خوانده‌شده از دیتابیس مشترک'}</span></div><p className="mt-2 text-xs text-slate-500">تاریخ و زمان ثبت داده در منبع: {lastUpdated}</p></div>
     </header>
 
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="mi-dashboard-kpis grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Metric label="شاخص کل بورس" value={fa(mainIndex?.value, 2)} change={mainIndex?.changePercent ?? null} sub={mainIndex ? `تغییر: ${fa(mainIndex.changeValue, 2)}` : 'داده معتبر موجود نیست'} />
       <Metric label="شاخص کل هم‌وزن" value={fa(equalIndex?.value, 2)} change={equalIndex?.changePercent ?? null} sub={equalIndex ? `تغییر: ${fa(equalIndex.changeValue, 2)}` : 'داده معتبر موجود نیست'} />
       <Metric label="شاخص قیمت" value={priceIndex?.value == null ? 'در دسترس نیست' : fa(priceIndex.value, 2)} change={priceIndex?.changePercent ?? null} sub={priceIndex ? `تغییر: ${fa(priceIndex.changeValue, 2)}` : 'در پاسخ معتبر منبع موجود نیست'} />
@@ -219,7 +219,7 @@ const MarketIndicesDashboard: React.FC = () => {
 
     <MarketIndices3DVisuals data={data} score={score.value} />
 
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+    <div className="mi-dashboard-overview grid grid-cols-1 gap-4 xl:grid-cols-3">
       <article className={`${card} xl:col-span-2`}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-black text-[var(--color-text-primary)]">وضعیت کلی بازار رونیا</h2><p className="mt-1 text-xs text-slate-500">{score.detail}</p></div><span className={`rounded-full px-3 py-1 text-sm font-black ${score.value == null ? 'bg-slate-500/10 text-slate-500' : score.value >= 60 ? 'bg-emerald-500/10 text-emerald-500' : score.value <= 40 ? 'bg-rose-500/10 text-rose-500' : 'bg-amber-500/10 text-amber-500'}`}>{score.label}</span></div>
         <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center"><div className="flex h-28 w-28 shrink-0 flex-col items-center justify-center rounded-full border-8 border-sky-500/30"><strong className="text-3xl font-black tabular-nums text-[var(--color-text-primary)]">{score.value == null ? '—' : fa(score.value)}</strong><span className="text-xs text-slate-500">از ۱۰۰</span></div><div className="flex-1"><div className="h-3 overflow-hidden rounded-full bg-slate-500/15"><div className={`h-full rounded-full ${score.value == null ? 'bg-slate-400' : score.value >= 60 ? 'bg-emerald-500' : score.value <= 40 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${score.value ?? 0}%` }} /></div><div className="mt-2 flex justify-between text-xs text-slate-500"><span>تمایل منفی</span><span>متعادل</span><span>تمایل مثبت</span></div><p className="mt-3 text-sm text-slate-500">پوشش معیارهای معتبر: {fa(score.coverage)}٪ · وضعیت بر اساس قواعد شفاف و داده‌های موجود محاسبه می‌شود.</p><div className="mt-4 rounded-2xl border border-[var(--color-border)] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-bold text-[var(--color-text-primary)]">قدرت حرکت بازار</span><span className={`rounded-full px-3 py-1 text-xs font-black ${marketStrength.label === 'قوی' ? 'bg-sky-500/10 text-sky-500' : marketStrength.label === 'متوسط' ? 'bg-amber-500/10 text-amber-500' : 'bg-slate-500/10 text-slate-500'}`}>{marketStrength.label}</span></div><p className="mt-2 text-xs leading-5 text-slate-500">{marketStrength.detail}</p></div></div></div>
@@ -232,17 +232,19 @@ const MarketIndicesDashboard: React.FC = () => {
       </div></article>
     </div>
 
-    <article className={card}><div className="mb-4"><h2 className="text-lg font-black text-[var(--color-text-primary)]">هشدارهای تحلیلی</h2><p className="mt-1 text-xs text-slate-500">هشدارها بر اساس قواعد و داده‌های همین دریافت ساخته می‌شوند؛ سیگنال خرید یا فروش نیستند.</p></div>{alerts.length ? <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{alerts.map((alert, index) => <div key={`${alert.title}-${index}`} className={`rounded-2xl border p-4 ${alert.kind === 'warning' ? 'border-amber-500/20 bg-amber-500/5' : 'border-sky-500/20 bg-sky-500/5'}`}><div className={`font-black ${alert.kind === 'warning' ? 'text-amber-500' : 'text-sky-500'}`}>{alert.title}</div><p className="mt-2 text-sm leading-6 text-[var(--color-text-primary)]">{alert.detail}</p></div>)}</div> : <p className="rounded-2xl bg-slate-500/5 p-4 text-sm text-slate-500">در داده‌های فعلی هشدار فعالی شناسایی نشد؛ این به معنی نبود ریسک نیست.</p>}</article>
+    <article className={`${card} mi-dashboard-alerts`}><div className="mb-4"><h2 className="text-lg font-black text-[var(--color-text-primary)]">هشدارهای تحلیلی</h2><p className="mt-1 text-xs text-slate-500">هشدارها بر اساس قواعد و داده‌های همین دریافت ساخته می‌شوند؛ سیگنال خرید یا فروش نیستند.</p></div>{alerts.length ? <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{alerts.map((alert, index) => <div key={`${alert.title}-${index}`} className={`rounded-2xl border p-4 ${alert.kind === 'warning' ? 'border-amber-500/20 bg-amber-500/5' : 'border-sky-500/20 bg-sky-500/5'}`}><div className={`font-black ${alert.kind === 'warning' ? 'text-amber-500' : 'text-sky-500'}`}>{alert.title}</div><p className="mt-2 text-sm leading-6 text-[var(--color-text-primary)]">{alert.detail}</p></div>)}</div> : <p className="rounded-2xl bg-slate-500/5 p-4 text-sm text-slate-500">در داده‌های فعلی هشدار فعالی شناسایی نشد؛ این به معنی نبود ریسک نیست.</p>}</article>
 
-    <article className={card}>
+    <section className="mi-dashboard-history" aria-label="روند تاریخی بازار">
+      <MarketRadarHistoryChart />
+    </section>
+
+    <article className={`${card} mi-dashboard-heatmap`}>
       <div className="mb-4">
         <h2 className="text-lg font-black text-[var(--color-text-primary)]">نقشه حرارتی صنایع</h2>
         <p className="mt-1 text-xs text-slate-500">برای مشاهده قیمت و درصد تغییر نمادها روی کارت صنعت کلیک کنید.</p>
       </div>
       <IndustryHeatmap rows={breadth?.sectors.rows ?? []} symbols={industrySymbols} symbolsLoading={industrySymbolsLoading} symbolsAvailable={industrySymbolsAvailable} />
     </article>
-
-    <MarketRadarHistoryChart />
   </section>;
 };
 
