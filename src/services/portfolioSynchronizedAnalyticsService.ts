@@ -96,8 +96,14 @@ export function buildSynchronizedPortfolioSeries(
       : null;
     if (latest != null) latestValues.set(symbol, latest * item.quantity);
   });
-  const totalLatestValue = Array.from(latestValues.values()).reduce((sum, value) => sum + value, 0);
-  const weights = new Map(symbols.map(symbol => [symbol, totalLatestValue > 0 ? (latestValues.get(symbol) || 0) / totalLatestValue : 0]));
+  const allHoldingsValued = symbols.length > 0 && symbols.every(symbol => latestValues.has(symbol));
+  const totalLatestValue = allHoldingsValued
+    ? Array.from(latestValues.values()).reduce((sum, value) => sum + value, 0)
+    : 0;
+  // Never silently renormalize weights after dropping a holding with a stale/missing quote.
+  const weights = new Map(symbols.map(symbol => [
+    symbol, totalLatestValue > 0 ? (latestValues.get(symbol) || 0) / totalLatestValue : 0,
+  ]));
 
   const returnsBySymbol = new Map<string, Map<string, number>>();
   symbols.forEach(symbol => {
