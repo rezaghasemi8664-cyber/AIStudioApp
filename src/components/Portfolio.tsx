@@ -12,7 +12,7 @@ import JalaliDatePicker from './JalaliDatePicker';
 import { formatPortfolioDate, formatPortfolioDateTime } from '../utils/portfolioDate';
 import PortfolioMonitorAlerts from './PortfolioMonitorAlerts';
 
-interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; priceSource?: 'SNAPSHOT' | 'HISTORY' | null; priceDate?: string | null; valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE'; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
+interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; priceSource?: 'SNAPSHOT' | 'HISTORY' | null; priceDate?: string | null; valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE'; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; changePercent?: number | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
 interface PortfolioOptimizationView extends PortfolioOptimizationResult { totalCurrentValue: number; totalCost: number; totalPnl: number; totalPnlPercent: number; symbolCount: number; realizedPnl: number; realizedPnlPercent: number; realizedCostBasis: number; realizedTradeCount: number; }
 const formatNumber = (num: number) => Number(num || 0).toLocaleString('fa-IR');
 const formatJalaliDate = (value: string) => formatPortfolioDate(value);
@@ -78,7 +78,7 @@ const PortfolioItemCard: React.FC<CardProps> = ({ item, onRemove, onEdit, isRefr
 };
 
 type PortfolioMonitorMarketRow = {
-  symbol: string; name?: string | null; lastPrice?: number | null; lastChange?: number | null; lastChangePercent?: number | null;
+  symbol: string; name?: string | null; lastPrice?: number | null; lastTradedPrice?: number | null; lastChange?: number | null; lastChangePercent?: number | null;
   closingPrice?: number | null; closingChange?: number | null; closingChangePercent?: number | null;
 };
 type PortfolioMonitorSnapshot = { symbols: PortfolioMonitorMarketRow[]; snapshotUpdatedAt?: string | null };
@@ -133,7 +133,7 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
     return Array.from(grouped.values()).map(holding => {
       const market = marketRows.get(holding.symbol);
       const close = Number(market?.closingPrice); const last = Number(market?.lastPrice);
-      const hasClose = Number.isFinite(close) && close > 0; const hasLast = Number.isFinite(last) && last > 0;
+      const hasClose = Number.isFinite(close) && close > 0; const hasLast = (Number.isFinite(last) && last > 0) || (Number.isFinite(Number(market?.lastTradedPrice)) && Number(market?.lastTradedPrice) > 0);
       const snapshotPrice = Number(holding.currentPrice);
       const historicalPrice = Number(holding.lastKnownPrice);
       const hasResolvedSnapshotPrice = Number.isFinite(snapshotPrice) && snapshotPrice > 0;
@@ -162,10 +162,10 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
         </tr></thead><tbody>{holdings.map(row => <tr key={row.symbol} className="border-t border-gray-100 hover:bg-gray-50/70 dark:border-gray-700 dark:hover:bg-gray-800/40">
           <td className="px-3 py-3 text-center font-bold" dir="ltr">{row.symbol}</td><td className="whitespace-nowrap px-3 py-3 text-center">{row.name}</td>
           <td className="px-3 py-3 text-center">{numberText(row.quantity)}</td><td className="px-3 py-3 text-center">{numberText(row.averageEntry)}</td>
-          <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.lastChange)}`}>{row.hasLast ? numberText(row.market?.lastPrice) : row.hasResolvedSnapshotPrice ? numberText(row.valuationPrice) : '—'}</td>
-          <td className={`px-3 py-3 text-center ${changeClass(row.market?.lastChange)}`}>{changeText(row.market?.lastChange)}</td><td className={`px-3 py-3 text-center ${changeClass(row.market?.lastChangePercent)}`}>{changeText(row.market?.lastChangePercent, true)}</td>
-          <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.closingChange)}`}>{row.hasClose ? numberText(row.market?.closingPrice) : '—'}</td>
-          <td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChange)}`}>{changeText(row.market?.closingChange)}</td><td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChangePercent)}`}>{changeText(row.market?.closingChangePercent, true)}</td>
+          <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.lastChange)}`}>{row.hasLast ? numberText(Number(row.market?.lastPrice) > 0 ? row.market?.lastPrice : row.market?.lastTradedPrice) : row.hasResolvedSnapshotPrice ? numberText(row.valuationPrice) : '—'}</td>
+          <td className={`px-3 py-3 text-center ${changeClass(row.market?.lastChange)}`}>{changeText(row.hasResolvedSnapshotPrice ? row.market?.lastChange : null)}</td><td className={`px-3 py-3 text-center ${changeClass(row.hasResolvedSnapshotPrice ? row.market?.lastChangePercent : null)}`}>{changeText(row.hasResolvedSnapshotPrice ? row.market?.lastChangePercent : null, true)}</td>
+          <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.closingChange)}`}>{row.hasClose ? numberText(row.market?.closingPrice) : numberText(row.valuationPrice)}</td>
+          <td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChange)}`}>{changeText(row.hasResolvedSnapshotPrice ? row.market?.closingChange : null)}</td><td className={`px-3 py-3 text-center ${changeClass(row.hasResolvedSnapshotPrice ? row.market?.closingChangePercent : null)}`}>{changeText(row.hasResolvedSnapshotPrice ? row.market?.closingChangePercent : null, true)}</td>
           <td className={`px-3 py-3 text-center font-semibold ${row.hasHistoricalPrice ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500'}`}>{row.hasHistoricalPrice ? numberText(row.lastKnownPrice) : '—'}{row.hasHistoricalPrice && <div className="text-[10px]">آخرین قیمت ثبت‌شده از تاریخچه خام</div>}</td>
           <td className="px-3 py-3 text-center">{row.hasHistoricalPrice && (row.priceDate || row.lastTradeDate) ? formatJalaliDate((row.priceDate || row.lastTradeDate) as string) : '—'}</td>
           <td className="px-3 py-3 text-center">{row.currentValue == null ? '—' : numberText(row.currentValue)}{row.hasHistoricalPrice && <div className="text-[10px] text-amber-600">برآوردی</div>}</td><td className={`px-3 py-3 text-center font-semibold ${changeClass(row.pnl)}`}>{row.pnl == null ? '—' : numberText(row.pnl)}</td><td className={`px-3 py-3 text-center font-semibold ${changeClass(row.pnlPercent)}`}>{row.pnlPercent == null ? '—' : changeText(row.pnlPercent, true)}</td>

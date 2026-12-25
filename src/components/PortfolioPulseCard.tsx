@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { getCached } from '../services/apiClient';
 import type { PortfolioItem } from '../types';
 
-type PulseItem = PortfolioItem & { name?: string; currentPrice?: number | null };
-type MarketRow = { symbol?: string; name?: string; industryName?: string; sectorName?: string; industry?: string; sector?: string; lastPrice?: number; closingPrice?: number; lastChangePercent?: number; closingChangePercent?: number };
+type PulseItem = PortfolioItem & { name?: string; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; priceSource?: 'SNAPSHOT' | 'HISTORY' | null; priceDate?: string | null; changePercent?: number | null };
+type MarketRow = { symbol?: string; name?: string; industryName?: string; sectorName?: string; industry?: string; sector?: string; lastPrice?: number; lastTradedPrice?: number; closingPrice?: number; lastChangePercent?: number; closingChangePercent?: number };
 type RadarOpportunity = { symbol: string; group?: string; score?: number; rsi14?: number; sma20?: number; sma50?: number; volumePaceRatio?: number; reasons?: string[]; pendingConditions?: string[] };
 type RadarPayload = { opportunities?: { early?: RadarOpportunity[]; confirmed?: RadarOpportunity[] }; calculatedAt?: string; status?: string };
-type Holding = { symbol: string; name: string; quantity: number; cost: number; averageEntry: number; price: number | null; currentValue: number | null; pnl: number | null; pnlPercent: number | null; sector: string; changePercent: number | null };
+type Holding = { symbol: string; name: string; quantity: number; cost: number; averageEntry: number; price: number | null; currentValue: number | null; pnl: number | null; pnlPercent: number | null; sector: string; changePercent: number | null; priceSource: 'SNAPSHOT' | 'HISTORY' | null; priceDate: string | null };
 
 const money = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : Math.round(value).toLocaleString('fa-IR');
 const pct = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `${value > 0 ? '+' : ''}${value.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}٪`;
@@ -59,28 +59,35 @@ const PortfolioPulseCard: React.FC<{ items: PulseItem[] }> = ({ items }) => {
   }, []);
 
   const holdings = useMemo<Holding[]>(() => {
-    const grouped = new Map<string, { symbol: string; name: string; quantity: number; cost: number }>();
+    const grouped = new Map<string, { symbol: string; name: string; quantity: number; cost: number; currentPrice: number | null; lastKnownPrice: number | null; lastTradeDate: string | null; priceSource: 'SNAPSHOT' | 'HISTORY' | null; priceDate: string | null; changePercent: number | null }>();
     items.forEach(item => {
       const symbol = norm(item.symbol);
       const quantity = Number(item.quantity);
       const entry = Number(item.entryPrice);
       if (!symbol || quantity <= 0 || entry <= 0 || !Number.isFinite(quantity * entry)) return;
+      const currentPrice = Number.isFinite(Number(item.currentPrice)) && Number(item.currentPrice) > 0 ? Number(item.currentPrice) : null;
+      const lastKnownPrice = Number.isFinite(Number(item.lastKnownPrice)) && Number(item.lastKnownPrice) > 0 ? Number(item.lastKnownPrice) : null;
       const current = grouped.get(symbol);
-      if (current) { current.quantity += quantity; current.cost += quantity * entry; }
-      else grouped.set(symbol, { symbol, name: item.name || symbol, quantity, cost: quantity * entry });
+      if (current) { current.quantity += quantity; current.cost += quantity * entry; if (current.currentPrice == null && currentPrice != null) current.currentPrice = currentPrice; if (current.lastKnownPrice == null && lastKnownPrice != null) current.lastKnownPrice = lastKnownPrice; if (!current.priceDate && item.priceDate) current.priceDate = item.priceDate; if (!current.lastTradeDate && item.lastTradeDate) current.lastTradeDate = item.lastTradeDate; if (!current.priceSource && item.priceSource) current.priceSource = item.priceSource; if (current.changePercent == null && item.changePercent != null && Number.isFinite(Number(item.changePercent))) current.changePercent = Number(item.changePercent); }
+      else grouped.set(symbol, { symbol, name: item.name || symbol, quantity, cost: quantity * entry, currentPrice, lastKnownPrice, lastTradeDate: item.lastTradeDate || null, priceSource: item.priceSource || (lastKnownPrice != null ? 'HISTORY' : null), priceDate: item.priceDate || item.lastTradeDate || null, changePercent: item.changePercent == null ? null : Number(item.changePercent) });
     });
     const rows = new Map(marketRows.map(row => [norm(row.symbol), row]));
     return [...grouped.values()].map(item => {
       const row = rows.get(item.symbol);
-      const priceValue = Number(row?.closingPrice ?? row?.lastPrice);
-      const price = Number.isFinite(priceValue) && priceValue > 0 ? priceValue : null;
+      const snapshotCandidates = [row?.lastPrice, row?.lastTradedPrice, row?.closingPrice].map(Number);
+      const snapshotPrice = snapshotCandidates.find(value => Number.isFinite(value) && value > 0) ?? null;
+      const historicalPrice = [item.currentPrice, item.lastKnownPrice].map(Number).find(value => Number.isFinite(value) && value > 0) ?? null;
+      const price = snapshotPrice ?? historicalPrice;
+      const priceSource = snapshotPrice != null ? 'SNAPSHOT' : price != null ? (item.priceSource || 'HISTORY') : null;
+      const priceDate = snapshotPrice != null ? (snapshotAt || null) : (item.priceDate || item.lastTradeDate || null);
       const currentValue = price == null ? null : price * item.quantity;
       const pnl = currentValue == null ? null : currentValue - item.cost;
       return {
         ...item, averageEntry: item.cost / item.quantity, price, currentValue, pnl,
         pnlPercent: pnl == null ? null : pnl / item.cost * 100,
         sector: row?.industryName || row?.sectorName || row?.industry || row?.sector || 'نامشخص',
-        changePercent: Number.isFinite(Number(row?.closingChangePercent ?? row?.lastChangePercent)) ? Number(row?.closingChangePercent ?? row?.lastChangePercent) : null,
+        changePercent: priceSource !== 'HISTORY' && Number.isFinite(Number(row?.lastChangePercent ?? row?.closingChangePercent ?? item.changePercent)) ? Number(row?.lastChangePercent ?? row?.closingChangePercent ?? item.changePercent) : null,
+        priceSource, priceDate,
       };
     });
   }, [items, marketRows]);
@@ -196,7 +203,7 @@ const PortfolioPulseCard: React.FC<{ items: PulseItem[] }> = ({ items }) => {
       {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={active === tab.id} onClick={() => setActive(tab.id)} className={`shrink-0 rounded-xl px-3 py-2 text-xs font-bold transition-all sm:px-4 ${active === tab.id ? 'bg-teal-600 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-teal-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-teal-950/40'}`}><span className="ml-1.5">{tab.icon}</span>{tab.label}</button>)}
     </div>
     <div className="p-3 sm:p-5">
-      {active === 'mirror' && <div className="space-y-3"><div className={panel}><h3 className="mb-3 font-bold">نمای تجمیعی دارایی‌ها</h3>{holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead><tr className="text-xs text-gray-500"><th className="p-2 text-right">نماد</th><th className="p-2 text-left">تعداد</th><th className="p-2 text-left">قیمت مبنا</th><th className="p-2 text-left">ارزش</th><th className="p-2 text-left">سود/زیان</th></tr></thead><tbody>{holdings.map(item => <tr key={item.symbol} className="border-t border-gray-100 dark:border-gray-700"><td className="p-2 font-bold">{item.symbol}<div className="text-xs font-normal text-gray-500">{item.name}</div></td><td className="p-2 text-left">{money(item.quantity)}</td><td className="p-2 text-left">{money(item.price)}</td><td className="p-2 text-left">{money(item.currentValue)}</td><td className={`p-2 text-left font-semibold ${(item.pnl || 0) >= 0 ? positive : negative}`}>{money(item.pnl)} <small>({pct(item.pnlPercent)})</small></td></tr>)}</tbody></table></div> : <p className="text-sm text-gray-500">سبد برای نمایش خالی است.</p>}</div></div>}
+      {active === 'mirror' && <div className="space-y-3"><div className={panel}><h3 className="mb-3 font-bold">نمای تجمیعی دارایی‌ها</h3>{holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead><tr className="text-xs text-gray-500"><th className="p-2 text-right">نماد</th><th className="p-2 text-left">تعداد</th><th className="p-2 text-left">قیمت مبنا</th><th className="p-2 text-left">ارزش</th><th className="p-2 text-left">سود/زیان</th></tr></thead><tbody>{holdings.map(item => <tr key={item.symbol} className="border-t border-gray-100 dark:border-gray-700"><td className="p-2 font-bold">{item.symbol}<div className="text-xs font-normal text-gray-500">{item.name}</div></td><td className="p-2 text-left">{money(item.quantity)}</td><td className="p-2 text-left">{money(item.price)}<div className="text-[10px] font-normal text-gray-500">{item.priceSource === 'HISTORY' ? 'MarketDaily · تاریخی' : item.priceSource === 'SNAPSHOT' ? 'اسنپ‌شات فعال' : 'بدون قیمت معتبر'}{item.priceDate ? ` · ${new Date(item.priceDate).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran' })}` : ''}</div></td><td className="p-2 text-left">{money(item.currentValue)}</td><td className={`p-2 text-left font-semibold ${(item.pnl || 0) >= 0 ? positive : negative}`}>{money(item.pnl)} <small>({pct(item.pnlPercent)})</small></td></tr>)}</tbody></table></div> : <p className="text-sm text-gray-500">سبد برای نمایش خالی است.</p>}</div></div>}
       {active === 'health' && <div className="grid gap-3 lg:grid-cols-2"><div className={panel}><h3 className="font-bold">شاخص تمرکز و سلامت سبد</h3><div className="mt-4 flex items-center gap-4"><div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-[7px] border-teal-500/30 text-2xl font-black text-teal-700 dark:text-teal-300">{healthScore ?? '—'}</div><div><p className="font-semibold">{healthScore == null ? 'داده کافی نیست' : healthScore >= 75 ? 'تمرکز و ریسک در محدوده متعادل‌تر' : healthScore >= 50 ? 'نیازمند توجه به تمرکز سبد' : 'تمرکز یا افت نمادها بالاست'}</p><p className="mt-1 text-xs leading-6 text-gray-500">امتیاز نمایشی بر اساس تمرکز وزنی نماد و صنعت و تعداد نمادهای دارای افت بیش از ۱۰٪ است؛ مدل ریسک پیش‌بینی‌کننده نیست.</p></div></div><div className="mt-4 grid grid-cols-2 gap-2"><div className={metric}><p className="text-xs text-gray-500">بیشترین وزن نماد</p><p className="mt-1 font-bold">{pct(topWeight)}</p></div><div className={metric}><p className="text-xs text-gray-500">بیشترین وزن صنعت</p><p className="mt-1 font-bold">{pct(largestSector)}</p></div></div></div><div className={panel}><h3 className="mb-3 font-bold">توزیع سرمایه در صنایع</h3>{sectorWeights.length ? sectorWeights.map(sector => <div key={sector.name} className="mb-3"><div className="mb-1 flex justify-between text-xs"><span>{sector.name}</span><b>{pct(sector.weight)}</b></div><div className="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"><div className="h-full rounded-full bg-gradient-to-l from-teal-500 to-cyan-400" style={{ width: `${Math.min(100, sector.weight)}%` }} /></div></div>) : <p className="text-sm text-gray-500">اطلاعات صنعت یا قیمت معتبر در دسترس نیست.</p>}</div></div>}
       {active === 'price' && <div className={panel}><h3 className="font-bold">اثر تغییر هم‌زمان قیمت نمادهای سبد</h3><p className="mt-2 text-sm text-gray-500">این سناریو فرض می‌کند همه نمادهای دارای قیمت معتبر به یک نسبت تغییر کنند.</p><div className="mt-5 flex flex-wrap items-center gap-3"><label className="text-sm font-semibold">تغییر فرضی قیمت: {pct(scenarioPercent)}</label><input aria-label="درصد تغییر فرضی قیمت" type="range" min="-30" max="30" step="1" value={scenarioPercent} onChange={event => setScenarioPercent(Number(event.target.value))} className="min-w-[180px] flex-1 accent-teal-600" /></div><div className="mt-5 grid gap-3 sm:grid-cols-3"><div className={metric}><p className="text-xs text-gray-500">ارزش فعلی</p><p className="mt-1 text-lg font-bold">{money(totalValue)} ریال</p></div><div className={metric}><p className="text-xs text-gray-500">ارزش در سناریو</p><p className="mt-1 text-lg font-bold">{money(simulatedValue)} ریال</p></div><div className={metric}><p className="text-xs text-gray-500">تغییر ارزش</p><p className={`mt-1 text-lg font-bold ${scenarioPercent >= 0 ? positive : negative}`}>{money(simulatedValue - totalValue)} ریال</p></div></div><p className="mt-3 text-xs text-gray-500">سناریو صرفاً محاسباتی است و پیش‌بینی قیمت یا توصیه معامله محسوب نمی‌شود.</p></div>}
       {active === 'trade' && <div className={panel}>
