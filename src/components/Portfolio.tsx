@@ -65,7 +65,7 @@ const PortfolioItemCard: React.FC<CardProps> = ({ item, onRemove, onEdit, isRefr
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
         <div><p className="text-xs text-gray-500">تاریخ خرید</p><p className="font-semibold font-mono">{formatJalaliDate(item.entryDate)}</p></div>
         <div><p className="text-xs text-gray-500">قیمت ورود (ریال)</p><p className="font-semibold">{formatNumber(item.entryPrice)}</p></div>
-        <div><p className="text-xs text-gray-500">{hasLivePrice ? 'قیمت فعلی' : 'آخرین قیمت معامله'}</p><p className="font-semibold">{hasValuationPrice ? formatNumber(valuationPrice as number) : '—'}</p>{hasHistoricalPrice && <p className="text-[11px] text-amber-600">{item.lastTradeDate ? formatJalaliDate(item.lastTradeDate) : 'تاریخ نامشخص'}</p>}</div>
+        <div><p className="text-xs text-gray-500">{hasLivePrice ? 'قیمت مبنا' : 'آخرین قیمت معامله'}</p><p className="font-semibold">{hasValuationPrice ? formatNumber(valuationPrice as number) : '—'}</p>{hasHistoricalPrice && <p className="text-[11px] text-amber-600">{item.lastTradeDate ? formatJalaliDate(item.lastTradeDate) : 'تاریخ نامشخص'}</p>}</div>
         <div><p className="text-xs text-gray-500">{hasHistoricalPrice ? 'ارزش برآوردی' : 'ارزش کل'}</p><p className="font-semibold">{currentValue == null ? '—' : formatNumber(currentValue)}</p></div>
         <div><p className="text-xs text-gray-500">{hasHistoricalPrice ? 'سود/زیان برآوردی' : 'سود/زیان'}</p>{pnl == null ? <span>داده در دسترس نیست</span> : <><PnLDisplay value={pnl} /><br /><PnLDisplay value={pnlPercent as number} isPercent /></>}</div>
       </div>
