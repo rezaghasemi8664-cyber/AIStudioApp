@@ -169,6 +169,11 @@ export async function getMarketRadarHistory(range: MarketRadarHistoryRange): Pro
     range: (root.range as MarketRadarHistoryRange) || range,
     granularity: root.granularity === 'intraday' ? 'intraday' : 'daily',
     available: Boolean(root.available) && points.length > 0,
+    sufficientCoverage: root.sufficientCoverage == null ? undefined : Boolean(root.sufficientCoverage),
+    requestedStartDate: typeof root.requestedStartDate === 'string' ? root.requestedStartDate : null,
+    actualStartDate: typeof root.actualStartDate === 'string' ? root.actualStartDate : null,
+    latestDate: typeof root.latestDate === 'string' ? root.latestDate : null,
+    coverageDays: numberFrom(root, ['coverageDays']),
     points: points.map((item) => {
       const row = record(item);
       return {

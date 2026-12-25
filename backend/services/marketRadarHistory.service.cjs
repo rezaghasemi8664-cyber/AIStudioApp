@@ -37,14 +37,46 @@ function dateKey(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
+function isCoverageSufficient(range, requestedStartDate, actualStartDate, latestPointDate, expectedLatestDate) {
+  if (['1d', '1w'].includes(range)) return true;
+  if (!requestedStartDate || !actualStartDate || !latestPointDate || !expectedLatestDate) return false;
+  const startDelta = Date.parse(actualStartDate + 'T00:00:00Z') - Date.parse(requestedStartDate + 'T00:00:00Z');
+  const endDelta = Date.parse(expectedLatestDate + 'T00:00:00Z') - Date.parse(latestPointDate + 'T00:00:00Z');
+  return Number.isFinite(startDelta) && Number.isFinite(endDelta) && startDelta <= 7 * 86400000 && endDelta <= 7 * 86400000;
+}
+
+function extractLegacyIndexValues(jsonData) {
+  if (!jsonData) return { overallIndex: null, equalIndex: null };
+  let root;
+  try { root = typeof jsonData === 'string' ? JSON.parse(jsonData) : jsonData; } catch (_) { return { overallIndex: null, equalIndex: null }; }
+  const queue = [root];
+  const visited = new Set();
+  let overallIndex = null;
+  let equalIndex = null;
+  while (queue.length && visited.size < 100) {
+    const value = queue.shift();
+    if (!value || typeof value !== 'object' || visited.has(value)) continue;
+    visited.add(value);
+    if (Array.isArray(value)) { value.slice(0, 50).forEach(item => queue.push(item)); continue; }
+    if (overallIndex == null) overallIndex = toNumber(value.overallIndex ?? value.tseIndex ?? value.marketIndex ?? value.indexValue ?? value.index);
+    if (equalIndex == null) equalIndex = toNumber(value.equalIndex ?? value.equalWeightedIndex ?? value.equalWeightIndex ?? value.index_equalWeight);
+    if (overallIndex == null || equalIndex == null) {
+      Object.values(value).filter(item => item && typeof item === 'object').slice(0, 50).forEach(item => queue.push(item));
+    }
+    if (overallIndex != null && equalIndex != null) break;
+  }
+  return { overallIndex, equalIndex };
+}
+
 async function loadHistory(range) {
 
   const summaryModel = prisma?.MarketSummary || prisma?.marketSummary;
   const technicalModel = prisma?.MarketTechnicalDaily || prisma?.marketTechnicalDaily;
   const currentModel = prisma?.MarketCurrent || prisma?.marketCurrent;
   const intradayModel = prisma?.MarketIndexIntradaySnapshot || prisma?.marketIndexIntradaySnapshot;
+  const legacyHistoryModel = prisma?.MarketHistory || prisma?.marketHistory;
 
-  if (!summaryModel && !technicalModel && !currentModel && !intradayModel) {
+  if (!summaryModel && !technicalModel && !currentModel && !intradayModel && !legacyHistoryModel) {
     throw new Error('[MarketRadarHistory] No market history model is available.');
   }
 
@@ -53,7 +85,7 @@ async function loadHistory(range) {
   // for 3m/6m/1y charts.
   // Select the newest date across every available model. A stale but non-empty
   // MarketTechnicalDaily table must not hide newer MarketSummary/MarketCurrent rows.
-  const [latestTechnical, latestSummary, latestCurrent, latestIntraday] = await Promise.all([
+  const [latestTechnical, latestSummary, latestCurrent, latestIntraday, latestLegacyHistory] = await Promise.all([
     technicalModel
       ? technicalModel.findFirst({ orderBy: { marketDate: 'desc' }, select: { marketDate: true } })
       : null,
@@ -68,6 +100,9 @@ async function loadHistory(range) {
           console.warn('[MarketRadarHistory] intraday history unavailable:', error.message);
           return null;
         })
+      : null,
+    legacyHistoryModel
+      ? legacyHistoryModel.findFirst({ where: { marketDate: { not: null } }, orderBy: { marketDate: 'desc' }, select: { marketDate: true } })
       : null
   ]);
 
@@ -75,7 +110,8 @@ async function loadHistory(range) {
     latestTechnical?.marketDate,
     latestSummary?.summaryDate,
     latestCurrent?.marketDate,
-    latestIntraday?.marketDate
+    latestIntraday?.marketDate,
+    latestLegacyHistory?.marketDate
   ].filter(Boolean).map((value) => new Date(value)).filter((value) => !Number.isNaN(value.getTime()));
 
   if (!latestDates.length) return { range, available: false, points: [], generatedAt: null };
@@ -83,7 +119,7 @@ async function loadHistory(range) {
   const latestDate = latestDates.reduce((latest, value) => value > latest ? value : latest);
   const startDate = startDateFor(range, latestDate);
 
-  const [technicalRows, summaryRows, currentRows, intradayRows] = await Promise.all([
+  const [technicalRows, summaryRows, currentRows, intradayRows, legacyHistoryRows] = await Promise.all([
     technicalModel
       ? technicalModel.findMany({
           where: { marketDate: { gte: startDate, lte: latestDate } },
@@ -114,6 +150,9 @@ async function loadHistory(range) {
           console.warn('[MarketRadarHistory] intraday points unavailable:', error.message);
           return [];
         })
+      : [],
+    legacyHistoryModel
+      ? legacyHistoryModel.findMany({ where: { marketDate: { gte: startDate, lte: latestDate } }, orderBy: { marketDate: 'asc' }, select: { marketDate: true, jsonData: true } })
       : []
   ]);
 
@@ -177,12 +216,34 @@ async function loadHistory(range) {
     point.totalTrades = toNumber(row.totalTrades) ?? point.totalTrades;
   }
 
+  for (const row of legacyHistoryRows) {
+    const point = ensure(row.marketDate);
+    if (!point) continue;
+    const legacy = extractLegacyIndexValues(row.jsonData);
+    point.index = legacy.overallIndex ?? point.index;
+    point.equalWeightedIndex = legacy.equalIndex ?? point.equalWeightedIndex;
+  }
+
   const points = [...byDate.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const validIndexPoints = points.filter(point => Number.isFinite(point.index) && point.index > 0);
+  const firstPointDate = validIndexPoints.length ? new Date(validIndexPoints[0].timestamp) : null;
+  const requestedStartDate = dateKey(startDate);
+  const actualStartDate = firstPointDate ? dateKey(firstPointDate) : null;
+  const latestPointDate = validIndexPoints.length ? dateKey(validIndexPoints[validIndexPoints.length - 1].timestamp) : null;
+  const coverageDays = firstPointDate && latestPointDate
+    ? Math.floor((Date.parse(latestPointDate + 'T00:00:00Z') - Date.parse(actualStartDate + 'T00:00:00Z')) / 86400000) + 1
+    : 0;
+  const sufficientCoverage = isCoverageSufficient(range, requestedStartDate, actualStartDate, latestPointDate, dateKey(latestDate));
 
   return {
     range,
     granularity: 'daily',
-    available: points.length > 0,
+    available: validIndexPoints.length > 0,
+    sufficientCoverage,
+    requestedStartDate,
+    actualStartDate,
+    latestDate: latestPointDate,
+    coverageDays,
     points,
     generatedAt: new Date().toISOString()
   };
@@ -198,4 +259,4 @@ async function getHistory(inputRange) {
   return centralCache.getOrLoad('market:radar:history:' + range, 60 * 1000, () => loadHistory(range));
 }
 
-module.exports = { getHistory, normalizeRange };
+module.exports = { getHistory, normalizeRange, extractLegacyIndexValues, isCoverageSufficient };
