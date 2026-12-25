@@ -254,3 +254,158 @@
 @media (prefers-reduced-motion: reduce) {
   .market-indices-motion .mi-value-transition { animation: none !important; }
 }
+
+/* Roniya premium responsive pass — presentation only; market data and formulas are untouched. */
+.market-indices-motion {
+  --mi-readable-muted: #526176;
+  width: 100%;
+  max-width: 100%;
+  overflow: clip;
+}
+.market-indices-motion > header {
+  min-height: 112px;
+  padding: clamp(1rem, 2.2vw, 1.65rem) !important;
+  border-radius: 1.35rem !important;
+}
+.market-indices-motion > header h1 {
+  font-size: clamp(1.35rem, 2.2vw, 1.9rem);
+  line-height: 1.5;
+}
+.market-indices-motion .mi-metric-card {
+  min-width: 0;
+  min-height: 132px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(.85rem, 1.4vw, 1.2rem) !important;
+  border-radius: 1.15rem !important;
+}
+.market-indices-motion .mi-metric-label {
+  min-height: 2.2em;
+  color: var(--mi-readable-muted) !important;
+  font-size: clamp(.72rem, .9vw, .84rem);
+  line-height: 1.75;
+}
+.market-indices-motion .mi-metric-value {
+  overflow-wrap: anywhere;
+  font-size: clamp(1.05rem, 1.55vw, 1.55rem);
+  line-height: 1.55;
+}
+.market-indices-motion .mi-metric-sub {
+  color: var(--mi-readable-muted) !important;
+  font-size: .75rem;
+  line-height: 1.8;
+}
+.market-indices-motion article,
+.market-indices-motion section {
+  min-width: 0;
+}
+.market-indices-motion h2 {
+  line-height: 1.7;
+}
+.market-indices-motion p {
+  overflow-wrap: anywhere;
+}
+.market-indices-motion button,
+.market-indices-motion select,
+.market-indices-motion input {
+  font: inherit;
+}
+.market-indices-motion button:focus-visible,
+.market-indices-motion select:focus-visible,
+.market-indices-motion input:focus-visible {
+  outline: 2px solid #0ea5e9;
+  outline-offset: 3px;
+}
+.market-indices-motion .mi-metric-card,
+.market-indices-motion > article {
+  backdrop-filter: blur(12px);
+}
+@media (min-width: 641px) {
+  .market-indices-motion > .grid:first-of-type {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .market-indices-motion > .grid:first-of-type {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .market-indices-motion { padding: .1rem; gap: 1rem; }
+  .market-indices-motion > .grid:first-of-type {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .55rem;
+  }
+  .market-indices-motion .mi-metric-card {
+    min-height: 116px;
+    padding: .72rem !important;
+    border-radius: .95rem !important;
+  }
+  .market-indices-motion .mi-metric-label {
+    min-height: 2.8em;
+    font-size: .7rem;
+  }
+  .market-indices-motion .mi-metric-value {
+    font-size: clamp(.95rem, 4vw, 1.18rem);
+  }
+  .market-indices-motion .mi-metric-sub { font-size: .68rem; }
+  .market-indices-motion > header { border-radius: 1rem !important; }
+  .market-indices-motion .grid.xl\:grid-cols-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .market-indices-motion article { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-indices-motion *, .market-indices-motion *::before, .market-indices-motion *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Light theme: readable slate hierarchy on all existing dashboard cards. */
+html:not(.dark) .market-indices-motion {
+  --mi-readable-muted: #475569;
+  color: #172033;
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(37,99,235,.08), transparent 40%),
+    radial-gradient(ellipse at 96% 12%, rgba(124,58,237,.06), transparent 36%),
+    linear-gradient(180deg, rgba(248,250,252,.96), rgba(241,245,249,.7));
+}
+html:not(.dark) .market-indices-motion .text-slate-500,
+html:not(.dark) .market-indices-motion .text-slate-400,
+html:not(.dark) .market-indices-motion .text-slate-600,
+html:not(.dark) .market-indices-motion .text-slate-700 {
+  color: #475569 !important;
+}
+html:not(.dark) .market-indices-motion .mi-metric-card {
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(14,165,233,.07), transparent 55%),
+    linear-gradient(145deg, #ffffff, #f8fafc) !important;
+  box-shadow: 0 10px 26px -22px rgba(15,23,42,.35), inset 0 1px 0 #fff;
+}
+html:not(.dark) .market-indices-motion > article,
+html:not(.dark) .market-indices-motion > .grid > article {
+  background-color: #fff;
+}
+html:not(.dark) .market-indices-motion .border-white\/5,
+html:not(.dark) .market-indices-motion .border-white\/10 {
+  border-color: rgba(51,65,85,.18);
+}
+html:not(.dark) .market-indices-motion .bg-white\/\[0\.03\],
+html:not(.dark) .market-indices-motion .bg-white\/\[0\.02\],
+html:not(.dark) .market-indices-motion .bg-black\/5 {
+  background-color: rgba(241,245,249,.9);
+}
+/* Dark theme: muted labels remain distinct from the card surface. */
+html.dark .market-indices-motion {
+  --mi-readable-muted: #a8b7ca;
+}
+html.dark .market-indices-motion .text-slate-500,
+html.dark .market-indices-motion .text-slate-400 {
+  color: #a8b7ca !important;
+}
+html.dark .market-indices-motion .text-slate-600 {
+  color: #c1ccda !important;
+}
