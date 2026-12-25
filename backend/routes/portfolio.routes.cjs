@@ -177,8 +177,11 @@ async function getPortfolioQuotes(userId, items, snapshotOverride = undefined) {
   if (cached) return cached;
 
   const quotedItems = await enrichWithRealQuotes(items, snapshot);
-  const quoted = quotedItems.filter(item => Number.isFinite(item.currentPrice) && item.currentPrice > 0);
-  const currentValue = quoted.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
+  const quoted = quotedItems.filter(item => {
+    const valuationPrice = Number(item.currentPrice ?? item.lastKnownPrice);
+    return Number.isFinite(valuationPrice) && valuationPrice > 0;
+  });
+  const currentValue = quoted.reduce((sum, item) => sum + Number(item.currentPrice ?? item.lastKnownPrice) * item.quantity, 0);
   const costBasis = quoted.reduce((sum, item) => sum + item.buyPrice * item.quantity, 0);
   const data = {
     items: quotedItems,
@@ -396,9 +399,12 @@ router.get('/summary', authMiddleware, async (req, res) => {
     if (!userId) return res.status(401).json({ success: false, message: 'کاربر احراز هویت نشده است.' });
     const state = await readPortfolio(userId);
     const items = await enrichWithRealQuotes(state.portfolio.items);
-    const quoted = items.filter(item => Number.isFinite(item.currentPrice) && item.currentPrice > 0);
+    const quoted = items.filter(item => {
+      const valuationPrice = Number(item.currentPrice ?? item.lastKnownPrice);
+      return Number.isFinite(valuationPrice) && valuationPrice > 0;
+    });
     const totalInvested = state.portfolio.items.reduce((sum, item) => sum + item.quantity * item.buyPrice, 0);
-    const currentValue = quoted.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
+    const currentValue = quoted.reduce((sum, item) => sum + Number(item.currentPrice ?? item.lastKnownPrice) * item.quantity, 0);
     const quotedCostBasis = quoted.reduce((sum, item) => sum + item.quantity * item.buyPrice, 0);
     const unrealizedPnl = currentValue - quotedCostBasis;
     const realizedPnl = state.portfolio.soldTrades.reduce((sum, trade) => sum + trade.realizedPnl, 0);
