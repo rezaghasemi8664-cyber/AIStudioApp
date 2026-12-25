@@ -46,6 +46,8 @@ export function aggregatePortfolioItems(items: PortfolioApiItem[]): AggregatedPo
       if (existing.valuationStatus !== 'LIVE' && item.valuationStatus) existing.valuationStatus = item.valuationStatus;
       if (existing.changePercent == null && item.changePercent != null) existing.changePercent = item.changePercent;
       if (!existing.name && item.name) existing.name = item.name;
+      if (!existing.priceSource && item.priceSource) existing.priceSource = item.priceSource;
+      if (!existing.priceDate && item.priceDate) existing.priceDate = item.priceDate;
     } else {
       grouped.set(symbol, {
         ...item,

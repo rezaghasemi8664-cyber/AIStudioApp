@@ -127,7 +127,7 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
       valuationStatus: hasSnapshotPrice ? 'LIVE' : historical?.halted ? 'HALTED' : historicalPrice != null ? 'NO_RECENT_TRADES' : 'UNAVAILABLE',
       changePercent,
       dataStatus: hasSnapshotPrice || historicalPrice != null ? 'CACHED' : 'UNAVAILABLE',
-      source: hasSnapshot ? (snapshot.source || 'AllSymbolsSnapshot') : historicalPrice != null ? 'MarketDaily' : null,
+      source: hasSnapshotPrice ? (snapshot.source || 'AllSymbolsSnapshot') : historicalPrice != null ? 'MarketDaily' : null,
       fetchedAt: hasSnapshot && snapshot.snapshotUpdatedAt ? new Date(snapshot.snapshotUpdatedAt).toISOString() : null,
       stale: !hasSnapshotPrice
     };
@@ -192,7 +192,13 @@ async function getPortfolioQuotes(userId, items, snapshotOverride = undefined) {
   const cached = snapshot?.status === 'FOUND'
     ? portfolioCache.getQuotes(userId, snapshot.snapshotId)
     : null;
-  if (cached) return cached;
+  // Reuse cached quotes only when every holding has a valid active-snapshot price.
+  // Holdings absent from the snapshot must re-check MarketDaily so a cached empty
+  // or outdated historical fallback cannot hide the latest raw closing price.
+  const cacheHasOnlySnapshotPrices = Boolean(cached && Array.isArray(cached.items)
+    && cached.items.length === items.length
+    && cached.items.every(item => Number.isFinite(Number(item.currentPrice)) && Number(item.currentPrice) > 0));
+  if (cacheHasOnlySnapshotPrices) return cached;
 
   const quotedItems = await enrichWithRealQuotes(items, snapshot);
   const quoted = quotedItems.filter(item => {

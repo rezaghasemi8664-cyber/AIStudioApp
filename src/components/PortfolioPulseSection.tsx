@@ -9,9 +9,9 @@ const PortfolioPulseSection: React.FC = () => {
   const [error, setError] = useState('');
   useEffect(() => {
     let alive = true;
-    portfolioService.getPortfolio()
+    portfolioService.refreshPortfolioQuotes()
       .then(result => { if (alive) setItems(result); })
-      .catch(() => { if (alive) setError('دریافت اطلاعات سبد برای نمایش نبض سبد ناموفق بود.'); })
+      .catch(() => { if (alive) setError('دریافت قیمت‌های معتبر سبد برای نمایش نبض سبد ناموفق بود.'); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
