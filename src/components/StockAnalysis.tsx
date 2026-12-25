@@ -689,11 +689,46 @@ function normalizeAnalysisShape(input: unknown): UnifiedAnalysisResult | null {
       ? { ...(sourceMetrics ?? {}), ...(mdMetrics ?? {}), ...(mhMetrics ?? {}) }
       : undefined;
 
-  const canonicalMoneyFlow =
-    normalizeMoneyFlow(marketData.moneyFlow ?? lastHistoryRecord.moneyFlow ?? source.moneyFlow) ??
-    normalizeMoneyFlow({
-      net: pickFirstNumber(source.realMoneyFlow, source.legalMoneyFlow, mergedMetrics?.realMoneyFlow),
-    });
+  const rawCanonicalMoneyFlow =
+    marketData.moneyFlow ?? lastHistoryRecord.moneyFlow ?? source.moneyFlow;
+  const nestedMoneyFlow =
+    rawCanonicalMoneyFlow && typeof rawCanonicalMoneyFlow === 'object'
+      ? (rawCanonicalMoneyFlow as Record<string, unknown>)
+      : null;
+  const normalizeParticipantFlow = (participant: unknown) => {
+    if (typeof participant === 'number') return { net: participant };
+    if (!participant || typeof participant !== 'object') return null;
+    const item = participant as Record<string, unknown>;
+    const inflow = toNullableNum(item.inflow ?? item.buyValue ?? item.buy);
+    const outflow = toNullableNum(item.outflow ?? item.sellValue ?? item.sell);
+    const explicitNet = toNullableNum(item.net ?? item.netValue);
+    return {
+      ...item,
+      inflow,
+      outflow,
+      net: explicitNet ?? (inflow !== null && outflow !== null ? inflow - outflow : null),
+    };
+  };
+  const hasNestedMoneyFlow = Boolean(
+    nestedMoneyFlow &&
+      ['real', 'legal', 'individual', 'institutional'].some((key) =>
+        Object.prototype.hasOwnProperty.call(nestedMoneyFlow, key)
+      )
+  );
+  // Keep the participant-level BRS objects intact: buyVolume/sellVolume are
+  // required by the display fallback when direct monetary values are absent.
+  const canonicalMoneyFlow = hasNestedMoneyFlow
+    ? ({
+        ...nestedMoneyFlow!,
+        real: normalizeParticipantFlow(nestedMoneyFlow!.real ?? nestedMoneyFlow!.individual),
+        individual: normalizeParticipantFlow(nestedMoneyFlow!.individual ?? nestedMoneyFlow!.real),
+        legal: normalizeParticipantFlow(nestedMoneyFlow!.legal ?? nestedMoneyFlow!.institutional),
+        institutional: normalizeParticipantFlow(nestedMoneyFlow!.institutional ?? nestedMoneyFlow!.legal),
+      } as unknown as UnifiedMoneyFlow)
+    : normalizeMoneyFlow(rawCanonicalMoneyFlow) ??
+      normalizeMoneyFlow({
+        net: pickFirstNumber(source.realMoneyFlow, source.legalMoneyFlow, mergedMetrics?.realMoneyFlow),
+      });
 
   const rawRealMoneyFlow =
     marketData.realMoneyFlow ?? lastHistoryRecord.realMoneyFlow ?? source.realMoneyFlow;
