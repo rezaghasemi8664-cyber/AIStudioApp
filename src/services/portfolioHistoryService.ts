@@ -107,6 +107,7 @@ export function buildPortfolioHistory(analytics: Awaited<ReturnType<typeof getPo
     .sort((a, b) => a.localeCompare(b));
   const quoteIndexes = rows.map(() => -1);
   const latestQuotes: Array<number | null> = rows.map(() => null);
+  const latestQuoteDates: Array<string | null> = rows.map(() => null);
   const byDate = new Map<string, { value: number; cost: number; capitalChange: number; marketPnl: number; dailyReturnPercent: number | null }>();
   const previousQuantities = rows.map(() => 0);
   let previousValue: number | null = null;
@@ -125,6 +126,7 @@ export function buildPortfolioHistory(analytics: Awaited<ReturnType<typeof getPo
       while (quoteIndex + 1 < quotes.length && quotes[quoteIndex + 1].date <= date) {
         quoteIndex += 1;
         latestQuotes[rowIndex] = quotes[quoteIndex].close;
+        latestQuoteDates[rowIndex] = quotes[quoteIndex].date;
       }
       quoteIndexes[rowIndex] = quoteIndex;
 
@@ -133,7 +135,12 @@ export function buildPortfolioHistory(analytics: Awaited<ReturnType<typeof getPo
       nextQuantities[rowIndex] = activeQuantity;
 
       if (activeQuantity > 0) hasActivePosition = true;
-      if ((activeQuantity > 0 || quantityChange !== 0) && (close == null || close <= 0)) {
+      const quoteDate = latestQuoteDates[rowIndex];
+      const quoteAgeDays = quoteDate
+        ? (Date.parse(date + 'T00:00:00Z') - Date.parse(quoteDate + 'T00:00:00Z')) / 86400000
+        : Number.POSITIVE_INFINITY;
+      if ((activeQuantity > 0 || quantityChange !== 0) &&
+          (close == null || close <= 0 || quoteAgeDays > 7)) {
         hasCompleteValuation = false;
         return;
       }

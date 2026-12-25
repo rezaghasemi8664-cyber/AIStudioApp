@@ -44,7 +44,9 @@ const PortfolioHistoryAccuracy: React.FC<Props> = ({ isOnline }) => {
       endCost: last.cost,
       valueChangePercent: first.value > 0 ? ((last.value / first.value) - 1) * 100 : null,
       timeWeightedReturnPercent: (() => {
-        const returns = visible[0].dailyReturnPercent == null ? visible.slice(1) : visible;
+        // The first visible point's daily return may include the session before the selected range.
+        // Exclude it unconditionally so the selected-period TWR starts at the first visible valuation.
+        const returns = visible.slice(1);
         return returns.length > 0 && returns.every(point => point.dailyReturnPercent != null)
           ? (returns.reduce((factor, point) => factor * (1 + (point.dailyReturnPercent as number) / 100), 1) - 1) * 100
           : null;
