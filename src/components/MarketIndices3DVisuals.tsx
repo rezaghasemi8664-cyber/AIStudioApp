@@ -7,9 +7,9 @@ const pct = (value: number | null | undefined) => value == null || !Number.isFin
 const signedTone = (value: number | null | undefined) => value == null ? 'neutral' : value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
 const clamp = (value: number, min = 5, max = 100) => Math.max(min, Math.min(max, value));
 
-const Panel: React.FC<{ eyebrow: string; title: string; note: string; children: React.ReactNode; className?: string }> = ({ eyebrow, title, note, children, className = '' }) => (
+const Panel: React.FC<{ eyebrow: string; title: string; note: string; children: React.ReactNode; className?: string; icon: string }> = ({ eyebrow, title, note, children, className = '', icon }) => (
   <article className={'mi3d-panel ' + className}>
-    <div className="mi3d-panel-heading"><div><span className="mi3d-eyebrow">{eyebrow}</span><h3>{title}</h3></div><span className="mi3d-live-mark" aria-hidden="true" /></div>
+    <div className="mi3d-panel-heading"><div className="mi3d-panel-title"><span className="mi3d-card-icon" aria-hidden="true">{icon}</span><div><span className="mi3d-eyebrow">{eyebrow}</span><h3>{title}</h3></div></div><span className="mi3d-live-mark" aria-hidden="true" /></div>
     {children}
     <p className="mi3d-note">{note}</p>
   </article>
@@ -40,11 +40,11 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
   const indexItems = [{ label: 'شاخص کل', item: main }, { label: 'هم‌وزن', item: equal }];
   return <section className={'mi3d-suite ' + (flat ? 'mi3d-flat' : '')} aria-label="نمودارهای سه‌بعدی بازار">
     <div className="mi3d-suite-header">
-      <div><span className="mi3d-eyebrow">RONIYA · MARKET DEPTH</span><h2>نمای سه‌بعدی نبض بازار</h2><p>حرکت و ارتفاع اجزا بر اساس داده‌های واقعی همین داشبورد تنظیم می‌شود.</p></div>
+      <div><span className="mi3d-eyebrow">RONIYA · MARKET DEPTH</span><h2>نمای زنده سه‌بعدی نبض بازار</h2></div>
       <button type="button" className="mi3d-view-toggle" onClick={() => setFlat(value => !value)} aria-pressed={flat}>{flat ? 'نمای عمقی' : 'نمای تخت'}</button>
     </div>
     <div className="mi3d-grid">
-      <Panel eyebrow="01 / INDEX PULSE" title="نبض شاخص‌ها" note="ارتفاع ستون‌ها تغییر درصدی شاخص را در مقیاس دیداری مشترک نشان می‌دهد؛ مقدار و درصد واقعی کنار هر ستون درج شده است." className="mi3d-index-panel">
+      <Panel eyebrow="01 / INDEX PULSE" title="نبض شاخص‌ها" note="ارتفاع ستون‌ها تغییر درصدی شاخص را در مقیاس دیداری مشترک نشان می‌دهد؛ مقدار و درصد واقعی کنار هر ستون درج شده است." className="mi3d-index-panel" icon="📈">
         <div className="mi3d-index-stage">
           {indexItems.map(({ label, item }) => {
             const change = item?.changePercent ?? null;
@@ -57,7 +57,7 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
           })}
         </div>
       </Panel>
-      <Panel eyebrow="02 / MARKET BREADTH" title="توزیع سه‌بعدی پهنای بازار" note="ارتفاع هر ستون متناسب با تعداد نمادهای مثبت، منفی و خنثی است؛ داده ناموجود به‌صورت ستون صفر/ساختگی نمایش داده نمی‌شود." className="mi3d-breadth-panel">
+      <Panel eyebrow="02 / MARKET BREADTH" title="توزیع سه‌بعدی پهنای بازار" note="ارتفاع هر ستون متناسب با تعداد نمادهای مثبت، منفی و خنثی است؛ داده ناموجود به‌صورت ستون صفر/ساختگی نمایش داده نمی‌شود." className="mi3d-breadth-panel" icon="🌐">
         <div className="mi3d-breadth-stage">
           {([{ label: 'مثبت', value: positive, tone: 'positive' }, { label: 'منفی', value: negative, tone: 'negative' }, { label: 'خنثی', value: neutral, tone: 'neutral' }] as const).map(item => (
             <div className="mi3d-breadth-column" key={item.label}>
@@ -69,7 +69,7 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
         </div>
         <div className="mi3d-coverage">پوشش داده: {breadth?.available ? fa(breadth.coveragePercent, 1) + '٪' : 'در دسترس نیست'}</div>
       </Panel>
-      <Panel eyebrow="03 / REAL FLOW" title="مقایسه خریداران و فروشندگان حقیقی" note={flow?.available ? 'مقایسه بر اساس حجم خرید و فروش حقیقی گزارش‌شده در داده بازار است؛ این نمودار ارزش پول یا تعداد افراد را جایگزین حجم نمی‌کند.' : 'داده معتبر حجم خرید و فروش حقیقی در این دریافت موجود نیست.'} className="mi3d-flow-panel">
+      <Panel eyebrow="03 / REAL FLOW" title="مقایسه خریداران و فروشندگان حقیقی" note={flow?.available ? 'مقایسه بر اساس حجم خرید و فروش حقیقی گزارش‌شده در داده بازار است؛ این نمودار ارزش پول یا تعداد افراد را جایگزین حجم نمی‌کند.' : 'داده معتبر حجم خرید و فروش حقیقی در این دریافت موجود نیست.'} className="mi3d-flow-panel" icon="💸">
         {flow?.available && buy != null && sell != null ? <div className="mi3d-flow-stage">
           {[{ label: 'خرید حقیقی', value: buy, tone: 'positive' }, { label: 'فروش حقیقی', value: sell, tone: 'negative' }].map(item => (
             <div className="mi3d-flow-row" key={item.label}><div className="mi3d-flow-meta"><strong>{item.label}</strong><b>{fa(item.value)}</b></div><div className="mi3d-flow-track"><div className={'mi3d-flow-fill ' + item.tone} style={{ width: Math.max(2, item.value / maxFlow * 100) + '%' }} /></div></div>
@@ -77,7 +77,7 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
           <div className="mi3d-flow-net">خالص حجم حقیقی: <strong>{fa(flow.netRealBuyVolume)} سهم</strong></div>
         </div> : <div className="mi3d-unavailable">اطلاعات کافی برای نمایش این نمودار وجود ندارد.</div>}
       </Panel>
-      <Panel eyebrow="04 / SECTOR ROTATION" title="چرخش و عملکرد صنایع" note={sectors.some(item => item.realMoneyFlow != null) ? 'ترتیب بر اساس خالص جریان پول صنایع در موارد دارای داده؛ صنایع فاقد آن با تغییر قیمت قابل مقایسه‌اند.' : 'جریان پول تفکیک‌شده صنایع در داده فعلی موجود نیست؛ این نما فقط عملکرد درصدی و ارزش معاملات صنایع را نشان می‌دهد، نه ورود و خروج نقدینگی.'} className="mi3d-sector-panel">
+      <Panel eyebrow="04 / SECTOR ROTATION" title="چرخش و عملکرد صنایع" note={sectors.some(item => item.realMoneyFlow != null) ? 'ترتیب بر اساس خالص جریان پول صنایع در موارد دارای داده؛ صنایع فاقد آن با تغییر قیمت قابل مقایسه‌اند.' : 'جریان پول تفکیک‌شده صنایع در داده فعلی موجود نیست؛ این نما فقط عملکرد درصدی و ارزش معاملات صنایع را نشان می‌دهد، نه ورود و خروج نقدینگی.'} className="mi3d-sector-panel" icon="🏭">
         {sectors.length ? <div className="mi3d-sector-list">{sectors.map((sector: MarketRadarSector) => {
           const metric = hasSectorMoneyFlow ? sector.realMoneyFlow : sector.changePercent;
           const width = metric == null ? 0 : clamp(Math.abs(metric) / maxSectorValue * 100, 4, 100);
@@ -89,7 +89,7 @@ const MarketIndices3DVisuals: React.FC<Props> = ({ data, score }) => {
           </div>;
         })}</div> : <div className="mi3d-unavailable">اطلاعات صنایع در دسترس نیست.</div>}
       </Panel>
-      <Panel eyebrow="05 / MARKET CONDITION" title="چشم‌انداز ترکیبی بازار" note="این نما صرفاً شاخص‌های موجود و امتیاز توصیفی فعلی را تجسم می‌کند و سیگنال مستقل یا پیش‌بینی بازار نیست." className="mi3d-summary-panel">
+      <Panel eyebrow="05 / MARKET CONDITION" title="چشم‌انداز ترکیبی بازار" note="این نما صرفاً شاخص‌های موجود و امتیاز توصیفی فعلی را تجسم می‌کند و سیگنال مستقل یا پیش‌بینی بازار نیست." className="mi3d-summary-panel" icon="🔭">
         <div className="mi3d-summary-stage">
           {[{ label: 'امتیاز بازار', value: score, max: 100, tone: 'neutral' }, { label: 'نماد مثبت', value: positive, max: maxBreadth, tone: 'positive' }, { label: 'نماد منفی', value: negative, max: maxBreadth, tone: 'negative' }].map(item => (
             <div className="mi3d-summary-pillar" key={item.label}>

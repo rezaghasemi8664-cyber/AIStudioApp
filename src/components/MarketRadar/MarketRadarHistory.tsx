@@ -154,9 +154,9 @@ const MarketRadarHistory: React.FC = () => {
                 const textX = cardX + cardWidth / 2;
                 return <>
                   <rect x={cardX} y={cardY} width={cardWidth} height={cardHeight} rx="12" fill="#111827" stroke="#64748b" strokeOpacity="0.85" />
-                  <text x={textX} y={cardY + 24} textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="700" direction="rtl">روز و تاریخ: {pointDateLabel(hoveredPoint.timestamp)}</text>
-                  <text x={textX} y={cardY + 51} textAnchor="middle" fill="#7dd3fc" fontSize="14" fontWeight="900" direction="rtl">{selectedMetric.label}: {valueLabel(hoveredValue)}</text>
-                  {metric === 'index' && compareIndex && <text x={textX} y={cardY + 79} textAnchor="middle" fill="#f472b6" fontSize="14" fontWeight="900" direction="rtl">هم‌وزن: {fa(hoveredEqual, 2)}</text>}
+                  <text x={textX} y={cardY + 24} textAnchor="middle" fill="#f8fafc" fontSize="14" fontWeight="800" className="mi-history-tooltip-date" direction="rtl">روز و تاریخ: {pointDateLabel(hoveredPoint.timestamp)}</text>
+                  <text x={textX} y={cardY + 51} textAnchor="middle" fill="#7dd3fc" fontSize="15" fontWeight="900" className="mi-history-tooltip-primary" direction="rtl">{selectedMetric.label}: {valueLabel(hoveredValue)}</text>
+                  {metric === 'index' && compareIndex && <text x={textX} y={cardY + 79} textAnchor="middle" fill="#f472b6" fontSize="15" fontWeight="900" className="mi-history-tooltip-secondary" direction="rtl">هم‌وزن: {fa(hoveredEqual, 2)}</text>}
                 </>;
               })()}
             </g>}
