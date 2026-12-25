@@ -61,6 +61,9 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
   }
 
   const symbols = Array.from(new Set(items.map(item => normalizeSymbol(item.symbol)).filter(Boolean)));
+  // Never treat an unfinished intraday daily candle as historical fallback.
+  const marketDate = getTehranDateOnly();
+  const historyDateFilter = isAfterTehranMarketClose() ? { lte: marketDate } : { lt: marketDate };
   const historyEntries = await Promise.all(symbols.map(async symbol => {
     const quote = quoteMap.get(symbol);
     const candidates = [quote?.lastPrice, quote?.lastTradedPrice, quote?.closingPrice];
@@ -69,7 +72,7 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
     try {
       const [row, statusRow] = await Promise.all([
         prisma.marketDaily.findFirst({
-          where: { symbol, close: { gt: 0 } },
+          where: { symbol, date: historyDateFilter, close: { gt: 0 } },
           orderBy: { date: 'desc' },
           select: { date: true, close: true }
         }),
