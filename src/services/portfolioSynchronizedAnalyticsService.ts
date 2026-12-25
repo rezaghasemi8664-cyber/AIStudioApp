@@ -88,11 +88,12 @@ export function buildSynchronizedPortfolioSeries(
   });
 
   const latestValues = new Map<string, number>();
+  const valuationDate = dates.length ? dates[dates.length - 1] : null;
   symbols.forEach(symbol => {
     const item = grouped.get(symbol)!;
-    const aligned = priceBySymbol.get(symbol)!;
-    const lastDate = dates.slice().reverse().find(day => aligned.has(day) && (!item.entryDate || day >= item.entryDate));
-    const latest = lastDate ? aligned.get(lastDate) : null;
+    const latest = valuationDate && (!item.entryDate || valuationDate >= item.entryDate)
+      ? priceBySymbol.get(symbol)?.get(valuationDate)
+      : null;
     if (latest != null) latestValues.set(symbol, latest * item.quantity);
   });
   const totalLatestValue = Array.from(latestValues.values()).reduce((sum, value) => sum + value, 0);
