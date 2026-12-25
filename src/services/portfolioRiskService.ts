@@ -1,142 +1,74 @@
 import { getPortfolioAnalytics } from './portfolioAnalyticsService';
-import { normalizePortfolioDate } from '../utils/portfolioDate';
+import { buildSynchronizedPortfolioSeries } from './portfolioSynchronizedAnalyticsService';
 
-export interface PortfolioRiskPoint {
-  date: string;
-  dailyReturnPercent: number;
-}
-
+export interface PortfolioRiskPoint { date: string; dailyReturnPercent: number; }
 export interface HoldingRisk {
-  symbol: string;
-  name?: string;
-  volatilityPercent: number | null;
-  downsideDeviationPercent: number | null;
-  maxDrawdownPercent: number | null;
-  observations: number;
+  symbol: string; name?: string; volatilityPercent: number | null;
+  downsideDeviationPercent: number | null; maxDrawdownPercent: number | null; observations: number;
 }
-
 export interface PortfolioRiskResult {
-  points: PortfolioRiskPoint[];
-  volatilityPercent: number | null;
-  downsideDeviationPercent: number | null;
-  maxDrawdownPercent: number | null;
-  returnToRisk: number | null;
-  positiveDays: number;
-  negativeDays: number;
+  points: PortfolioRiskPoint[]; volatilityPercent: number | null;
+  downsideDeviationPercent: number | null; maxDrawdownPercent: number | null;
+  returnToRisk: number | null; positiveDays: number; negativeDays: number;
   holdingRisks: HoldingRisk[];
 }
-
-interface QuotePoint { date: string; close: number; }
-const num = (value: unknown): number | null => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-};
-const normalizeDate = normalizePortfolioDate;
-
 const stddev = (values: number[]): number | null => {
   if (values.length < 2) return null;
-  const mean = values.reduce((s, x) => s + x, 0) / values.length;
-  return Math.sqrt(values.reduce((s, x) => s + (x - mean) ** 2, 0) / (values.length - 1));
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1));
 };
-
-function riskFromReturns(returns: number[]) {
-  const volatility = stddev(returns);
-  const downside = returns.filter(x => x < 0);
-  const downsideDeviation = downside.length
-    ? Math.sqrt(downside.reduce((s, x) => s + x * x, 0) / downside.length)
-    : 0;
-  return { volatilityPercent: volatility, downsideDeviationPercent: downsideDeviation };
-}
-
-function maxDrawdown(closes: number[]): number | null {
-  if (!closes.length) return null;
-  let peak = closes[0];
-  let max = 0;
-  closes.forEach(close => {
-    peak = Math.max(peak, close);
-    if (peak > 0) max = Math.min(max, ((close - peak) / peak) * 100);
+const downsideDeviation = (values: number[]): number | null => values.length
+  ? Math.sqrt(values.reduce((sum, value) => sum + Math.min(0, value) ** 2, 0) / values.length)
+  : null;
+const maxDrawdown = (returns: number[]): number | null => {
+  if (!returns.length) return null;
+  let wealth = 1; let peak = 1; let worst = 0;
+  returns.forEach(value => {
+    wealth *= 1 + value;
+    peak = Math.max(peak, wealth);
+    if (peak > 0) worst = Math.min(worst, (wealth / peak - 1) * 100);
   });
-  return max;
-}
-
-function getQuotes(historyBySymbol: Record<string, Array<{ date: string; close: number }>>, symbol: string): QuotePoint[] {
-  return (historyBySymbol[String(symbol || '').trim().toUpperCase()] || [])
-    .map(row => ({ date: normalizeDate(row.date), close: num(row.close) }))
-    .filter((row): row is QuotePoint => Boolean(row.date) && row.close != null && row.close > 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
-}
+  return worst;
+};
 
 export async function getPortfolioRisk(): Promise<PortfolioRiskResult> {
   const analytics = await getPortfolioAnalytics();
-  const portfolio = Array.isArray(analytics.portfolio?.items) ? analytics.portfolio.items : [];
-  const historyBySymbol = analytics.historyBySymbol || {};
-  if (!portfolio.length) {
-    return { points: [], volatilityPercent: null, downsideDeviationPercent: null, maxDrawdownPercent: null, returnToRisk: null, positiveDays: 0, negativeDays: 0, holdingRisks: [] };
-  }
-
-  const dailyValues = new Map<string, number>();
-  portfolio.forEach(item => {
-    const entryDate = normalizeDate(item.entryDate);
-    getQuotes(historyBySymbol, item.symbol).forEach(q => {
-      if (!entryDate || q.date >= entryDate) {
-        dailyValues.set(q.date, (dailyValues.get(q.date) ?? 0) + q.close * Number(item.quantity || 0));
-      }
-    });
-  });
-
-  const sorted = Array.from(dailyValues.entries()).sort(([a], [b]) => a.localeCompare(b));
-  const points: PortfolioRiskPoint[] = [];
-  for (let i = 1; i < sorted.length; i += 1) {
-    const previous = sorted[i - 1][1];
-    const current = sorted[i][1];
-    if (previous > 0 && current > 0) points.push({ date: sorted[i][0], dailyReturnPercent: ((current / previous) - 1) * 100 });
-  }
-  const returns = points.map(x => x.dailyReturnPercent);
-  const risk = riskFromReturns(returns);
-  const positiveDays = returns.filter(x => x > 0).length;
-  const negativeDays = returns.filter(x => x < 0).length;
-  const totalReturn = sorted.length > 1 && sorted[0][1] > 0
-    ? ((sorted[sorted.length - 1][1] / sorted[0][1]) - 1) * 100
-    : null;
-  const returnToRisk = totalReturn != null && risk.volatilityPercent != null && risk.volatilityPercent > 0
-    ? totalReturn / risk.volatilityPercent
-    : null;
-
-  const grouped = new Map<string, { symbol: string; name?: string; firstEntryDate: string | null }>();
-  portfolio.forEach(item => {
+  const series = buildSynchronizedPortfolioSeries(analytics);
+  const returns = series.portfolioReturns;
+  const points = series.alignedDates.map((date, index) => ({
+    date, dailyReturnPercent: returns[index] * 100,
+  }));
+  const volatility = stddev(returns);
+  const downside = downsideDeviation(returns);
+  const totalReturn = returns.reduce((factor, value) => factor * (1 + value), 1) - 1;
+  const groupedNames = new Map<string, string>();
+  (analytics.portfolio?.items || []).forEach(item => {
     const symbol = String(item.symbol || '').trim().toUpperCase();
-    if (!symbol) return;
-    const entryDate = normalizeDate(item.entryDate);
-    const existing = grouped.get(symbol);
-    if (!existing) grouped.set(symbol, { symbol, name: item.name, firstEntryDate: entryDate });
-    else if (entryDate && (!existing.firstEntryDate || entryDate < existing.firstEntryDate)) existing.firstEntryDate = entryDate;
+    if (symbol && item.name && !groupedNames.has(symbol)) groupedNames.set(symbol, item.name);
   });
-
-  const holdingRisks: HoldingRisk[] = Array.from(grouped.values()).map(item => {
-    const quotes = getQuotes(historyBySymbol, item.symbol);
-    const active = quotes.filter(q => !item.firstEntryDate || q.date >= item.firstEntryDate);
-    const holdingReturns = active.slice(1)
-      .map((q, i) => active[i].close > 0 ? ((q.close / active[i].close) - 1) * 100 : null)
-      .filter((x): x is number => x != null);
-    const r = riskFromReturns(holdingReturns);
+  const holdingRisks: HoldingRisk[] = series.symbols.map(symbol => {
+    const values = series.alignedDates
+      .map(day => series.returnsBySymbol.get(symbol)?.get(day))
+      .filter((value): value is number => value != null);
+    let wealth = 1; let peak = 1; let drawdown = 0;
+    values.forEach(value => { wealth *= 1 + value; peak = Math.max(peak, wealth); if (peak > 0) drawdown = Math.min(drawdown, (wealth / peak - 1) * 100); });
     return {
-      symbol: item.symbol,
-      name: item.name,
-      volatilityPercent: r.volatilityPercent,
-      downsideDeviationPercent: r.downsideDeviationPercent,
-      maxDrawdownPercent: maxDrawdown(active.map(q => q.close)),
-      observations: holdingReturns.length,
+      symbol, name: groupedNames.get(symbol) || undefined,
+      volatilityPercent: stddev(values) == null ? null : (stddev(values) as number) * 100,
+      downsideDeviationPercent: downsideDeviation(values) == null ? null : (downsideDeviation(values) as number) * 100,
+      maxDrawdownPercent: values.length ? drawdown : null,
+      observations: values.length,
     };
   });
-
   return {
     points,
-    volatilityPercent: risk.volatilityPercent,
-    downsideDeviationPercent: risk.downsideDeviationPercent,
-    maxDrawdownPercent: maxDrawdown(sorted.map(([, value]) => value)),
-    returnToRisk,
-    positiveDays,
-    negativeDays,
+    volatilityPercent: volatility == null ? null : volatility * 100,
+    downsideDeviationPercent: downside == null ? null : downside * 100,
+    maxDrawdownPercent: maxDrawdown(returns),
+    // Custom cumulative-return / daily-volatility ratio; it is not a Sharpe ratio.
+    returnToRisk: volatility != null && volatility > 0 ? totalReturn * 100 / (volatility * 100) : null,
+    positiveDays: returns.filter(value => value > 0).length,
+    negativeDays: returns.filter(value => value < 0).length,
     holdingRisks,
   };
 }
