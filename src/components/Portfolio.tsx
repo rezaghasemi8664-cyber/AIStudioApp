@@ -12,7 +12,7 @@ import JalaliDatePicker from './JalaliDatePicker';
 import { formatPortfolioDate, formatPortfolioDateTime } from '../utils/portfolioDate';
 import PortfolioMonitorAlerts from './PortfolioMonitorAlerts';
 
-interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; priceSource?: 'SNAPSHOT' | 'HISTORY' | null; priceDate?: string | null; valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE'; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
+interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; priceSource?: 'SNAPSHOT' | 'HISTORY' | null; priceDate?: string | null; valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE'; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
 interface PortfolioOptimizationView extends PortfolioOptimizationResult { totalCurrentValue: number; totalCost: number; totalPnl: number; totalPnlPercent: number; symbolCount: number; realizedPnl: number; realizedPnlPercent: number; realizedCostBasis: number; realizedTradeCount: number; }
 const formatNumber = (num: number) => Number(num || 0).toLocaleString('fa-IR');
 const formatJalaliDate = (value: string) => formatPortfolioDate(value);
@@ -144,7 +144,7 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
       const currentValue = valuationPrice == null ? null : holding.quantity * valuationPrice;
       const pnl = currentValue == null ? null : currentValue - holding.totalCost;
       const pnlPercent = pnl == null || holding.totalCost <= 0 ? null : pnl / holding.totalCost * 100;
-      return { ...holding, market, averageEntry, currentValue, pnl, pnlPercent, hasClose, hasLast, hasHistoricalPrice, valuationPrice };
+      return { ...holding, market, averageEntry, currentValue, pnl, pnlPercent, hasClose, hasLast, hasResolvedSnapshotPrice, hasHistoricalPrice, valuationPrice };
     });
   }, [items, snapshot]);
   const numberText = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
