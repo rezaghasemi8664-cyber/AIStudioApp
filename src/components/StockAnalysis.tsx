@@ -213,6 +213,13 @@ function faNumber(value: string | number | undefined | null) {
   return String(value).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 }
 
+function formatTargetLabel(value: string): string {
+  const normalized = value.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  const match = normalized.match(/^(?:target|هدف)\s*#?\s*(\d+)$/i);
+  if (match) return `سطح ${faNumber(match[1])}`;
+  return faNumber(value);
+}
+
 function formatNumber(value: number | string | undefined | null) {
   if (value === undefined || value === null || value === '') return '—';
   const n = Number(value);
@@ -477,8 +484,10 @@ function normalizeBreakdown(input: unknown): MoneyFlowBreakdown | null {
   const inflow = toNullableNum(item.inflow);
   const outflow = toNullableNum(item.outflow);
   const net = toNullableNum(item.net);
-  if (inflow === null && outflow === null && net === null) return null;
-  return { inflow: inflow ?? 0, outflow: outflow ?? 0, net: net ?? 0 };
+  // A net-only record is not a buy/sell breakdown. Let the volume-based
+  // fallback derive both sides instead of displaying fabricated zero values.
+  if (inflow === null || outflow === null) return null;
+  return { inflow, outflow, net: net ?? inflow - outflow };
 }
 
 function pickFirstNumber(...values: unknown[]): number | null {
@@ -686,30 +695,44 @@ function normalizeAnalysisShape(input: unknown): UnifiedAnalysisResult | null {
       net: pickFirstNumber(source.realMoneyFlow, source.legalMoneyFlow, mergedMetrics?.realMoneyFlow),
     });
 
+  const rawRealMoneyFlow =
+    marketData.realMoneyFlow ?? lastHistoryRecord.realMoneyFlow ?? source.realMoneyFlow;
+  const realMoneyFlowAliases = {
+    realMoneyFlowBuy: pickFirstNumber(
+      marketData.realMoneyFlowBuy, lastHistoryRecord.realMoneyFlowBuy, source.realMoneyFlowBuy
+    ),
+    realMoneyFlowSell: pickFirstNumber(
+      marketData.realMoneyFlowSell, lastHistoryRecord.realMoneyFlowSell, source.realMoneyFlowSell
+    ),
+  };
   const realMoneyFlow =
     normalizeMoneyFlow(
-      marketData.realMoneyFlow ??
-        lastHistoryRecord.realMoneyFlow ??
-        source.realMoneyFlow ?? {
-          net: pickFirstNumber(source.realMoneyFlow, mergedMetrics?.realMoneyFlow),
-          inflow: source.realMoneyFlowBuy,
-          outflow: source.realMoneyFlowSell,
-          buy: source.realMoneyFlowBuy,
-          sell: source.realMoneyFlowSell,
-        }
+      rawRealMoneyFlow && typeof rawRealMoneyFlow === 'object'
+        ? { ...realMoneyFlowAliases, ...(rawRealMoneyFlow as Record<string, unknown>) }
+        : {
+            ...realMoneyFlowAliases,
+            net: toNullableNum(rawRealMoneyFlow) ?? pickFirstNumber(mergedMetrics?.realMoneyFlow),
+          }
     ) ?? null;
 
+  const rawLegalMoneyFlow =
+    marketData.legalMoneyFlow ?? lastHistoryRecord.legalMoneyFlow ?? source.legalMoneyFlow;
+  const legalMoneyFlowAliases = {
+    legalMoneyFlowBuy: pickFirstNumber(
+      marketData.legalMoneyFlowBuy, lastHistoryRecord.legalMoneyFlowBuy, source.legalMoneyFlowBuy
+    ),
+    legalMoneyFlowSell: pickFirstNumber(
+      marketData.legalMoneyFlowSell, lastHistoryRecord.legalMoneyFlowSell, source.legalMoneyFlowSell
+    ),
+  };
   const legalMoneyFlow =
     normalizeMoneyFlow(
-      marketData.legalMoneyFlow ??
-        lastHistoryRecord.legalMoneyFlow ??
-        source.legalMoneyFlow ?? {
-          net: pickFirstNumber(source.legalMoneyFlow, mergedMetrics?.legalMoneyFlow),
-          inflow: source.legalMoneyFlowBuy,
-          outflow: source.legalMoneyFlowSell,
-          buy: source.legalMoneyFlowBuy,
-          sell: source.legalMoneyFlowSell,
-        }
+      rawLegalMoneyFlow && typeof rawLegalMoneyFlow === 'object'
+        ? { ...legalMoneyFlowAliases, ...(rawLegalMoneyFlow as Record<string, unknown>) }
+        : {
+            ...legalMoneyFlowAliases,
+            net: toNullableNum(rawLegalMoneyFlow) ?? pickFirstNumber(mergedMetrics?.legalMoneyFlow),
+          }
     ) ?? null;
 
   const historyArray = Array.isArray(rawHistory) ? rawHistory : [];
@@ -1359,7 +1382,7 @@ function buildChartLevels(
   } else if (targets && typeof targets === 'object') {
     levels.push(...Object.entries(targets).slice(0, 3).map(([label, price]) => ({
       price,
-      label: label || 'هدف خروج',
+      label: formatTargetLabel(label || 'هدف خروج'),
       tone: 'target' as const,
     })));
   }
@@ -3330,7 +3353,7 @@ const clearCurrentAnalysis = () => {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {Object.entries(targets).map(([key, value]) => (
                         <div key={key} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
-                          <div className="text-[11px] font-semibold leading-5 text-slate-500">{key}</div>
+                          <div className="text-[11px] font-semibold leading-5 text-slate-500">{formatTargetLabel(key)}</div>
                           <div className="mt-1 text-[16px] font-extrabold leading-7 text-slate-900">
                             {formatNumber(value)}
                           </div>

@@ -64,8 +64,8 @@ export default function AnalysisDataQualityCard({ dataQuality: rawDataQuality, w
             کیفیت داده از سیگنال معاملاتی جداگانه نمایش داده میشود.
           </div>
         </div>
-        <div style={{ fontWeight: 800, fontSize: 14 }}>
-          {level}  {fa(dataQuality.score)} از
+        <div style={{ fontWeight: 800, fontSize: 14, direction: 'rtl', unicodeBidi: 'isolate' }}>
+          {fa(dataQuality.score)} از ۱۰۰ · {level}
         </div>
       </div>
 
