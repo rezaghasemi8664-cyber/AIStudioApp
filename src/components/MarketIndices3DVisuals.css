@@ -174,3 +174,95 @@ html:not(.dark) .market-radar-history .bg-white\/\[0\.06\],
 html:not(.dark) .market-radar-history .bg-black\/5 {
   background-color: rgba(241, 245, 249, .88);
 }
+
+/* Accessible controls and heatmap contrast for both application themes. */
+.market-indices-motion .mi3d-suite {
+  width: 100%;
+  max-width: 100%;
+}
+.market-indices-motion .mi3d-panel-heading h3,
+.market-indices-motion .mi3d-index-value,
+.market-indices-motion .mi3d-index-column strong,
+.market-indices-motion .mi3d-breadth-column strong,
+.market-indices-motion .mi3d-summary-pillar strong,
+.market-indices-motion .mi3d-flow-meta,
+.market-indices-motion .mi3d-sector-row {
+  overflow-wrap: anywhere;
+}
+.market-indices-motion .mi3d-view-toggle {
+  min-height: 40px;
+}
+.market-indices-motion select {
+  min-height: 40px;
+  max-width: 100%;
+}
+html:not(.dark) .market-indices-motion .text-slate-400,
+html:not(.dark) .market-indices-motion .text-slate-500,
+html:not(.dark) .market-indices-motion .text-slate-600,
+html:not(.dark) .market-indices-motion .text-slate-700 {
+  color: #475569 !important;
+}
+html:not(.dark) .market-indices-motion select {
+  color: #1e293b !important;
+  background-color: #fff !important;
+  border-color: rgba(51,65,85,.25) !important;
+}
+html:not(.dark) .market-indices-motion select option {
+  color: #1e293b;
+  background: #fff;
+}
+html:not(.dark) .market-indices-motion .market-radar-history .text-slate-200 {
+  color: #1e293b !important;
+}
+html:not(.dark) .market-indices-motion .market-radar-history button {
+  color: #334155;
+  background-color: rgba(226,232,240,.72);
+}
+html:not(.dark) .market-indices-motion .market-radar-history button[class*="text-sky-300"],
+html:not(.dark) .market-indices-motion .market-radar-history button[class*="text-violet-300"] {
+  color: #075985 !important;
+  background-color: rgba(14,165,233,.12);
+}
+html:not(.dark) .market-indices-motion .market-radar-history label {
+  color: #334155 !important;
+  background-color: #f8fafc;
+}
+html:not(.dark) .market-indices-motion .market-radar-history .bg-white\/\[0\.03\],
+html:not(.dark) .market-indices-motion .market-radar-history .bg-white\/\[0\.02\],
+html:not(.dark) .market-indices-motion .market-radar-history .bg-black\/5 {
+  background-color: #f1f5f9;
+}
+html.dark .market-indices-motion select {
+  color: #e2e8f0 !important;
+  background-color: #0f172a !important;
+  border-color: rgba(148,163,184,.25) !important;
+}
+html.dark .market-indices-motion select option {
+  color: #e2e8f0;
+  background: #0f172a;
+}
+@media (max-width: 600px) {
+  .market-indices-motion .mi3d-suite-header {
+    flex-wrap: wrap;
+  }
+  .market-indices-motion .mi3d-suite-header p {
+    max-width: none;
+  }
+  .market-indices-motion .mi3d-sector-row {
+    grid-template-columns: minmax(64px,1fr) minmax(50px,1.3fr) minmax(48px,.8fr);
+    gap: .4rem;
+    font-size: .65rem;
+  }
+  .market-indices-motion .market-radar-history {
+    padding: .85rem;
+  }
+  .market-indices-motion .market-radar-history > div {
+    min-width: 0;
+  }
+  .market-indices-motion .market-radar-history button {
+    min-height: 38px;
+    padding: .5rem .65rem;
+    white-space: normal;
+    line-height: 1.5;
+  }
+}
