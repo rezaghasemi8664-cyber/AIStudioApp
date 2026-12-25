@@ -102,6 +102,11 @@ export interface MarketRadarHistory {
   range: MarketRadarHistoryRange;
   granularity?: 'intraday' | 'daily';
   available: boolean;
+  sufficientCoverage?: boolean;
+  requestedStartDate?: string | null;
+  actualStartDate?: string | null;
+  latestDate?: string | null;
+  coverageDays?: number | null;
   points: MarketRadarHistoryPoint[];
   generatedAt: string | null;
 }

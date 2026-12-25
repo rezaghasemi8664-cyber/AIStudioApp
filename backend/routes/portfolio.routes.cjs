@@ -58,6 +58,36 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
     }
   }
 
+  const historicalFallbacks = await Promise.all(items.map(async item => {
+    const snapshotQuote = quoteMap.get(item.symbol);
+    const snapshotPrice = snapshotQuote ? Number(snapshotQuote.lastPrice ?? snapshotQuote.lastTradedPrice) : NaN;
+    if (Number.isFinite(snapshotPrice) && snapshotPrice > 0) return null;
+    try {
+      const [row, statusRow] = await Promise.all([
+        prisma.marketDaily.findFirst({
+          where: { symbol: item.symbol, close: { gt: 0 } },
+          orderBy: { date: 'desc' },
+          select: { date: true, close: true }
+        }),
+        prisma.marketSymbolCurrent.findUnique({ where: { symbol: item.symbol }, select: { dataJson: true } }).catch(() => null)
+      ]);
+      let halted = false;
+      if (statusRow?.dataJson) {
+        try {
+          const statusData = JSON.parse(statusRow.dataJson);
+          const statusText = String(statusData.status ?? statusData.tradingStatus ?? statusData.state ?? statusData.instrumentStatus ?? '').toUpperCase();
+          halted = statusData.isHalted === true || statusData.isStopped === true || ['HALTED', 'STOPPED', 'SUSPENDED', 'متوقف', 'ممنوع-متوقف'].includes(statusText);
+        } catch (_) { /* Unparseable status is not evidence of a halt. */ }
+      }
+      if ((!row || !(Number(row.close) > 0)) && !halted) return null;
+      return { symbol: item.symbol, price: row && Number(row.close) > 0 ? Number(row.close) : null, date: row ? (row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10)) : null, halted };
+    } catch (error) {
+      console.warn('[PORTFOLIO] Historical last-price lookup failed for ' + item.symbol + ':', error.message);
+      return null;
+    }
+  }));
+  const historicalPriceMap = new Map(historicalFallbacks.filter(Boolean).map(row => [row.symbol, row]));
+
   return items.map(item => {
     const quote = quoteMap.get(item.symbol);
     const currentPriceValue = quote ? Number(quote.lastPrice ?? quote.lastTradedPrice) : NaN;
@@ -66,18 +96,22 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
     const changePercent = Number.isFinite(changeValue) ? changeValue : null;
     const hasPrice = currentPrice !== null;
     const hasSnapshot = Boolean(snapshot && snapshot.status === 'FOUND');
+    const historical = historicalPriceMap.get(item.symbol) || null;
 
     return {
       ...item,
       name: item.name || (quote && quote.name) || item.symbol,
       currentPrice,
+      lastKnownPrice: !hasPrice ? historical?.price ?? null : null,
+      lastTradeDate: !hasPrice ? historical?.date ?? null : null,
+      valuationStatus: hasPrice ? 'LIVE' : historical?.halted ? 'HALTED' : historical?.price ? 'NO_RECENT_TRADES' : 'UNAVAILABLE',
       changePercent,
       dataStatus: hasPrice ? 'CACHED' : 'UNAVAILABLE',
       source: hasSnapshot ? (snapshot.source || 'AllSymbolsSnapshot') : null,
       fetchedAt: hasSnapshot && snapshot.snapshotUpdatedAt
         ? new Date(snapshot.snapshotUpdatedAt).toISOString()
         : null,
-      stale: !hasSnapshot
+      stale: !hasPrice || !hasSnapshot
     };
   });
 }

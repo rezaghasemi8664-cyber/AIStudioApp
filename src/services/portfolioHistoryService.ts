@@ -229,6 +229,47 @@ export interface PortfolioCostBasisPerformance {
   additionalCostBasis: number;
 }
 
+export interface PortfolioCumulativePerformance {
+  totalPnl: number;
+  costBasis: number;
+  totalReturn: number | null;
+  currentValue: number;
+  unpricedCostBasis: number;
+  realizedPnl: number;
+  complete: boolean;
+}
+
+/** Shared current cumulative P/L basis used by both portfolio tabs. */
+export function buildPortfolioCumulativePerformance(
+  analytics: Awaited<ReturnType<typeof getPortfolioAnalytics>>,
+): PortfolioCumulativePerformance {
+  const items = Array.isArray(analytics.quoteData?.items) ? analytics.quoteData.items : [];
+  let currentValue = 0;
+  let openCostBasis = 0;
+  let unpricedCostBasis = 0;
+  items.forEach(item => {
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    const buyPrice = Math.max(0, Number(item.buyPrice) || 0);
+    const cost = quantity * buyPrice;
+    openCostBasis += cost;
+    const price = Number(item.currentPrice ?? item.lastKnownPrice);
+    if (Number.isFinite(price) && price > 0) currentValue += quantity * price;
+    else unpricedCostBasis += cost;
+  });
+  const realized = buildPortfolioRealizedPerformance(analytics);
+  const totalPnl = (currentValue - (openCostBasis - unpricedCostBasis)) + realized.realizedPnl;
+  const costBasis = openCostBasis + realized.costBasis;
+  return {
+    totalPnl,
+    costBasis,
+    totalReturn: costBasis > 0 && unpricedCostBasis === 0 ? (totalPnl / costBasis) * 100 : null,
+    currentValue,
+    unpricedCostBasis,
+    realizedPnl: realized.realizedPnl,
+    complete: unpricedCostBasis === 0,
+  };
+}
+
 /**
  * Measures cost-basis return for the selected interval. The opening unrealized
  * P/L is carried forward, sales after the opening valuation add realized P/L,

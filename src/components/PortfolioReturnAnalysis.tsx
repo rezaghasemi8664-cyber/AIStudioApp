@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { buildPortfolioCostBasisPerformance, buildPortfolioHistory, type PortfolioHistoryPoint } from '../services/portfolioHistoryService';
+import { buildPortfolioCostBasisPerformance, buildPortfolioCumulativePerformance, buildPortfolioHistory, type PortfolioHistoryPoint } from '../services/portfolioHistoryService';
 import { getPortfolioAnalytics, type PortfolioAnalyticsPayload } from '../services/portfolioAnalyticsService';
 import JalaliDatePicker from './JalaliDatePicker';
 import type { JalaliDate } from '../utils/jalaliDate';
@@ -72,16 +72,20 @@ const PortfolioReturnAnalysis: React.FC<Props> = ({ isOnline }) => {
   }, [points, appliedFromIso, appliedToIso]);
 
   const stats = useMemo(() => {
-    if (!rangePoints.length) return { totalPnl: null, totalReturn: null, totalCapitalChange: null, marketPnl: null, avgDailyReturn: null, positiveDays: 0, negativeDays: 0 };
+    if (!rangePoints.length) return { totalPnl: null, totalReturn: null, periodPnl: null, periodReturn: null, unpricedCostBasis: 0, totalCapitalChange: null, marketPnl: null, avgDailyReturn: null, positiveDays: 0, negativeDays: 0 };
     const first = rangePoints[0];
     const last = rangePoints[rangePoints.length - 1];
     const marketPnl = rangePoints.reduce((sum, point) => sum + point.marketPnl, 0);
     const capitalChange = rangePoints.reduce((sum, point) => sum + point.capitalChange, 0);
     const dailyReturns = rangePoints.map(point => point.dailyReturnPercent).filter((value): value is number => value != null);
-    const costBasisPerformance = analytics ? buildPortfolioCostBasisPerformance(analytics, rangePoints) : null;
+    const periodPerformance = analytics ? buildPortfolioCostBasisPerformance(analytics, rangePoints) : null;
+    const cumulativePerformance = analytics ? buildPortfolioCumulativePerformance(analytics) : null;
     return {
-      totalPnl: costBasisPerformance?.totalPnl ?? (last.pnl - first.pnl),
-      totalReturn: costBasisPerformance?.totalReturn ?? null,
+      totalPnl: cumulativePerformance?.totalPnl ?? (last.pnl - first.pnl),
+      totalReturn: cumulativePerformance?.totalReturn ?? null,
+      periodPnl: periodPerformance?.totalPnl ?? (last.pnl - first.pnl),
+      periodReturn: periodPerformance?.totalReturn ?? null,
+      unpricedCostBasis: cumulativePerformance?.unpricedCostBasis ?? 0,
       totalCapitalChange: capitalChange,
       marketPnl,
       avgDailyReturn: dailyReturns.length ? dailyReturns.reduce((a, b) => a + b, 0) / dailyReturns.length : null,
@@ -104,7 +108,7 @@ const PortfolioReturnAnalysis: React.FC<Props> = ({ isOnline }) => {
     {points.length > 0 && <>
       <div className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4">
         <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-          <div><h3 className="font-black">بازه محاسبه</h3><p className="text-xs text-gray-500 mt-1">از تاریخ و تا تاریخ را با تقویم شمسی انتخاب کنید؛ تمام اطلاعات این بخش بر اساس بازه انتخاب‌شده نمایش داده می‌شوند.</p></div>
+          <div><h3 className="font-black">بازه محاسبه</h3><p className="text-xs text-gray-500 mt-1">آمار دوره‌ای بر اساس بازه انتخاب‌شده محاسبه می‌شود؛ سود و زیان و بازدهی تجمیعی کل سبد مستقل از این بازه است.</p></div>
           <button type="button" onClick={() => {
             const first = toJalali(normalizePortfolioDate(points[0].date));
             const last = toJalali(normalizePortfolioDate(points[points.length - 1].date));
@@ -144,7 +148,7 @@ const PortfolioReturnAnalysis: React.FC<Props> = ({ isOnline }) => {
           <p className="mt-1 font-black">{formatPortfolioDate(appliedFromIso)} تا {formatPortfolioDate(appliedToIso)}</p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {[['سود/زیان تجمعی', money(stats.totalPnl)], ['بازدهی بر مبنای بهای تمام‌شده', pct(stats.totalReturn)], ['تغییر سرمایه ثبت‌شده', money(stats.totalCapitalChange)], ['P/L ناشی از حرکت بازار', money(stats.marketPnl)]].map(([label, value]) => <div key={label} className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-2 text-xl font-black font-mono">{value}</p></div>)}
+          {[['سود/زیان تجمیعی کل سبد', money(stats.totalPnl)], ['بازدهی کل بر مبنای بهای تمام‌شده', pct(stats.totalReturn)], ['سود/زیان دوره انتخابی', money(stats.periodPnl)], ['بازدهی دوره انتخابی', pct(stats.periodReturn)], ['بهای تمام‌شده فاقد قیمت معتبر', money(stats.unpricedCostBasis)], ['تغییر سرمایه ثبت‌شده', money(stats.totalCapitalChange)], ['P/L ناشی از حرکت بازار', money(stats.marketPnl)]].map(([label, value]) => <div key={label} className="rounded-2xl border border-[var(--color-border)] bg-white/80 dark:bg-gray-900/60 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-2 text-xl font-black font-mono">{value}</p></div>)}
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[['میانگین بازدهی روزانه', pct(stats.avgDailyReturn)], ['روزهای مثبت بازار', formatPortfolioNumber(stats.positiveDays, 0)], ['روزهای منفی بازار', formatPortfolioNumber(stats.negativeDays, 0)], ['بازه محاسبه', formatPortfolioDate(appliedFromIso) + ' تا ' + formatPortfolioDate(appliedToIso)]].map(([label, value]) => <div key={label} className="rounded-2xl border border-[var(--color-border)] bg-white/70 dark:bg-gray-900/50 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-2 text-lg font-black font-mono">{value}</p></div>)}

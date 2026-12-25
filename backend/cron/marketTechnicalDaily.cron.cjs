@@ -17,15 +17,11 @@ function tradingWeekday(d = new Date()) {
 function n(v) { const x = Number(v); return Number.isFinite(x) ? x : null; }
 
 async function pruneOldTechnicalDailyRecords() {
-  const rows = await prisma.marketTechnicalDaily.findMany({
-    orderBy: { marketDate: 'desc' },
-    skip: 90,
-    take: 1,
-    select: { marketDate: true }
-  });
-  if (!rows.length) return 0;
+  // Retain at least 420 calendar days so a full one-year range plus buffer is available.
+  const cutoff = dayValue(new Date());
+  cutoff.setUTCDate(cutoff.getUTCDate() - 420);
   const result = await prisma.marketTechnicalDaily.deleteMany({
-    where: { marketDate: { lt: rows[0].marketDate } }
+    where: { marketDate: { lt: cutoff } }
   });
   return result.count;
 }

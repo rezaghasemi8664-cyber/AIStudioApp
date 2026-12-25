@@ -51,6 +51,9 @@ export interface PortfolioAnalyticsPayload {
       source?: string | null;
       fetchedAt?: string | null;
       stale?: boolean;
+      lastKnownPrice?: number | null;
+      lastTradeDate?: string | null;
+      valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE';
     }>;
     currentValue: number;
     costBasis: number;
