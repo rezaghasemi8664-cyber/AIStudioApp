@@ -1,115 +1,51 @@
 import { getPortfolioAnalytics } from './portfolioAnalyticsService';
-import { normalizePortfolioDate } from '../utils/portfolioDate';
+import { buildSynchronizedPortfolioSeries } from './portfolioSynchronizedAnalyticsService';
 
 export interface RiskContributionRow {
-  symbol: string;
-  weightPercent: number;
-  volatilityPercent: number | null;
-  contributionPercent: number | null;
-  standaloneRiskPercent: number | null;
-  observations: number;
+  symbol: string; weightPercent: number; volatilityPercent: number | null;
+  contributionPercent: number | null; standaloneRiskPercent: number | null; observations: number;
 }
-
 export interface PortfolioRiskContributionResult {
-  portfolioVolatilityPercent: number | null;
-  totalContributionPercent: number | null;
+  portfolioVolatilityPercent: number | null; totalContributionPercent: number | null;
   rows: RiskContributionRow[];
 }
-
-const num = (value: unknown): number | null => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-};
-const normalizeDate = normalizePortfolioDate;
-const stddev = (values: number[]) => {
+const stddev = (values: number[]): number | null => {
   if (values.length < 2) return null;
-  const mean = values.reduce((s, x) => s + x, 0) / values.length;
-  return Math.sqrt(values.reduce((s, x) => s + (x - mean) ** 2, 0) / (values.length - 1));
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1));
 };
 
 export async function getPortfolioRiskContribution(): Promise<PortfolioRiskContributionResult> {
   const analytics = await getPortfolioAnalytics();
-  const portfolio = Array.isArray(analytics.portfolio?.items) ? analytics.portfolio.items : [];
-  const historyBySymbol = analytics.historyBySymbol || {};
-  const grouped = new Map<string, { symbol: string; name?: string; quantity: number; firstEntryDate: string | null }>();
-
-  portfolio.forEach(item => {
+  const series = buildSynchronizedPortfolioSeries(analytics);
+  const names = new Map<string, string>();
+  (analytics.portfolio?.items || []).forEach(item => {
     const symbol = String(item.symbol || '').trim().toUpperCase();
-    const quantity = Number(item.quantity);
-    if (!symbol || !Number.isFinite(quantity) || quantity <= 0) return;
-    const entryDate = normalizeDate(item.entryDate);
-    const existing = grouped.get(symbol);
-    if (existing) {
-      existing.quantity += quantity;
-      if (entryDate && (!existing.firstEntryDate || entryDate < existing.firstEntryDate)) existing.firstEntryDate = entryDate;
-      if (!existing.name && item.name) existing.name = item.name;
-    } else {
-      grouped.set(symbol, { symbol, name: item.name, quantity, firstEntryDate: entryDate });
-    }
+    if (symbol && item.name && !names.has(symbol)) names.set(symbol, item.name);
   });
-
-  const holdings = Array.from(grouped.values());
-  if (!holdings.length) return { portfolioVolatilityPercent: null, totalContributionPercent: null, rows: [] };
-
-  const loaded = holdings.map(item => {
-    const quotes = (historyBySymbol[item.symbol] || [])
-      .map(row => ({ date: normalizeDate(row.date), close: num(row.close) }))
-      .filter((row): row is { date: string; close: number } => Boolean(row.date) && row.close != null && row.close > 0)
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const active = quotes.filter(q => !item.firstEntryDate || q.date >= item.firstEntryDate);
-    const returns = new Map<string, number>();
-    for (let i = 1; i < active.length; i += 1) {
-      if (active[i - 1].close > 0) returns.set(active[i].date, active[i].close / active[i - 1].close - 1);
-    }
-    const latest = active.length ? active[active.length - 1].close : null;
-    return { item, active, returns, value: latest != null ? latest * item.quantity : 0 };
-  });
-
-  const totalValue = loaded.reduce((sum, row) => sum + row.value, 0);
-  const weights = new Map(loaded.map(row => [row.item.symbol, totalValue > 0 ? row.value / totalValue : 0]));
-  const dates = new Set<string>();
-  loaded.forEach(row => row.returns.forEach((_, day) => dates.add(day)));
-
-  const portfolioReturns: number[] = [];
-  Array.from(dates).sort().forEach(day => {
-    let weighted = 0;
-    let weightSum = 0;
-    loaded.forEach(row => {
-      const dailyReturn = row.returns.get(day);
-      const weight = weights.get(row.item.symbol) ?? 0;
-      if (dailyReturn != null && weight > 0) {
-        weighted += dailyReturn * weight;
-        weightSum += weight;
-      }
-    });
-    if (weightSum > 0) portfolioReturns.push(weighted / weightSum);
-  });
-
-  const portfolioStd = stddev(portfolioReturns);
-  const rows: RiskContributionRow[] = loaded.map(({ item, returns }) => {
-    const ownReturns = Array.from(returns.values());
-    const ownStd = stddev(ownReturns);
-    const weight = weights.get(item.symbol) ?? 0;
-    const contribution = portfolioStd != null && portfolioStd > 0 && ownStd != null
-      ? (weight * ownStd) / portfolioStd
-      : null;
+  const rows: RiskContributionRow[] = series.symbols.map(symbol => {
+    const values = series.alignedDates
+      .map(day => series.returnsBySymbol.get(symbol)?.get(day))
+      .filter((value): value is number => value != null);
+    const volatility = stddev(values);
     return {
-      symbol: item.symbol,
-      weightPercent: weight * 100,
-      volatilityPercent: ownStd == null ? null : ownStd * 100,
-      contributionPercent: contribution == null ? null : contribution * 100,
-      standaloneRiskPercent: ownStd == null ? null : ownStd * 100,
-      observations: ownReturns.length,
+      symbol,
+      weightPercent: (series.weights.get(symbol) || 0) * 100,
+      volatilityPercent: volatility == null ? null : volatility * 100,
+      // Euler contribution: w_i * Cov(R_i, R_p) / sigma_p.
+      // Expressed as a share of total portfolio volatility; all valid shares sum to 100%.
+      contributionPercent: series.contributions.get(symbol) ?? null,
+      standaloneRiskPercent: volatility == null ? null : volatility * 100,
+      observations: values.length,
     };
   });
-
-  rows.sort((a, b) => (b.contributionPercent ?? -1) - (a.contributionPercent ?? -1));
+  rows.sort((left, right) => (right.contributionPercent ?? -Infinity) - (left.contributionPercent ?? -Infinity));
   const valid = rows.filter(row => row.contributionPercent != null);
   const totalContributionPercent = valid.length
-    ? valid.reduce((sum, row) => sum + (row.contributionPercent ?? 0), 0)
+    ? valid.reduce((sum, row) => sum + (row.contributionPercent || 0), 0)
     : null;
   return {
-    portfolioVolatilityPercent: portfolioStd == null ? null : portfolioStd * 100,
+    portfolioVolatilityPercent: series.portfolioVolatility == null ? null : series.portfolioVolatility * 100,
     totalContributionPercent,
     rows,
   };
