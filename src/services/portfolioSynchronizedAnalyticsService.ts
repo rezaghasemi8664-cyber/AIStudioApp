@@ -11,6 +11,7 @@ export interface SynchronizedPortfolioSeries {
   portfolioVolatility: number | null;
   contributions: Map<string, number | null>;
   observationsBySymbol: Map<string, number>;
+  valuationComplete: boolean;
 }
 
 const finitePositive = (value: unknown): number | null => {
@@ -70,7 +71,6 @@ export function buildSynchronizedPortfolioSeries(
 
   const dates = Array.from(allDates).sort();
   const priceBySymbol = new Map<string, Map<string, number>>();
-  const firstUsableDate = new Map<string, string>();
   symbols.forEach(symbol => {
     const source = quotes.get(symbol) || new Map<string, number>();
     const aligned = new Map<string, number>();
@@ -81,7 +81,6 @@ export function buildSynchronizedPortfolioSeries(
       if (exact != null) { lastDate = day; lastPrice = exact; }
       if (lastDate && lastPrice != null && calendarDaysBetween(lastDate, day) <= maxStaleCalendarDays) {
         aligned.set(day, lastPrice);
-        if (!firstUsableDate.has(symbol)) firstUsableDate.set(symbol, day);
       }
     });
     priceBySymbol.set(symbol, aligned);
@@ -146,6 +145,7 @@ export function buildSynchronizedPortfolioSeries(
   return {
     symbols, dates, returnsBySymbol, alignedDates, portfolioReturns, weights,
     portfolioVolatility, contributions,
+    valuationComplete: allHoldingsValued,
     observationsBySymbol: new Map(symbols.map(symbol => [symbol, returnsBySymbol.get(symbol)?.size || 0])),
   };
 }
