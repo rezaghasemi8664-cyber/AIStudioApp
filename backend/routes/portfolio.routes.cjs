@@ -177,15 +177,18 @@ async function getPortfolioQuotes(userId, items, snapshotOverride = undefined) {
   if (cached) return cached;
 
   const quotedItems = await enrichWithRealQuotes(items, snapshot);
-  const quoted = quotedItems.filter(item => Number.isFinite(item.currentPrice) && item.currentPrice > 0);
-  const currentValue = quoted.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
+  const quoted = quotedItems.filter(item => {
+    const valuationPrice = Number(item.currentPrice ?? item.lastKnownPrice);
+    return Number.isFinite(valuationPrice) && valuationPrice > 0;
+  });
+  const currentValue = quoted.reduce((sum, item) => sum + Number(item.currentPrice ?? item.lastKnownPrice) * item.quantity, 0);
   const costBasis = quoted.reduce((sum, item) => sum + item.buyPrice * item.quantity, 0);
   const data = {
     items: quotedItems,
     currentValue,
     costBasis,
     unrealizedPnl: currentValue - costBasis,
-    dataStatus: quotedItems.some(item => item.dataStatus === 'LIVE') ? 'LIVE' : (quotedItems.some(item => item.dataStatus === 'CACHED') ? 'CACHED' : 'UNAVAILABLE'),
+    dataStatus: quotedItems.some(item => item.valuationStatus === 'LIVE') ? 'LIVE' : (quotedItems.some(item => Number(item.lastKnownPrice) > 0) ? 'CACHED' : 'UNAVAILABLE'),
     snapshotId: snapshot?.snapshotId ?? null,
     snapshotUpdatedAt: snapshot?.snapshotUpdatedAt ?? null
   };
@@ -396,13 +399,16 @@ router.get('/summary', authMiddleware, async (req, res) => {
     if (!userId) return res.status(401).json({ success: false, message: 'کاربر احراز هویت نشده است.' });
     const state = await readPortfolio(userId);
     const items = await enrichWithRealQuotes(state.portfolio.items);
-    const quoted = items.filter(item => Number.isFinite(item.currentPrice) && item.currentPrice > 0);
+    const quoted = items.filter(item => {
+      const valuationPrice = Number(item.currentPrice ?? item.lastKnownPrice);
+      return Number.isFinite(valuationPrice) && valuationPrice > 0;
+    });
     const totalInvested = state.portfolio.items.reduce((sum, item) => sum + item.quantity * item.buyPrice, 0);
-    const currentValue = quoted.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
+    const currentValue = quoted.reduce((sum, item) => sum + Number(item.currentPrice ?? item.lastKnownPrice) * item.quantity, 0);
     const quotedCostBasis = quoted.reduce((sum, item) => sum + item.quantity * item.buyPrice, 0);
     const unrealizedPnl = currentValue - quotedCostBasis;
     const realizedPnl = state.portfolio.soldTrades.reduce((sum, trade) => sum + trade.realizedPnl, 0);
-    const dataStatus = items.some(item => item.dataStatus === 'LIVE') ? 'LIVE' : (items.some(item => item.dataStatus === 'CACHED') ? 'CACHED' : 'UNAVAILABLE');
+    const dataStatus = items.some(item => item.valuationStatus === 'LIVE') ? 'LIVE' : (items.some(item => Number(item.lastKnownPrice) > 0) ? 'CACHED' : 'UNAVAILABLE');
     return res.json({ success: true, data: { totalItems: items.length, totalInvested, currentValue, unrealizedPnl, realizedPnl, dataStatus, soldTrades: state.portfolio.soldTrades, items } });
   } catch (error) {
     console.error('[PORTFOLIO] SUMMARY failed:', error);
