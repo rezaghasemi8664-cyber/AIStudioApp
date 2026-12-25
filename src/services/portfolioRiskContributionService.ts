@@ -45,7 +45,7 @@ export async function getPortfolioRiskContribution(): Promise<PortfolioRiskContr
     ? valid.reduce((sum, row) => sum + (row.contributionPercent || 0), 0)
     : null;
   return {
-    portfolioVolatilityPercent: series.portfolioVolatility == null ? null : series.portfolioVolatility * 100,
+    portfolioVolatilityPercent: !series.valuationComplete || series.portfolioVolatility == null ? null : series.portfolioVolatility * 100,
     totalContributionPercent,
     rows,
   };
