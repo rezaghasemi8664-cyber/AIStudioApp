@@ -12,7 +12,7 @@ import JalaliDatePicker from './JalaliDatePicker';
 import { formatPortfolioDate, formatPortfolioDateTime } from '../utils/portfolioDate';
 import PortfolioMonitorAlerts from './PortfolioMonitorAlerts';
 
-interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE'; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
+interface AnalyzedPortfolioItem extends PortfolioItem { name?: string; currentPrice?: number | null; lastKnownPrice?: number | null; lastTradeDate?: string | null; priceSource?: 'SNAPSHOT' | 'HISTORY' | null; priceDate?: string | null; valuationStatus?: 'LIVE' | 'HALTED' | 'NO_RECENT_TRADES' | 'UNAVAILABLE'; dataStatus?: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; source?: string | null; fetchedAt?: string | null; stale?: boolean; analysis?: AnalysisResult; analysisLoading?: boolean; analysisError?: string; }
 interface PortfolioOptimizationView extends PortfolioOptimizationResult { totalCurrentValue: number; totalCost: number; totalPnl: number; totalPnlPercent: number; symbolCount: number; realizedPnl: number; realizedPnlPercent: number; realizedCostBasis: number; realizedTradeCount: number; }
 const formatNumber = (num: number) => Number(num || 0).toLocaleString('fa-IR');
 const formatJalaliDate = (value: string) => formatPortfolioDate(value);
@@ -65,7 +65,7 @@ const PortfolioItemCard: React.FC<CardProps> = ({ item, onRemove, onEdit, isRefr
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
         <div><p className="text-xs text-gray-500">تاریخ خرید</p><p className="font-semibold font-mono">{formatJalaliDate(item.entryDate)}</p></div>
         <div><p className="text-xs text-gray-500">قیمت ورود (ریال)</p><p className="font-semibold">{formatNumber(item.entryPrice)}</p></div>
-        <div><p className="text-xs text-gray-500">{hasLivePrice ? 'قیمت فعلی' : 'آخرین قیمت معامله'}</p><p className="font-semibold">{hasValuationPrice ? formatNumber(valuationPrice as number) : '—'}</p>{hasHistoricalPrice && <p className="text-[11px] text-amber-600">{item.lastTradeDate ? formatJalaliDate(item.lastTradeDate) : 'تاریخ نامشخص'}</p>}</div>
+        <div><p className="text-xs text-gray-500">{hasLivePrice ? 'قیمت مبنا' : 'آخرین قیمت معامله'}</p><p className="font-semibold">{hasValuationPrice ? formatNumber(valuationPrice as number) : '—'}</p>{hasHistoricalPrice && <p className="text-[11px] text-amber-600">{item.lastTradeDate ? formatJalaliDate(item.lastTradeDate) : 'تاریخ نامشخص'}</p>}</div>
         <div><p className="text-xs text-gray-500">{hasHistoricalPrice ? 'ارزش برآوردی' : 'ارزش کل'}</p><p className="font-semibold">{currentValue == null ? '—' : formatNumber(currentValue)}</p></div>
         <div><p className="text-xs text-gray-500">{hasHistoricalPrice ? 'سود/زیان برآوردی' : 'سود/زیان'}</p>{pnl == null ? <span>داده در دسترس نیست</span> : <><PnLDisplay value={pnl} /><br /><PnLDisplay value={pnlPercent as number} isPercent /></>}</div>
       </div>
@@ -107,36 +107,44 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
     return () => { requestSequence.current += 1; unsubscribe(); };
   }, [loadSnapshot]);
   const holdings = useMemo(() => {
-    const grouped = new Map<string, { symbol: string; name: string; quantity: number; totalCost: number; lastKnownPrice: number | null; lastTradeDate: string | null; valuationStatus?: AnalyzedPortfolioItem['valuationStatus'] }>();
+    const grouped = new Map<string, { symbol: string; name: string; quantity: number; totalCost: number; currentPrice: number | null; lastKnownPrice: number | null; lastTradeDate: string | null; priceSource?: AnalyzedPortfolioItem['priceSource']; priceDate?: string | null; valuationStatus?: AnalyzedPortfolioItem['valuationStatus'] }>();
     items.forEach(item => {
       const symbol = normalizePortfolioSymbol(item.symbol);
       const quantity = Number(item.quantity); const entryPrice = Number(item.entryPrice);
       if (!symbol || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(entryPrice) || entryPrice <= 0) return;
       const existing = grouped.get(symbol);
-      const fallbackPrice = Number(item.lastKnownPrice);
-      const validFallbackPrice = Number.isFinite(fallbackPrice) && fallbackPrice > 0 ? fallbackPrice : null;
+      const snapshotPrice = Number(item.currentPrice);
+      const historicalPrice = Number(item.lastKnownPrice);
+      const validSnapshotPrice = Number.isFinite(snapshotPrice) && snapshotPrice > 0 ? snapshotPrice : null;
+      const validHistoricalPrice = !validSnapshotPrice && Number.isFinite(historicalPrice) && historicalPrice > 0 ? historicalPrice : null;
       if (existing) {
         existing.quantity += quantity;
         existing.totalCost += quantity * entryPrice;
         if ((!existing.name || existing.name === existing.symbol) && item.name) existing.name = item.name;
-        if (existing.lastKnownPrice == null && validFallbackPrice != null) existing.lastKnownPrice = validFallbackPrice;
+        if (existing.currentPrice == null && validSnapshotPrice != null) existing.currentPrice = validSnapshotPrice;
+        if (existing.lastKnownPrice == null && validHistoricalPrice != null) existing.lastKnownPrice = validHistoricalPrice;
         if (!existing.lastTradeDate && item.lastTradeDate) existing.lastTradeDate = item.lastTradeDate;
+        if (!existing.priceSource && item.priceSource) existing.priceSource = item.priceSource;
+        if (!existing.priceDate && item.priceDate) existing.priceDate = item.priceDate;
         if (!existing.valuationStatus && item.valuationStatus) existing.valuationStatus = item.valuationStatus;
-      } else grouped.set(symbol, { symbol, name: item.name || symbol, quantity, totalCost: quantity * entryPrice, lastKnownPrice: validFallbackPrice, lastTradeDate: item.lastTradeDate || null, valuationStatus: item.valuationStatus });
+      } else grouped.set(symbol, { symbol, name: item.name || symbol, quantity, totalCost: quantity * entryPrice, currentPrice: validSnapshotPrice, lastKnownPrice: validHistoricalPrice, lastTradeDate: item.lastTradeDate || null, priceSource: item.priceSource, priceDate: item.priceDate || null, valuationStatus: item.valuationStatus });
     });
     const marketRows = new Map((snapshot?.symbols || []).map(row => [normalizePortfolioSymbol(row.symbol), row]));
     return Array.from(grouped.values()).map(holding => {
       const market = marketRows.get(holding.symbol);
       const close = Number(market?.closingPrice); const last = Number(market?.lastPrice);
       const hasClose = Number.isFinite(close) && close > 0; const hasLast = Number.isFinite(last) && last > 0;
+      const snapshotPrice = Number(holding.currentPrice);
       const historicalPrice = Number(holding.lastKnownPrice);
-      const hasHistoricalPrice = !hasClose && !hasLast && Number.isFinite(historicalPrice) && historicalPrice > 0;
-      const valuationPrice = hasClose ? close : hasLast ? last : hasHistoricalPrice ? historicalPrice : null;
+      const hasResolvedSnapshotPrice = Number.isFinite(snapshotPrice) && snapshotPrice > 0;
+      const hasHistoricalPrice = !hasResolvedSnapshotPrice && Number.isFinite(historicalPrice) && historicalPrice > 0;
+      // The exact same resolved price drives cards, composition, optimization and monitoring valuation.
+      const valuationPrice = hasResolvedSnapshotPrice ? snapshotPrice : hasHistoricalPrice ? historicalPrice : null;
       const averageEntry = holding.totalCost / holding.quantity;
       const currentValue = valuationPrice == null ? null : holding.quantity * valuationPrice;
       const pnl = currentValue == null ? null : currentValue - holding.totalCost;
       const pnlPercent = pnl == null || holding.totalCost <= 0 ? null : pnl / holding.totalCost * 100;
-      return { ...holding, market, averageEntry, currentValue, pnl, pnlPercent, hasClose, hasLast, hasHistoricalPrice, valuationPrice };
+      return { ...holding, market, averageEntry, currentValue, pnl, pnlPercent, hasClose, hasLast, hasResolvedSnapshotPrice, hasHistoricalPrice, valuationPrice };
     });
   }, [items, snapshot]);
   const numberText = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
@@ -150,16 +158,16 @@ const PortfolioMonitorCard: React.FC<{ items: AnalyzedPortfolioItem[] }> = ({ it
     {loading && !snapshot ? <div className="p-5 text-center text-sm text-gray-500">در حال دریافت اطلاعات بازار…</div> : holdings.length === 0 && error && !snapshot ? <div className="p-5 text-center text-sm text-amber-600">{error}</div> : holdings.length === 0 ? <div className="p-5 text-center text-sm text-gray-500">سبد سهام برای پایش خالی است.</div> :
       <div className="overflow-x-auto"><table className="min-w-[1450px] w-full border-collapse text-xs">
         <thead className="bg-gray-50 text-gray-600 dark:bg-gray-800/70 dark:text-gray-300"><tr>
-          {['نماد','نام نماد','تعداد کل سهم','میانگین موزون ورود (ریال)','قیمت لحظه‌ای (ریال)','تغییر لحظه‌ای','درصد تغییر لحظه‌ای','قیمت پایانی (ریال)','تغییر پایانی','درصد تغییر پایانی','آخرین قیمت ثبت‌شده (ریال)','تاریخ آخرین معامله','ارزش کل بر اساس قیمت مبنا (ریال)','سود/زیان (ریال)','درصد سود/زیان'].map(label => <th key={label} className="whitespace-nowrap px-3 py-3 text-center font-semibold">{label}</th>)}
+          {['نماد','نام نماد','تعداد کل سهم','میانگین موزون ورود (ریال)','قیمت مبنا از اسنپ‌شات (ریال)','تغییر لحظه‌ای','درصد تغییر لحظه‌ای','قیمت پایانی (ریال)','تغییر پایانی','درصد تغییر پایانی','آخرین قیمت ثبت‌شده (ریال)','تاریخ آخرین معامله','ارزش کل بر اساس قیمت مبنا (ریال)','سود/زیان (ریال)','درصد سود/زیان'].map(label => <th key={label} className="whitespace-nowrap px-3 py-3 text-center font-semibold">{label}</th>)}
         </tr></thead><tbody>{holdings.map(row => <tr key={row.symbol} className="border-t border-gray-100 hover:bg-gray-50/70 dark:border-gray-700 dark:hover:bg-gray-800/40">
           <td className="px-3 py-3 text-center font-bold" dir="ltr">{row.symbol}</td><td className="whitespace-nowrap px-3 py-3 text-center">{row.name}</td>
           <td className="px-3 py-3 text-center">{numberText(row.quantity)}</td><td className="px-3 py-3 text-center">{numberText(row.averageEntry)}</td>
-          <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.lastChange)}`}>{row.hasLast ? numberText(row.market?.lastPrice) : '—'}</td>
+          <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.lastChange)}`}>{row.hasLast ? numberText(row.market?.lastPrice) : row.hasResolvedSnapshotPrice ? numberText(row.valuationPrice) : '—'}</td>
           <td className={`px-3 py-3 text-center ${changeClass(row.market?.lastChange)}`}>{changeText(row.market?.lastChange)}</td><td className={`px-3 py-3 text-center ${changeClass(row.market?.lastChangePercent)}`}>{changeText(row.market?.lastChangePercent, true)}</td>
           <td className={`px-3 py-3 text-center font-semibold ${changeClass(row.market?.closingChange)}`}>{row.hasClose ? numberText(row.market?.closingPrice) : '—'}</td>
           <td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChange)}`}>{changeText(row.market?.closingChange)}</td><td className={`px-3 py-3 text-center ${changeClass(row.market?.closingChangePercent)}`}>{changeText(row.market?.closingChangePercent, true)}</td>
-          <td className={`px-3 py-3 text-center font-semibold ${row.hasHistoricalPrice ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500'}`}>{row.hasHistoricalPrice ? numberText(row.lastKnownPrice) : '—'}{row.hasHistoricalPrice && <div className="text-[10px]">آخرین قیمت ثبت‌شده</div>}</td>
-          <td className="px-3 py-3 text-center">{row.hasHistoricalPrice && row.lastTradeDate ? formatJalaliDate(row.lastTradeDate) : '—'}</td>
+          <td className={`px-3 py-3 text-center font-semibold ${row.hasHistoricalPrice ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500'}`}>{row.hasHistoricalPrice ? numberText(row.lastKnownPrice) : '—'}{row.hasHistoricalPrice && <div className="text-[10px]">آخرین قیمت ثبت‌شده از تاریخچه خام</div>}</td>
+          <td className="px-3 py-3 text-center">{row.hasHistoricalPrice && (row.priceDate || row.lastTradeDate) ? formatJalaliDate((row.priceDate || row.lastTradeDate) as string) : '—'}</td>
           <td className="px-3 py-3 text-center">{row.currentValue == null ? '—' : numberText(row.currentValue)}{row.hasHistoricalPrice && <div className="text-[10px] text-amber-600">برآوردی</div>}</td><td className={`px-3 py-3 text-center font-semibold ${changeClass(row.pnl)}`}>{row.pnl == null ? '—' : numberText(row.pnl)}</td><td className={`px-3 py-3 text-center font-semibold ${changeClass(row.pnlPercent)}`}>{row.pnlPercent == null ? '—' : changeText(row.pnlPercent, true)}</td>
         </tr>)}</tbody></table></div>}
     <PortfolioMonitorAlerts symbols={holdings.map(item => ({ symbol: item.symbol, name: item.name }))} />

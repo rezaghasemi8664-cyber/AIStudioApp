@@ -37,8 +37,8 @@ function normalizeItem(item) {
 async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
   if (!items.length) return [];
 
-  // Portfolio quotes must come exclusively from the centrally stored AllSymbols
-  // snapshot. A portfolio view must never trigger an individual BRS request.
+  // Resolve every holding from one shared snapshot first, then raw (unadjusted)
+  // daily history. Portfolio reads never trigger individual BRS requests.
   let snapshot = snapshotOverride === undefined ? null : snapshotOverride;
   if (snapshotOverride === undefined) {
     try {
@@ -49,27 +49,34 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
     }
   }
 
+  const normalizeSymbol = value => String(value ?? '').normalize('NFKC').trim().toUpperCase()
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200f\u200e\s]/g, '');
   const quoteMap = new Map();
   if (snapshot && snapshot.status === 'FOUND' && Array.isArray(snapshot.symbols)) {
     for (const row of snapshot.symbols) {
-      const symbol = String(row.symbol || '').trim().toUpperCase();
+      const symbol = normalizeSymbol(row.symbol);
       if (!symbol || quoteMap.has(symbol)) continue;
       quoteMap.set(symbol, row);
     }
   }
 
-  const historicalFallbacks = await Promise.all(items.map(async item => {
-    const snapshotQuote = quoteMap.get(item.symbol);
-    const snapshotPrice = snapshotQuote ? Number(snapshotQuote.lastPrice ?? snapshotQuote.lastTradedPrice) : NaN;
-    if (Number.isFinite(snapshotPrice) && snapshotPrice > 0) return null;
+  const symbols = Array.from(new Set(items.map(item => normalizeSymbol(item.symbol)).filter(Boolean)));
+  // Never treat an unfinished intraday daily candle as historical fallback.
+  const marketDate = getTehranDateOnly();
+  const historyDateFilter = isAfterTehranMarketClose() ? { lte: marketDate } : { lt: marketDate };
+  const historyEntries = await Promise.all(symbols.map(async symbol => {
+    const quote = quoteMap.get(symbol);
+    const candidates = [quote?.lastPrice, quote?.lastTradedPrice, quote?.closingPrice];
+    const snapshotPrice = candidates.map(Number).find(value => Number.isFinite(value) && value > 0);
+    if (snapshotPrice != null) return [symbol, null];
     try {
       const [row, statusRow] = await Promise.all([
         prisma.marketDaily.findFirst({
-          where: { symbol: item.symbol, close: { gt: 0 } },
+          where: { symbol, date: historyDateFilter, close: { gt: 0 } },
           orderBy: { date: 'desc' },
           select: { date: true, close: true }
         }),
-        prisma.marketSymbolCurrent.findUnique({ where: { symbol: item.symbol }, select: { dataJson: true } }).catch(() => null)
+        prisma.marketSymbolCurrent.findUnique({ where: { symbol }, select: { dataJson: true } }).catch(() => null)
       ]);
       let halted = false;
       if (statusRow?.dataJson) {
@@ -79,39 +86,50 @@ async function enrichWithRealQuotes(items, snapshotOverride = undefined) {
           halted = statusData.isHalted === true || statusData.isStopped === true || ['HALTED', 'STOPPED', 'SUSPENDED', 'متوقف', 'ممنوع-متوقف'].includes(statusText);
         } catch (_) { /* Unparseable status is not evidence of a halt. */ }
       }
-      if ((!row || !(Number(row.close) > 0)) && !halted) return null;
-      return { symbol: item.symbol, price: row && Number(row.close) > 0 ? Number(row.close) : null, date: row ? (row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10)) : null, halted };
+      if (!row || !(Number(row.close) > 0)) return [symbol, { price: null, date: null, halted }];
+      return [symbol, {
+        price: Number(row.close),
+        date: row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10),
+        halted
+      }];
     } catch (error) {
-      console.warn('[PORTFOLIO] Historical last-price lookup failed for ' + item.symbol + ':', error.message);
-      return null;
+      console.warn('[PORTFOLIO] Historical last-price lookup failed for ' + symbol + ':', error.message);
+      return [symbol, null];
     }
   }));
-  const historicalPriceMap = new Map(historicalFallbacks.filter(Boolean).map(row => [row.symbol, row]));
+  const historicalPriceMap = new Map(historyEntries);
 
   return items.map(item => {
-    const quote = quoteMap.get(item.symbol);
-    const currentPriceValue = quote ? Number(quote.lastPrice ?? quote.lastTradedPrice) : NaN;
-    const currentPrice = Number.isFinite(currentPriceValue) && currentPriceValue > 0 ? currentPriceValue : null;
-    const changeValue = quote ? Number(quote.lastChangePercent ?? quote.changePercent) : NaN;
+    const symbol = normalizeSymbol(item.symbol);
+    const quote = quoteMap.get(symbol);
+    const snapshotCandidates = [quote?.lastPrice, quote?.lastTradedPrice, quote?.closingPrice];
+    const snapshotPrice = snapshotCandidates.map(Number).find(value => Number.isFinite(value) && value > 0) ?? null;
+    const historical = historicalPriceMap.get(symbol) || null;
+    const hasSnapshotPrice = snapshotPrice != null;
+    const currentPrice = hasSnapshotPrice ? snapshotPrice : null;
+    const historicalPrice = !hasSnapshotPrice && Number.isFinite(Number(historical?.price)) && Number(historical?.price) > 0
+      ? Number(historical.price) : null;
+    const changeValue = quote && Number(quote.lastPrice ?? quote.lastTradedPrice) > 0
+      ? Number(quote.lastChangePercent ?? quote.changePercent) : NaN;
     const changePercent = Number.isFinite(changeValue) ? changeValue : null;
-    const hasPrice = currentPrice !== null;
     const hasSnapshot = Boolean(snapshot && snapshot.status === 'FOUND');
-    const historical = historicalPriceMap.get(item.symbol) || null;
 
     return {
       ...item,
       name: item.name || (quote && quote.name) || item.symbol,
       currentPrice,
-      lastKnownPrice: !hasPrice ? historical?.price ?? null : null,
-      lastTradeDate: !hasPrice ? historical?.date ?? null : null,
-      valuationStatus: hasPrice ? 'LIVE' : historical?.halted ? 'HALTED' : historical?.price ? 'NO_RECENT_TRADES' : 'UNAVAILABLE',
+      lastKnownPrice: historicalPrice,
+      lastTradeDate: historicalPrice != null ? historical?.date ?? null : null,
+      priceSource: hasSnapshotPrice ? 'SNAPSHOT' : historicalPrice != null ? 'HISTORY' : null,
+      priceDate: hasSnapshotPrice
+        ? (quote?.lastTradeDate ?? quote?.tradeDate ?? quote?.date ?? snapshot?.snapshotUpdatedAt ?? null)
+        : historicalPrice != null ? historical?.date ?? null : null,
+      valuationStatus: hasSnapshotPrice ? 'LIVE' : historical?.halted ? 'HALTED' : historicalPrice != null ? 'NO_RECENT_TRADES' : 'UNAVAILABLE',
       changePercent,
-      dataStatus: hasPrice ? 'CACHED' : 'UNAVAILABLE',
-      source: hasSnapshot ? (snapshot.source || 'AllSymbolsSnapshot') : null,
-      fetchedAt: hasSnapshot && snapshot.snapshotUpdatedAt
-        ? new Date(snapshot.snapshotUpdatedAt).toISOString()
-        : null,
-      stale: !hasPrice || !hasSnapshot
+      dataStatus: hasSnapshotPrice || historicalPrice != null ? 'CACHED' : 'UNAVAILABLE',
+      source: hasSnapshot ? (snapshot.source || 'AllSymbolsSnapshot') : historicalPrice != null ? 'MarketDaily' : null,
+      fetchedAt: hasSnapshot && snapshot.snapshotUpdatedAt ? new Date(snapshot.snapshotUpdatedAt).toISOString() : null,
+      stale: !hasSnapshotPrice
     };
   });
 }
