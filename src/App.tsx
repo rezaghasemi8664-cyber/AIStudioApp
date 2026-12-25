@@ -19,6 +19,7 @@ import LoadingSpinner from './components/LoadingSpinner';
 import RequestActivityIndicator from './components/RequestActivityIndicator';
 import WelcomeBanner from './components/WelcomeBanner';
 import ComprehensiveGuide from './components/ComprehensiveGuide';
+import NavigationTabIcon from './components/NavigationTabIcon';
 
 import * as authServiceModule from './services/authService';
 import type { StoredUser } from './services/authService';
@@ -1303,22 +1304,22 @@ const App: React.FC = () => {
         </header>}
         <nav className="app-nav min-w-0 -mx-3 sm:-mx-4 lg:-mx-6 mb-4 sm:mb-6" aria-label="ناوبری اصلی">
           <div className="hidden md:flex app-nav-scroll w-full max-w-full min-w-0 flex-nowrap items-center overflow-x-auto overflow-y-hidden overscroll-x-contain whitespace-nowrap border-b border-gray-200 dark:border-gray-700 [scrollbar-width:thin] [-webkit-overflow-scrolling:touch]">
-            <TabButton tab="dashboard" label="داشبورد" icon={<Squares2X2Icon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="analysis" label="تحلیل سهام" icon={<MagnifyingGlassIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<ChartBarIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<PresentationChartLineIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('optionsMarket')} activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="commodity" label="کامودیتی" icon={<BuildingLibraryIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<SparklesIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="scalping" label="نوسان‌گیری" icon={<BoltIcon />} alertType={scalpingAlert ? 'cyan' : 'none'} locked={isExpired && isSubscriptionRestrictedTab('scalping')} activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="portfolio" label="سبد سهام" icon={<BriefcaseIcon />} alertType={portfolioAlert === 'buy' ? 'green' : portfolioAlert === 'sell' ? 'red' : 'none'} activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="traderJournal" label="دفترچه معاملات" icon={<ClipboardDocumentListIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="codalIntelligence" label="مرکز رویداد کدال" icon={<CalendarDaysIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="comparison" label="مقایسه" icon={<ArrowsPointingOutIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('comparison')} activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="dailyFilters" label="فیلترهای روزانه" icon={<FunnelIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('dailyFilters')} activeTab={activeTab} onTabClick={handleTabClick} />
-            {currentUser.isAdmin && <><TabButton tab="users" label="پنل مدیریت" icon={<Cog6ToothIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /><TabButton tab="notifications" label="اطلاعیه‌ها" icon={<MegaphoneIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /></>}
-            <TabButton tab="comprehensiveGuide" label="راهنمای جامع نرم‌افزار" icon={<ListBulletIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
-            <TabButton tab="profile" label="پروفایل" icon={<UserCircleIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /><TabButton tab="settings" label="تنظیمات" icon={<WrenchIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="dashboard" label="داشبورد" icon={<NavigationTabIcon name="dashboard" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="analysis" label="تحلیل سهام" icon={<NavigationTabIcon name="analysis" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<NavigationTabIcon name="market" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<NavigationTabIcon name="radar" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="optionsMarket" label="بازار آپشن" icon={<NavigationTabIcon name="options" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('optionsMarket')} activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="commodity" label="کامودیتی" icon={<NavigationTabIcon name="commodity" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<NavigationTabIcon name="assistant" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="scalping" label="نوسان‌گیری" icon={<NavigationTabIcon name="scalping" />} alertType={scalpingAlert ? 'cyan' : 'none'} locked={isExpired && isSubscriptionRestrictedTab('scalping')} activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="portfolio" label="سبد سهام" icon={<NavigationTabIcon name="portfolio" />} alertType={portfolioAlert === 'buy' ? 'green' : portfolioAlert === 'sell' ? 'red' : 'none'} activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="traderJournal" label="دفترچه معاملات" icon={<NavigationTabIcon name="journal" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="codalIntelligence" label="مرکز رویداد کدال" icon={<NavigationTabIcon name="codal" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="comparison" label="مقایسه" icon={<NavigationTabIcon name="comparison" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('comparison')} activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="dailyFilters" label="فیلترهای روزانه" icon={<NavigationTabIcon name="filters" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('dailyFilters')} activeTab={activeTab} onTabClick={handleTabClick} />
+            {currentUser.isAdmin && <><TabButton tab="users" label="پنل مدیریت" icon={<NavigationTabIcon name="admin" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /><TabButton tab="notifications" label="اطلاعیه‌ها" icon={<NavigationTabIcon name="notifications" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /></>}
+            <TabButton tab="comprehensiveGuide" label="راهنمای جامع نرم‌افزار" icon={<NavigationTabIcon name="guide" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
+            <TabButton tab="profile" label="پروفایل" icon={<NavigationTabIcon name="profile" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} /><TabButton tab="settings" label="تنظیمات" icon={<NavigationTabIcon name="settings" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} />
           </div>
           <div className="md:hidden px-3" dir="rtl">
             <button
@@ -1344,23 +1345,23 @@ const App: React.FC = () => {
             </button>
             {isMobileNavOpen && (
               <div id="mobile-main-tab-list" className="mt-2 max-h-[60vh] overflow-y-auto overscroll-contain rounded-xl border p-2 shadow-lg" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--header-border-color)' }}>
-                <TabButton tab="dashboard" label="داشبورد" icon={<Squares2X2Icon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="analysis" label="تحلیل سهام" icon={<MagnifyingGlassIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<ChartBarIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<PresentationChartLineIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="optionsMarket" label="بازار آپشن" icon={<ScaleIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('optionsMarket')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="commodity" label="کامودیتی" icon={<BuildingLibraryIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<SparklesIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="scalping" label="نوسان‌گیری" icon={<BoltIcon />} alertType={scalpingAlert ? 'cyan' : 'none'} locked={isExpired && isSubscriptionRestrictedTab('scalping')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="portfolio" label="سبد سهام" icon={<BriefcaseIcon />} alertType={portfolioAlert === 'buy' ? 'green' : portfolioAlert === 'sell' ? 'red' : 'none'} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="traderJournal" label="دفترچه معاملات" icon={<ClipboardDocumentListIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="codalIntelligence" label="مرکز رویداد کدال" icon={<CalendarDaysIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="comparison" label="مقایسه" icon={<ArrowsPointingOutIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('comparison')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="dailyFilters" label="فیلترهای روزانه" icon={<FunnelIcon />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('dailyFilters')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                {currentUser.isAdmin && <><TabButton tab="users" label="پنل مدیریت" icon={<Cog6ToothIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile /><TabButton tab="notifications" label="اطلاعیه‌ها" icon={<MegaphoneIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile /></>}
-                <TabButton tab="comprehensiveGuide" label="راهنمای جامع نرم‌افزار" icon={<ListBulletIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="profile" label="پروفایل" icon={<UserCircleIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
-                <TabButton tab="settings" label="تنظیمات" icon={<WrenchIcon />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="dashboard" label="داشبورد" icon={<NavigationTabIcon name="dashboard" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="analysis" label="تحلیل سهام" icon={<NavigationTabIcon name="analysis" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('analysis')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="marketIndices" label="شاخص‌های بازار" icon={<NavigationTabIcon name="market" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="hiddenRadar" label="رادار فرصت‌های پنهان" icon={<NavigationTabIcon name="radar" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="optionsMarket" label="بازار آپشن" icon={<NavigationTabIcon name="options" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('optionsMarket')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="commodity" label="کامودیتی" icon={<NavigationTabIcon name="commodity" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="roniaAssistant" label="دستیار رونیا" icon={<NavigationTabIcon name="assistant" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="scalping" label="نوسان‌گیری" icon={<NavigationTabIcon name="scalping" />} alertType={scalpingAlert ? 'cyan' : 'none'} locked={isExpired && isSubscriptionRestrictedTab('scalping')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="portfolio" label="سبد سهام" icon={<NavigationTabIcon name="portfolio" />} alertType={portfolioAlert === 'buy' ? 'green' : portfolioAlert === 'sell' ? 'red' : 'none'} activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="traderJournal" label="دفترچه معاملات" icon={<NavigationTabIcon name="journal" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="codalIntelligence" label="مرکز رویداد کدال" icon={<NavigationTabIcon name="codal" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="comparison" label="مقایسه" icon={<NavigationTabIcon name="comparison" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('comparison')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="dailyFilters" label="فیلترهای روزانه" icon={<NavigationTabIcon name="filters" />} alertType="none" locked={isExpired && isSubscriptionRestrictedTab('dailyFilters')} activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                {currentUser.isAdmin && <><TabButton tab="users" label="پنل مدیریت" icon={<NavigationTabIcon name="admin" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile /><TabButton tab="notifications" label="اطلاعیه‌ها" icon={<NavigationTabIcon name="notifications" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile /></>}
+                <TabButton tab="comprehensiveGuide" label="راهنمای جامع نرم‌افزار" icon={<NavigationTabIcon name="guide" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="profile" label="پروفایل" icon={<NavigationTabIcon name="profile" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
+                <TabButton tab="settings" label="تنظیمات" icon={<NavigationTabIcon name="settings" />} alertType="none" activeTab={activeTab} onTabClick={handleTabClick} mobile />
               </div>
             )}
           </div>
